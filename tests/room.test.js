@@ -73,11 +73,15 @@ function guest(url, options = {}) {
     g.closed = code;
     wake();
   });
-  ws.on("unexpected-response", (request, response) => {
-    g.refusal = response.statusCode;
-    request.destroy();
-    wake();
+  const refused = new Promise((resolve, reject) => {
+    ws.on("unexpected-response", (request, response) => {
+      g.refusal = response.statusCode;
+      request.destroy();
+      wake();
+      reject(Error("연결 거절 " + response.statusCode));
+    });
   });
+  refused.catch(() => {});
   ws.on("error", () => {});
 
   g.until = (predicate, label, ms = 4000) =>
@@ -122,7 +126,7 @@ function guest(url, options = {}) {
       await sleep(fast.biteMs + 8);
     }
   };
-  g.ready = once(ws, "open").then(() => {
+  g.ready = Promise.race([once(ws, "open"), refused]).then(() => {
     if (!hello) return g;
     g.send({ type: "hello", token, name, look, ...options.extra });
     return g.until(() => g.welcome && g, "welcome");
@@ -557,29 +561,156 @@ test("끊긴 손님은 잠시 자리를 지키다가 같은 토큰으로 돌아�
   assert.equal(stranger.seen().visit.phase, "street");
 });
 
-test("한 주소에서 열 수 있는 연결 수에는 한도가 있고, 프록시 뒤에서는 손님 주소로 센다", async (t) => {
-  const cart = await openCart(t, { maxSocketsPerAddress: 3 });
-  const mine = [];
-  for (let n = 0; n < 3; n += 1) mine.push(await cart.enter({ name: "탭" + n }));
-  const extra = cart.dial({ hello: false });
-  await extra.until(() => extra.refusal, "한도 초과 거절");
-  assert.equal(extra.refusal, 503);
+const bowlAt = (stool, visit) => ({
+  carry: { stool, visit: { phase: "served", dish: "shoyu", remaining: fullBowl, ...visit } },
+});
 
-  const behindProxy = (address) =>
-    cart.dial({ socket: { headers: { "CF-Connecting-IP": address } }, name: address });
-  const visitor = await behindProxy("203.0.113.7").ready;
-  assert.equal(visitor.room, mine[0].room, "다른 주소의 손님은 그대로 들어온다");
-  await behindProxy("203.0.113.7").ready;
-  await behindProxy("203.0.113.7").ready;
-  const greedy = behindProxy("203.0.113.7");
+test("오래 끊겼다 돌아오면 지난 소식은 건너뛰고 방금 일만 다시 듣는다", async (t) => {
+  const cart = await openCart(t, { graceMs: 5000, replayMs: 700 });
+  const talker = await cart.enter({ name: "말하는 손님", room: "nap" });
+  const sleeper = await cart.enter({ name: "돌아올 손님", room: "nap" });
+  sleeper.ws.terminate();
+
+  const early = await cart.enter({ name: "먼저 간 손님", room: "nap", extra: bowlAt(2) });
+  early.act("eat");
+  await talker.event("bite", early.id);
+  talker.send({ type: "say", phrase: 0 });
+  await talker.event("said");
+  early.send({ type: "bye" });
+  await talker.event("left", early.id);
+  await sleep(800);
+
+  const brief = await cart.enter({ name: "스쳐 간 손님", room: "nap", extra: bowlAt(3) });
+  brief.act("eat");
+  await talker.event("bite", brief.id);
+  talker.send({ type: "say", phrase: 3 });
+  await talker.event("said", talker.id, 2);
+  brief.send({ type: "bye" });
+  await talker.event("left", brief.id);
+
+  const back = await cart.enter({ token: sleeper.token });
+  assert.equal(back.welcome.resumed, true);
+  await back.roundtrip();
+  assert.deepEqual(
+    back.events.map((event) => [event.kind, event.id]),
+    [
+      ["said", talker.id],
+      ["left", brief.id],
+    ],
+    "오래된 소식과 이미 떠난 손님의 한 입은 다시 들려주지 않는다",
+  );
+  assert.equal(back.events[0].phrase, 3);
+});
+
+test("혼자 도는 방에서 돌아온 손님은 서버가 이미 아는 만큼은 그대로 이어받는다", async (t) => {
+  const cart = await openCart(t, { rules: steady, graceMs: 5000 });
+  const watcher = await cart.enter({ name: "지켜봄", room: "back" });
+  const alone = (who, carry) =>
+    cart.enter({
+      token: who.token,
+      extra: { id: who.id, adopt: true, at: { x: 0, z: 2, yaw: 0 }, ...carry },
+    });
+  const comings = (id) =>
+    kindsOf(watcher, id).filter((kind) => ["joined", "left", "cooking"].includes(kind));
+
+  const waiting = await cart.enter({ name: "기다리는 손님", room: "back" });
+  await waiting.sit(1);
+  waiting.act("order");
+  const cooking = await watcher.event("cooking", waiting.id);
+  waiting.ws.terminate();
+  await sleep(steady.cookMs / 2);
+  const midCook = await alone(waiting, bowlAt(1, { phase: "cooking" }));
+  assert.equal(midCook.welcome.resumed, true, "조리 중인 주문은 서버 것이 이어진다");
+  assert.equal(midCook.id, waiting.id);
+  const served = await watcher.event("served", waiting.id);
+  assert.equal(served.t - cooking.t, steady.cookMs + steady.serveMs, "처음부터 다시 끓이지 않는다");
+  assert.deepEqual(comings(waiting.id), ["joined", "cooking"]);
+
+  midCook.ws.terminate();
+  const afterServe = await alone(waiting, bowlAt(1, { phase: "cooking" }));
+  assert.equal(afterServe.welcome.resumed, true, "그사이 나온 라멘을 버리지 않는다");
+  assert.deepEqual(afterServe.seen().visit, { phase: "served", dish: "shoyu", remaining: fullBowl });
+  await cart.settle(afterServe, watcher);
+  assert.deepEqual(comings(waiting.id), ["joined", "cooking"]);
+
+  const browsing = await cart.enter({ name: "고르는 손님", room: "back" });
+  await browsing.sit(4);
+  browsing.ws.terminate();
+  const same = await alone(browsing, bowlAt(4, { phase: "menu" }));
+  assert.equal(same.welcome.resumed, true, "혼자 한 일이 없으면 나갔다 온 것으로 치지 않는다");
+  await cart.settle(same, watcher);
+  assert.deepEqual(comings(browsing.id), ["joined"]);
+
+  same.ws.terminate();
+  const ordered = await alone(browsing, bowlAt(4, { phase: "cooking", dish: "miso" }));
+  assert.equal(ordered.welcome.resumed, false, "혼자 넣은 주문은 손님 쪽이 앞서 있다");
+  assert.equal((await watcher.event("served", ordered.id)).dish, "miso");
+  assert.equal(ordered.seen().stool, 4);
+});
+
+const from = (address, header = "CF-Connecting-IP") => ({
+  socket: { headers: { [header]: address } },
+});
+
+test("한 주소에서 열 수 있는 연결 수에는 한도가 있고, 프록시 뒤에서는 손님 주소로 센다", async (t) => {
+  const cart = await openCart(t, { maxSocketsPerAddress: 3, maxSockets: 9, joinBurst: 50 });
+  const tabs = [];
+  for (let n = 0; n < 3; n += 1)
+    tabs.push(await cart.enter({ ...from("203.0.113.7"), name: "탭" + n }));
+  const greedy = cart.dial({ ...from("203.0.113.7"), hello: false });
   await greedy.until(() => greedy.refusal, "프록시 뒤 한도");
   assert.equal(greedy.refusal, 503);
 
-  mine[0].ws.close();
-  await mine[1].event("left", mine[0].id);
-  const retry = await cart.enter({ name: "다시" });
+  const visitor = await cart.enter({ ...from("198.51.100.4, 10.0.0.1", "X-Forwarded-For") });
+  assert.equal(visitor.room, tabs[0].room, "다른 주소의 손님은 그대로 들어온다");
+
+  tabs[0].ws.close();
+  await tabs[1].event("left", tabs[0].id);
+  const retry = await cart.enter({ ...from("203.0.113.7"), name: "다시" });
   assert.equal(retry.closed, null, "자리가 나면 다시 받는다");
+
+  const unnamed = [];
+  for (let n = 0; n < 5; n += 1) unnamed.push(await cart.enter({ name: "주소 모름" + n }));
+  assert.equal(
+    cart.rooms.stats().sockets,
+    9,
+    "손님 주소를 알려 주지 않는 프록시 뒤의 손님들은 한 주소로 세지 않는다",
+  );
+  const overflow = cart.dial({ hello: false });
+  await overflow.until(() => overflow.refusal, "전체 한도");
+  assert.equal(overflow.refusal, 503, "전체 한도는 그대로다");
 });
+
+test("한 주소가 쉬지 않고 들락거리면 새 연결을 잠시 받지 않는다", (t) =>
+  churn(t, { joinBurst: 4 }, from("203.0.113.7")));
+
+test("주소를 알 수 없는 연결들도 한데 묶어 들락거림을 막는다", (t) =>
+  churn(t, { maxSockets: 4 }, {}));
+
+async function churn(t, options, origin) {
+  const cart = await openCart(t, { joinsPerSecond: 5, ...options });
+  const victim = await cart.enter({ ...from("198.51.100.4"), name: "앉아 있는 손님", room: "churn" });
+  const outcomes = [];
+  for (let n = 0; n < 12; n += 1) {
+    const comer = cart.dial({ ...origin, name: "들락", room: "churn" });
+    await comer.until(() => comer.welcome || comer.refusal, "입장 또는 거절");
+    outcomes.push(comer.refusal ?? "in");
+    if (comer.refusal) continue;
+    comer.send({ type: "bye" });
+    await comer.until(() => comer.closed !== null, "나감");
+  }
+  assert.deepEqual(outcomes.slice(0, 4), Array(4).fill("in"));
+  assert.ok(outcomes.filter((outcome) => outcome === 429).length >= 6, outcomes.join(" "));
+  await cart.settle(victim);
+  const notices = victim.events.filter((event) => ["joined", "left"].includes(event.kind));
+  assert.ok(notices.length <= 12, "들락거림 알림 " + notices.length);
+
+  const neighbour = await cart.enter({ ...from("192.0.2.9"), room: "churn" });
+  assert.equal(neighbour.room, "churn", "다른 주소의 손님은 그대로 들어온다");
+  await sleep(300);
+  const later = await cart.enter({ ...origin, room: "churn" });
+  assert.equal(later.room, "churn", "조금 기다리면 다시 받는다");
+}
 
 test("손님이 직접 나가면 기다림 없이 바로 자리가 빈다", async (t) => {
   const cart = await openCart(t, { graceMs: 5000 });

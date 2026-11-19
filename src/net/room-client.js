@@ -8,12 +8,13 @@ import {
   createClockGap,
   inputFor,
   limits,
-  parseRoomCode,
   parseServerMessage,
   phrases,
   poseTime,
   publicRules,
+  randomText,
   readClientMessage,
+  roomCodeFor,
   roomUrl,
   socketUrl,
   tickHz,
@@ -38,14 +39,6 @@ export const defaultTuning = Object.freeze({
   slew: 0.05,
   snapMs: 400,
 });
-
-const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-
-function randomText(length) {
-  const bytes = new Uint8Array(length);
-  globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
-}
 
 const mix = (a, b, k) => a + (b - a) * k;
 const turn = (from, to, k) =>
@@ -83,7 +76,7 @@ export function connectRoom(options = {}) {
   const listeners = { state: new Set(), event: new Set(), status: new Set() };
   const tracks = new Map();
 
-  let wantedRoom = parseRoomCode(options.room ?? "");
+  let wantedRoom = roomCodeFor(options.room);
   let status = "connecting";
   let state = emptyState();
   let ownId = null;
@@ -104,7 +97,6 @@ export function connectRoom(options = {}) {
   let stampOffset = null;
   let stampGap = createClockGap();
   let serverSkew = wallClock() - clock();
-  let latency = null;
   let renderBasis = null;
   let playOffset = null;
   let playedAt = 0;
@@ -343,6 +335,7 @@ export function connectRoom(options = {}) {
       everOnline = true;
       playedAlone = false;
       ownId = message.id;
+      const asked = wantedRoom;
       wantedRoom = message.room;
       rules = message.rules;
       serverSkew = message.serverTime - clock();
@@ -352,13 +345,21 @@ export function connectRoom(options = {}) {
       sentPose = null;
       setStatus("online");
       applyState(message.state);
+      if (message.moved)
+        announce({
+          kind: "moved",
+          id: ownId,
+          t: message.serverTime,
+          from: asked,
+          room: message.room,
+        });
       watch(mine);
       flushMove();
     },
     state: (message) => applyState(message.state),
     event: (message) => announce(message.event),
     pong(message) {
-      latency = clock() - message.t;
+      const latency = clock() - message.t;
       serverSkew = message.serverTime + latency / 2 - clock();
     },
     error() {},
@@ -466,9 +467,6 @@ export function connectRoom(options = {}) {
     },
     get rules() {
       return rules;
-    },
-    get latency() {
-      return latency;
     },
     phrases,
     serverNow: () => (local ? wallClock() : clock() + serverSkew),

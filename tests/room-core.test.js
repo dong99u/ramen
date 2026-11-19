@@ -459,7 +459,58 @@ test("주인은 손님이 다가올 때 한 번만 인사한다", () => {
   c.walk("ha", 0, world.greetRadius + 3);
   c.log.length = 0;
   c.walk("ha", 0, 3);
-  assert.deepEqual(kinds(c.log), ["greeted"], "멀리 나갔다 돌아오면 다시 인사한다");
+  assert.deepEqual(kinds(c.log), [], "금방 돌아오면 다시 인사하지 않는다");
+
+  c.walk("ha", 0, world.greetRadius + 3);
+  c.wait(defaultRules.greetAgainMs);
+  c.walk("ha", 0, 3);
+  assert.deepEqual(kinds(c.log), ["greeted"], "한참 나갔다 돌아오면 다시 인사한다");
+});
+
+test("골목에서 서성이는 손님이 있어도 주문한 라멘은 제때 나온다", () => {
+  const c = cart();
+  c.arrive("diner", 3);
+  c.join("pacer", { at: { x: 0, z: 9, yaw: Math.PI } });
+  const step = 1000 / 12;
+  const stride = (1.9 * step) / 1000;
+  let z = 9;
+  let heading = -1;
+  const pace = (ms) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += step) {
+      z += heading * stride;
+      if (z < world.greetRadius - 0.2) heading = 1;
+      if (z > world.greetRadius + defaultRules.greetRearm + 0.2) heading = -1;
+      c.move("pacer", 0, z, step);
+    }
+  };
+  pace(3000);
+  assert.equal(c.view.owner.mode, "greeting");
+  const [ordered] = c.act("diner", "order");
+  c.log.length = 0;
+  pace(60 * second);
+
+  const [cooking] = c.log.filter((event) => event.kind === "cooking");
+  assert.ok(cooking, "서성이는 손님 때문에 조리가 밀리지 않는다");
+  assert.ok(cooking.t - ordered.t <= defaultRules.greetMs);
+  assert.equal(c.guest("diner").visit.phase, "served");
+  const greetings = c.log.filter((event) => event.kind === "greeted").length;
+  assert.ok(greetings <= 3, `1분 동안 같은 손님에게 인사 ${greetings}번`);
+});
+
+test("주문이 기다리는 동안에는 새로 온 손님 인사가 조리를 미루지 않는다", () => {
+  const c = cart();
+  c.arrive("diner", 0);
+  c.join("first");
+  c.walk("first", 0, 3);
+  const until = c.view.owner.until;
+  assert.equal(c.view.owner.mode, "greeting");
+  c.act("diner", "order", {}, 500);
+  c.join("second", { at: { x: 1, z: world.greetRadius + 1, yaw: Math.PI } });
+  assert.deepEqual(kinds(c.move("second", 1, world.greetRadius - 1)), ["greeted"]);
+  assert.equal(c.view.owner.mode, "greeting");
+  assert.equal(c.view.owner.until, until, "인사가 길어지지 않는다");
+  const [cooking] = c.wait(until - c.now);
+  assert.deepEqual([cooking.kind, cooking.id, cooking.t], ["cooking", "diner", until]);
 });
 
 test("주인이 조리 중일 때 온 손님도 인사를 받지만 조리는 끊기지 않는다", () => {

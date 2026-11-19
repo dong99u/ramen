@@ -23,7 +23,6 @@ export const closeCodes = Object.freeze({
   goingAway: 1001,
   flood: 1008,
   tooBig: 1009,
-  busy: 1013,
   helloTimeout: 4000,
   replaced: 4001,
   bye: 4002,
@@ -51,6 +50,13 @@ export function parseRoomCode(value) {
   return roomCodePattern.test(code) ? code : null;
 }
 
+export function roomCodeFor(value) {
+  if (typeof value !== "string") return null;
+  const name = value.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
+  if (!name) return null;
+  return parseRoomCode(name) ?? "r-" + hash(name).toString(36);
+}
+
 const segmenter =
   typeof Intl !== "undefined" && Intl.Segmenter
     ? new Intl.Segmenter("ko", { granularity: "grapheme" })
@@ -74,6 +80,13 @@ export function cleanName(value) {
     .join("")
     .trim();
   return visible || defaultName;
+}
+
+const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+export function randomText(length) {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
 }
 
 function hash(text) {

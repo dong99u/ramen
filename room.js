@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRoom, reduce, snapshot } from "./shared/room-core.js";
 import {
@@ -9,12 +8,11 @@ import {
   parseClientMessage,
   parseRoomCode,
   poseTime,
+  randomText,
   roomPath,
   tickHz,
   toClient,
 } from "./shared/protocol.js";
-
-export { phrases } from "./shared/protocol.js";
 
 export const defaultOptions = Object.freeze({
   rules: undefined,
@@ -24,7 +22,10 @@ export const defaultOptions = Object.freeze({
   heartbeatMs: 15000,
   maxSockets: 300,
   maxSocketsPerAddress: 24,
+  joinBurst: undefined,
+  joinsPerSecond: 1,
   missedEvents: 120,
+  replayMs: 2500,
   messagesPerSecond: 40,
   messageBurst: 60,
   badMessageCost: 4,
@@ -32,10 +33,6 @@ export const defaultOptions = Object.freeze({
   staleBytes: 64 * 1024,
   backlogBytes: 512 * 1024,
 });
-
-const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-const randomText = (length) =>
-  Array.from(randomBytes(length), (byte) => alphabet[byte % alphabet.length]).join("");
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
 
@@ -45,7 +42,19 @@ function addressOf(request) {
   const forwarded =
     request.headers["cf-connecting-ip"] ??
     String(request.headers["x-forwarded-for"] ?? "").split(",")[0];
-  return String(forwarded).trim() || direct;
+  return String(forwarded).trim() || null;
+}
+
+function take(bucket, burst, perSecond) {
+  const t = performance.now();
+  bucket.tokens = Math.min(
+    burst,
+    bucket.tokens + ((t - bucket.stamp) * perSecond) / 1000,
+  );
+  bucket.stamp = t;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
 }
 
 function refuseUpgrade(socket, status, reason) {
@@ -69,6 +78,13 @@ export function attachRoom(server, options = {}) {
   const guestIds = new Set();
   const conns = new Set();
   const perAddress = new Map();
+  const joins = new Map();
+  const oneAddress = {
+    sockets: config.maxSocketsPerAddress,
+    burst: config.joinBurst ?? config.maxSocketsPerAddress,
+  };
+  const unknownAddresses = { sockets: config.maxSockets, burst: config.maxSockets };
+  const limitFor = (address) => (address === null ? unknownAddresses : oneAddress);
 
   function send(conn, text, droppable = false) {
     const socket = conn?.socket;
@@ -135,18 +151,18 @@ export function attachRoom(server, options = {}) {
     }
   }
 
-  function deliver(seat, text) {
+  function deliver(seat, event, text) {
     if (!seat) return;
     if (seat.conn) return send(seat.conn, text);
-    seat.missed.push(text);
+    seat.missed.push({ event, text });
     if (seat.missed.length > config.missedEvents) seat.missed.shift();
   }
 
   function publishEvents(hall, events) {
     for (const event of events) {
       const text = JSON.stringify(toClient.event(event));
-      if (event.only) deliver(hall.seats.get(event.only), text);
-      else for (const seat of hall.seats.values()) deliver(seat, text);
+      if (event.only) deliver(hall.seats.get(event.only), event, text);
+      else for (const seat of hall.seats.values()) deliver(seat, event, text);
     }
   }
 
@@ -197,13 +213,30 @@ export function attachRoom(server, options = {}) {
     seat.conn = conn;
     conn.seat = seat;
     welcome(seat, { resumed: true, moved: false });
-    for (const text of seat.missed.splice(0)) send(conn, text);
+    const { guests } = seat.hall.core;
+    const since = config.now() - config.replayMs;
+    for (const { event, text } of seat.missed.splice(0))
+      if (event.t >= since && (event.kind === "left" || guests.has(event.id)))
+        send(conn, text);
+  }
+
+  function alreadyHas(seat, carry) {
+    const { stool, visit } = seat.hall.core.guests.get(seat.id);
+    if (!carry) return visit.phase === "street";
+    if (stool !== carry.stool || visit.dish !== carry.visit.dish) return false;
+    if (carry.visit.phase === "cooking")
+      return visit.phase === "cooking" || visit.phase === "served";
+    return (
+      visit.phase === carry.visit.phase &&
+      visit.remaining === carry.visit.remaining
+    );
   }
 
   function enter(conn, msg) {
     clearTimeout(conn.helloTimer);
     const known = seats.get(msg.token);
-    if (known && !msg.adopt) return resume(conn, known);
+    if (known && (!msg.adopt || alreadyHas(known, msg.carry)))
+      return resume(conn, known);
     const hall = known?.hall ?? pickHall(conn.code);
     if (known) retire(known);
     const id = msg.id && !guestIds.has(msg.id) ? msg.id : randomText(10);
@@ -242,16 +275,7 @@ export function attachRoom(server, options = {}) {
   };
 
   function allow(conn) {
-    const t = performance.now();
-    conn.tokens = Math.min(
-      config.messageBurst,
-      conn.tokens + ((t - conn.stamp) * config.messagesPerSecond) / 1000,
-    );
-    conn.stamp = t;
-    if (conn.tokens >= 1) {
-      conn.tokens -= 1;
-      return true;
-    }
+    if (take(conn, config.messageBurst, config.messagesPerSecond)) return true;
     conn.strikes += 1;
     if (conn.strikes === 1) tell(conn, toClient.error("slow-down"));
     if (conn.strikes > config.strikes)
@@ -296,6 +320,24 @@ export function attachRoom(server, options = {}) {
       });
     seat.graceTimer = setTimeout(drop, config.graceMs, seat);
     seat.graceTimer.unref();
+  }
+
+  function mayJoin(address) {
+    const { burst } = limitFor(address);
+    const bucket = joins.get(address) ?? {
+      tokens: burst,
+      stamp: performance.now(),
+    };
+    joins.set(address, bucket);
+    return take(bucket, burst, config.joinsPerSecond);
+  }
+
+  function forgetQuietAddresses() {
+    const t = performance.now();
+    for (const [address, { tokens, stamp }] of joins) {
+      const refilled = tokens + ((t - stamp) * config.joinsPerSecond) / 1000;
+      if (refilled >= limitFor(address).burst) joins.delete(address);
+    }
   }
 
   function accept(socket, code, address) {
@@ -344,9 +386,11 @@ export function attachRoom(server, options = {}) {
     const address = addressOf(request);
     if (
       conns.size >= config.maxSockets ||
-      (perAddress.get(address) ?? 0) >= config.maxSocketsPerAddress
+      (perAddress.get(address) ?? 0) >= limitFor(address).sockets
     )
       return refuseUpgrade(socket, 503, "Service Unavailable");
+    if (!mayJoin(address))
+      return refuseUpgrade(socket, 429, "Too Many Requests");
     wss.handleUpgrade(request, socket, head, (ws) => accept(ws, code, address));
   }
 
@@ -360,6 +404,7 @@ export function attachRoom(server, options = {}) {
   ticker.unref();
 
   const pulse = setInterval(() => {
+    forgetQuietAddresses();
     for (const conn of conns) {
       if (!conn.alive) {
         conn.socket.terminate();

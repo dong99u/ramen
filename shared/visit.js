@@ -1,7 +1,6 @@
 import { dishIds, fullBowl } from "./dishes.js";
 
 export const phases = ["street", "menu", "cooking", "served", "finished"];
-export const seatedPhases = ["menu", "cooking", "served", "finished"];
 
 export const freshVisit = (dish = dishIds[0]) => ({
   phase: "street",
@@ -46,9 +45,6 @@ export function advance(visit, action, dish) {
     ? transitions[visit.phase][action](visit, dish)
     : visit;
 }
-
-export const nextBiteIsSip = (visit) =>
-  visit.phase === "served" && visit.remaining === 1;
 
 const remainingRange = {
   street: [fullBowl, fullBowl],

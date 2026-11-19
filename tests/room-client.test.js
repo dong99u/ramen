@@ -543,12 +543,60 @@ test("서버 방과 혼자 도는 방은 같은 입력에 같은 이벤트를 �
   assert.deepEqual(alone.queue, served.queue);
 });
 
-test("쓸 수 없는 방 코드는 버리고 공개 방으로 들어간다", async (t) => {
+test("자리가 꽉 차서 옆 포장마차로 안내받은 손님은 그 사실을 듣는다", async (t) => {
   const cart = await openCart(t);
-  const p = player(t, { url: cart.url, room: "Bad Code!" });
-  await p.status("online");
-  assert.match(p.client.room, /^yatai-[a-z0-9]{4}$/);
-  const q = player(t, { url: cart.url });
-  await q.status("online");
-  assert.equal(q.client.room, p.client.room);
+  const party = [];
+  for (let n = 0; n < 6; n += 1) {
+    party.push(player(t, { url: cart.url, room: "party", name: "일행" + n }));
+    await party[n].status("online");
+  }
+  assert.deepEqual(party.flatMap((p) => p.of("moved")), []);
+
+  const late = player(t, { url: cart.url, room: "party", name: "늦은 친구" });
+  const moved = await late.event("moved");
+  assert.deepEqual(
+    { ...moved, t: 0 },
+    { kind: "moved", id: late.client.id, from: "party", room: "party-2", t: 0 },
+  );
+  assert.equal(late.client.room, "party-2");
+  assert.equal(late.me().name, "늦은 친구", "알림은 새 방의 상태가 온 뒤에 온다");
+
+  cart.dropSockets();
+  await late.status("connecting");
+  await late.status("online");
+  assert.equal(late.client.room, "party-2");
+  assert.equal(late.of("moved").length, 1, "같은 포장마차로 돌아올 때는 다시 알리지 않는다");
+});
+
+test("주소창에 적은 방 이름은 한글이든 길든 그 이름만의 방이 된다", async (t) => {
+  const cart = await openCart(t);
+  const enter = async (room) => {
+    const p = player(t, { url: cart.url, room });
+    await p.status("online");
+    return p;
+  };
+  const names = [
+    "민지네",
+    " 민지네 ",
+    "우리 팀",
+    "team-lunch-friday-night-ramen-cart",
+    "my_room",
+    "Bambi-1a2b",
+    undefined,
+  ];
+  const [minji, friend, ...others] = await Promise.all(names.map(enter));
+  const [, , , plain, open] = others;
+
+  assert.match(minji.client.room, /^r-[a-z0-9]+$/);
+  assert.equal(friend.client.room, minji.client.room);
+  await minji.until(() => minji.client.state.guests.length === 2, "같은 이름으로 온 친구");
+  assert.equal(plain.client.room, "bambi-1a2b", "쓸 수 있는 코드는 그대로 쓴다");
+  assert.match(open.client.room, /^yatai-[a-z0-9]{4}$/, "이름이 없으면 공개 방");
+  assert.equal(new Set([minji, ...others].map((p) => p.client.room)).size, 6);
+  for (const p of others)
+    assert.equal(p.client.state.guests.length, 1, p.client.room + "에는 혼자다");
+
+  const invited = await enter(minji.client.room);
+  assert.equal(invited.client.room, minji.client.room, "초대 링크의 코드는 같은 방으로 간다");
+  await minji.until(() => minji.client.state.guests.length === 3, "초대받은 손님");
 });

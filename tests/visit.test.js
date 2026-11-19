@@ -5,10 +5,8 @@ import {
   advance,
   can,
   freshVisit,
-  nextBiteIsSip,
   phases,
   readVisit,
-  seatedPhases,
 } from "../shared/visit.js";
 
 const frozen = (visit) => Object.freeze({ ...visit });
@@ -42,7 +40,6 @@ for (const { id, name } of dishes) {
     assert.deepEqual(visit, { phase: "served", dish: id, remaining: fullBowl });
 
     for (let left = fullBowl - 1; left >= 0; left -= 1) {
-      assert.equal(nextBiteIsSip(visit), left === 0);
       visit = frozen(advance(visit, "eat"));
       assert.equal(visit.remaining, left);
       assert.equal(visit.phase, left === 0 ? "finished" : "served");
@@ -87,7 +84,7 @@ test("메뉴에 없는 라멘이나 모르는 행동은 받아들이지 않는�
 });
 
 test("자리에 앉은 어느 단계에서든 일어서면 골목으로 돌아가고 고른 메뉴는 기억한다", () => {
-  for (const phase of seatedPhases)
+  for (const phase of phases.filter((phase) => phase !== "street"))
     assert.deepEqual(advance(visitAt(phase, "kimchi"), "stand"), {
       phase: "street",
       dish: "kimchi",

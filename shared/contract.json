@@ -10,6 +10,13 @@
     "guest_c": "/models/guest_c.glb",
     "guest_d": "/models/guest_d.glb"
   },
+  "modelsLow": {
+    "owner": "/models/owner_low.glb",
+    "guest_a": "/models/guest_a_low.glb",
+    "guest_b": "/models/guest_b_low.glb",
+    "guest_c": "/models/guest_c_low.glb",
+    "guest_d": "/models/guest_d_low.glb"
+  },
   "world": {
     "stoolCount": 6,
     "stoolX": [
@@ -70,7 +77,7 @@
     "greetRadius": 5.5,
     "notes": {
       "cartBody": "A walk collider only. The real cart front panel is at z of about 0.47 and the counter overhangs it by 0.28 m, so seated guests' knees go under the counter. Do not model a solid front at maxZ.",
-      "ownerLaneZ": "owner_idle sits on this line. The client rests the owner 0.2 m behind it, because his idle and wipe clips reach 0.71 to 0.80 m ahead of his feet, and slides him along the counter (see ownerRestX in src/present/tables.js)."
+      "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js."
     }
   },
   "nodes": {
@@ -151,9 +158,11 @@
         "noodle_clump"
       ],
       "notes": {
-        "dish_<id>": "A group whose origin is the centre of the bowl's foot. Children: `bowl` (porcelain, with a real inner cavity and foot ring), `broth` (a disc at the liquid surface, UV 0..1 planar, material M_broth_<id>), `noodles` (the visible noodle nest breaking the surface), and toppings named `top_<order>_<name>` where order 1..N is the order they are eaten in. Bowl outer diameter 0.21 to 0.23 m, height 0.085 to 0.095 m.",
+        "dish_<id>": "A group whose origin is the centre of the bowl's foot. Children: `bowl` (porcelain, with a real inner cavity and foot ring), `broth` (a disc at the liquid surface, UV 0..1 planar, material M_broth_<id>), `noodles` (the visible noodle nest breaking the surface), and toppings named `top_<order>_<name>`, numbered in plating order. Each topping node carries an integer `extras.bite` (1..fullBowl): the mouthful it leaves the bowl with, which is the eating order the client follows. Bowl outer diameter 0.21 to 0.23 m, height 0.085 to 0.095 m.",
         "chopsticks": "A pair of wooden chopsticks, origin at the grip point, tips along -Z, 0.225 m long. Two child meshes `stick_a`, `stick_b` so the client can pinch them.",
         "renge": "A ceramic ramen spoon, origin at the handle grip.",
+        "hand_chopsticks": "Optional. A right hand with a coat cuff, modelled around `chopsticks` at its grip, shown on the first-person chopsticks.",
+        "hand_bowl": "Optional. Two hands cupping a bowl, origin at the centre of the bowl's foot, shown during the first-person sip.",
         "noodle_clump": "A small tangle of noodles as held between chopstick tips, origin at the pinch point. The client hangs procedural strands below it.",
         "broth": "The broth disc is opaque and `noodles` is cut just below it, so nothing exists under the surface to reveal."
       }
@@ -200,7 +209,8 @@
         "tracks": "Every clip carries rotation tracks only, plus Hips translation and the Prop.* scales. `wave` carries only the right arm chain, so layering it does not override the body.",
         "props": "The owner carries Prop_tebo, Prop_ladle, Prop_sticks and Prop_cloth on Prop.* bones. Every owner clip keys their scale (0.001 hidden, 1 shown).",
         "mouth": "Every character has a Face_mouth mesh (material M_character_mouth) that only has area while mouth_open is above 0.",
-        "baked": "sip and the seated poses are baked against the bowl path in src/ramen/eating.js and the yatai stool rung. If either changes, rebuild with new constants in tools/blender/characters/anim.py and clips.py."
+        "baked": "sip and the seated poses are baked against the bowl path in src/ramen/eating.js and the yatai stool rung. If either changes, rebuild with new constants in tools/blender/characters/anim.py and clips.py.",
+        "low": "modelsLow lists an optional phone file per character, keyed like models: about 13k triangles and 1k textures against 31k and 2k. The skeleton, sockets, morph names, clips and material names are the same, so one can stand in for the other. Where an entry or its file is missing, the full model is the one to load."
       }
     }
   },
@@ -284,6 +294,22 @@
       "walk_free": {
         "loop": true,
         "note": "The same gait with the arms swinging. Played when his hands are empty."
+      },
+      "sidestep_L": {
+        "loop": true,
+        "note": "In place. A shuffle toward his own left (+X while he faces +Z) at 0.6 m/s, period 0.7 s, 0.42 m a cycle: the left foot steps out, the right closes, they never cross. Arms in the bowl-carry pose and feet under the root like walk, so it joins walk and serve. Move him at 0.6 m/s times the clip's time scale and the planted foot stays put."
+      },
+      "sidestep_R": {
+        "loop": true,
+        "note": "sidestep_L mirrored: toward his own right."
+      },
+      "sidestep_free_L": {
+        "loop": true,
+        "note": "The same shuffle with empty hands hanging, and the feet 0.26 m ahead of the root where idle and wipe keep them, so it joins those without the feet sliding."
+      },
+      "sidestep_free_R": {
+        "loop": true,
+        "note": "sidestep_free_L mirrored: toward his own right."
       }
     }
   },

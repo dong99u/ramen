@@ -12,6 +12,7 @@ import {
   parseServerMessage,
   phrases,
   poseTime,
+  roomCodeFor,
   roomUrl,
   socketUrl,
   toClient,
@@ -197,6 +198,26 @@ test("방 코드는 소문자, 숫자, 하이픈 24자까지다", () => {
   assert.equal(parseRoomCode("  Bambi-Ramen "), "bambi-ramen");
   for (const code of ["", " ", "a".repeat(25), "라멘", "a b", "a_b", "a/b", "../etc", "a?b", 7, null, undefined, ["a"]])
     assert.equal(parseRoomCode(code), null, String(code));
+});
+
+test("방 이름은 무엇을 적든 같은 이름이면 같은 코드가 된다", () => {
+  for (const nothing of ["", "   ", undefined, null, 7, ["a"]])
+    assert.equal(roomCodeFor(nothing), null, String(nothing));
+  assert.equal(roomCodeFor("  Bambi-Ramen "), "bambi-ramen");
+  assert.equal(roomCodeFor("a".repeat(24)), "a".repeat(24));
+
+  const names = ["민지네", "우리 팀", "a".repeat(25), "a_b", "a/b", "../etc", "a?b", "라멘 🍜"];
+  const codes = names.map(roomCodeFor);
+  for (const code of codes) {
+    assert.match(code, /^r-[a-z0-9]{1,7}$/);
+    assert.equal(parseRoomCode(code), code, "서버가 받는 코드다");
+    assert.equal(roomCodeFor(code), code, "초대 링크로 다시 넣어도 그대로다");
+  }
+  assert.equal(new Set(codes).size, names.length);
+  assert.equal(roomCodeFor(" 민지네\n"), codes[0]);
+  assert.equal(roomCodeFor("민지네".normalize("NFD")), codes[0]);
+  assert.equal(roomCodeFor("우리   팀"), codes[1]);
+  assert.equal(roomCodeFor("Team Lunch"), roomCodeFor("team lunch"));
 });
 
 test("소켓 주소는 페이지 주소를 따라가서 https 뒤에서는 wss가 된다", () => {

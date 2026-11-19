@@ -194,14 +194,15 @@ async function main() {
     await fail("서버가 /healthz에 응답하지 않습니다.");
 
   const lan = lanAddress();
+  const link = (origin) => `${origin}/?room=${room}`;
   const localRows = [
-    ["내 컴퓨터", local],
-    ...(lan ? [["같은 와이파이", `http://${lan}:${port}/?room=${room}`]] : []),
+    ["내 컴퓨터", link(local)],
+    ...(lan ? [["같은 와이파이", link(`http://${lan}:${port}`)]] : []),
   ];
 
   if (!flags.tunnel) {
     console.log("\n밤비 라멘 (터널 없음)");
-    report([...localRows, ["방 링크", `${local}/?room=${room}`]]);
+    report(localRows);
     console.log("\n끝내려면 Ctrl+C");
     return;
   }
@@ -210,11 +211,7 @@ async function main() {
   const origin = await openTunnel(port);
   const reachable = flags.wait > 0 && (await waitHealthy(origin, flags.wait));
   console.log("\n밤비 라멘 온라인");
-  report([
-    ["공개 주소", origin],
-    ["초대 링크", `${origin}/?room=${room}`],
-    ...localRows,
-  ]);
+  report([["초대 링크", link(origin)], ...localRows]);
   if (!reachable)
     console.log(
       "\n공개 주소가 아직 응답하지 않습니다. 새 터널은 주소가 퍼지는 데 1분쯤 걸릴 수 있어요.",

@@ -8,6 +8,7 @@ export const defaultRules = Object.freeze({
   cookMs: 7000,
   serveMs: 2000,
   greetMs: 2600,
+  greetAgainMs: 20000,
   biteMs: 2400,
   sayMs: 1200,
   sitReach: 3,
@@ -221,16 +222,17 @@ function greetOnApproach(room, guest, events) {
   }
   if (reach > world.greetRadius) return;
   guest.near = true;
+  if (room.now - guest.greetedAt < room.rules.greetAgainMs) return;
+  guest.greetedAt = room.now;
   emit(events, "greeted", guest.id, room.now);
-  if (room.owner.mode === "idle" || room.owner.mode === "greeting") {
-    room.owner = {
-      mode: "greeting",
-      guestId: guest.id,
-      dish: null,
-      until: room.now + room.rules.greetMs,
-    };
-    touch(room);
-  }
+  if (room.owner.dish !== null || room.queue.length > 0) return;
+  room.owner = {
+    mode: "greeting",
+    guestId: guest.id,
+    dish: null,
+    until: room.now + room.rules.greetMs,
+  };
+  touch(room);
 }
 
 function restore(room, guest, carry, events) {
@@ -265,6 +267,7 @@ const handlers = {
       stool: null,
       visit: freshVisit(),
       near: false,
+      greetedAt: -Infinity,
       biteAt: -Infinity,
       saidAt: -Infinity,
       posedAt: room.now,
