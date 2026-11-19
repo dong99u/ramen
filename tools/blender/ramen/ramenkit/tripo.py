@@ -195,7 +195,7 @@ def _chashu():
     co[:, 2] -= 0.0026 * r * r
     co[:, 2] += 0.0012 * np.sin((co[:, 0] - centre[0]) / (38 * MM) * 2.2)
     _set_coords(mesh, co)
-    mat = _material("chashu", mesh.materials[0], 1024, 0.42, dict(sat=1.05, gain=0.98, gamma=1.3, custom=_braise),
+    mat = _material("chashu", mesh.materials[0], 1024, 0.42, dict(sat=1.1, gain=0.94, gamma=1.55, custom=_braise),
                     normal_strength=0.7)
     return _finish(obj, "chashu", mat, 1700, rest_z=float(co[:, 2].min()))
 
@@ -203,7 +203,7 @@ def _chashu():
 def _braise(rgb):
     """Pulls boiled-pink pork toward soy-braised brown and creamy fat."""
     lum = (rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[..., None]
-    return rgb * 0.5 + lum * np.array([1.2, 0.9, 0.6], dtype=np.float32) * 0.5
+    return rgb * 0.42 + lum * np.array([1.18, 0.84, 0.56], dtype=np.float32) * 0.58
 
 
 def _egg_grade(rgb):
@@ -233,7 +233,7 @@ def _mince():
     co = _scale_to(mesh, 64.0)
     co[:, 2] *= 0.8
     _set_coords(mesh, co)
-    mat = _material("mince", mesh.materials[0], 1024, 0.34, dict(sat=1.1, gain=1.12, gamma=0.95, tint=(1.03, 0.97, 0.92)))
+    mat = _material("mince", mesh.materials[0], 1024, 0.34, dict(sat=0.95, gain=1.2, gamma=0.9, tint=(1.0, 0.93, 0.82)))
     return _finish(obj, "mince", mat, 2800, rest_z=float(co[:, 2].min()))
 
 
@@ -249,7 +249,7 @@ def _kimchi():
     obj = _import("kimchi")
     mesh = obj.data
     co = _scale_to(mesh, 66.0)
-    mat = _material("kimchi", mesh.materials[0], 1024, 0.26, dict(sat=1.12, gain=0.96, gamma=1.08, tint=(1.0, 0.95, 0.9)))
+    mat = _material("kimchi", mesh.materials[0], 1024, 0.26, dict(sat=0.86, gain=1.0, gamma=1.0, tint=(1.0, 0.98, 0.94)))
     return _finish(obj, "kimchi", mat, 3200, rest_z=float(co[:, 2].min()))
 
 

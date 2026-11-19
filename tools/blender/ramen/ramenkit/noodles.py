@@ -4,7 +4,7 @@ A nest is plated the way a ramen cook does it: one combed bundle laid across
 the bowl and folded over once, so its strands run side by side over the top,
 roll under at the fold and dive into the broth at the tail. Around and under it
 lie looser bundles that only just break the surface, plus a few strays. Every
-strand is a 2 mm tube; whatever runs deeper than the opaque broth is dropped."""
+strand is a 2.3 to 3.4 mm tube; whatever runs deeper than the opaque broth is dropped."""
 import functools
 import math
 
@@ -17,11 +17,11 @@ MM = geo.MM
 ROWS = ["shoyu", "miso", "tantan", "tonkotsu", "kimchi"]
 
 KIND = {
-    "shoyu": dict(color="#ecc86c", radius=0.98, wave=0.5, wave_len=16.0),
-    "miso": dict(color="#eec35a", radius=1.2, wave=0.95, wave_len=14.5),
-    "tantan": dict(color="#f1c45e", radius=1.02, wave=0.6, wave_len=15.5),
-    "tonkotsu": dict(color="#f2d98c", radius=0.8, wave=0.0, wave_len=22.0),
-    "kimchi": dict(color="#f0c65c", radius=1.1, wave=0.95, wave_len=13.5),
+    "shoyu": dict(color="#e8c888", radius=1.45, wave=0.7, wave_len=21.0),
+    "miso": dict(color="#ecc878", radius=1.7, wave=1.3, wave_len=19.0),
+    "tantan": dict(color="#e9c98a", radius=1.5, wave=0.8, wave_len=20.0),
+    "tonkotsu": dict(color="#ecd9a6", radius=1.15, wave=0.0, wave_len=26.0),
+    "kimchi": dict(color="#eac27a", radius=1.6, wave=1.3, wave_len=18.0),
 }
 ROW_PAD = 0.1
 Z_LOW = -5.0
@@ -42,16 +42,16 @@ def noodle_material():
     for k, dish in enumerate(ROWS):
         top = tex.hexc(KIND[dish]["color"])
         broth = tex.hexc(BROTH[dish])
-        wet = tex.mix(top, broth, 0.24) * 0.94
-        deep = tex.mix(top, broth, 0.6) * 0.5
+        wet = tex.mix(top, broth, 0.36) * 0.9
+        deep = tex.mix(top, broth, 0.7) * 0.42
         t = np.clip(np.linspace(-ROW_PAD, 1 + ROW_PAD, rh, dtype=np.float32), 0, 1)[:, None]
         z = Z_LOW + t * (Z_HIGH - Z_LOW)
         streak = tex.fbm((rh, 512), (2, 40), 70 + k, octaves=3)
         fine = tex.fbm((rh, 512), (8, 128), 90 + k, octaves=2)
         col = tex.mix(deep, wet, tex.smooth(-4.2, -1.0, z))
-        col = tex.mix(col, top, tex.smooth(-0.8, 2.6, z))
+        col = tex.mix(col, top, tex.smooth(-0.6, 4.6, z))
         col = tex.mix(col, np.minimum(top * 1.03 + 0.02, 1.0), tex.smooth(6.0, 11.0, z) * 0.6)
-        col = col * (0.94 + 0.08 * streak + 0.04 * fine)[..., None]
+        col = col * (0.9 + 0.13 * streak + 0.05 * fine)[..., None]
         out[k * rh : (k + 1) * rh] = col
     image = tex.save("noodle", out)
     mat = tex.material("M_noodle", image=image, rough=0.3)
@@ -256,7 +256,7 @@ def _fold_bundle(rng, kind, spec, out):
             prof = _pass_profile(a0, a1 + rng.uniform(4, 20), top, rng.uniform(0.44, 0.6) * (a1 - a0), rng.uniform(12, 22))
         pts = _sweep(rng, prof, frame, kind, u0, w=lift + lock["lift"] * d0 - j * stack, wander=wander,
                      relief=lambda u: np.clip(dome(u) / d0, 0.3, 2.0), drift=lock["drift"])
-        out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=5 if hero else 3, tol=14.0 if hero else 22.0,
+        out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6 if hero else 4, tol=14.0 if hero else 22.0,
                           reach=7.5 if hero else 9.0, shade=1.2 * j, u0=rng.uniform(0, 1)))
 
     slots = np.arange(-width / 2, width / 2 + 1e-6, pitch)
@@ -313,7 +313,7 @@ def _pass_bundle(rng, kind, spec, out, cover=None):
             a, u = cover["frame"].local(pts[:, 0], pts[:, 1])
             hidden = (a > -cover["length"] / 2 + 12) & (a < cover["length"] / 2 - 9) & (np.abs(u) < cover["width"] / 2 - 8)
             pts[hidden, 2] = -50.0
-        out.append(Strand(pts, r * rng.uniform(0.95, 1.05), sides=spec.get("sides", 3), tol=20.0, reach=9.0,
+        out.append(Strand(pts, r * rng.uniform(0.95, 1.05), sides=spec.get("sides", 5), tol=20.0, reach=9.0,
                           shade=spec.get("shade", 1.2), u0=rng.uniform(0, 1)))
 
 
@@ -384,7 +384,7 @@ def _stray(rng, kind, spec, hm, out, over=True):
     pts = _sweep(rng, prof, frame, kind, 0.0, wander=rng.uniform(1.8, 4.0))
     ground = hm.sample(pts[:, 0], pts[:, 1]) + r * TALL
     pts[:, 2] = _drape(pts[:, 2], np.maximum(pts[:, 2], ground))
-    out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=4, tol=14.0, reach=7.5, shade=0.0, u0=rng.uniform(0, 1)))
+    out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6, tol=14.0, reach=7.5, shade=0.0, u0=rng.uniform(0, 1)))
 
 
 def _adaptive(points, tol_deg, lo, hi):
@@ -494,7 +494,7 @@ def build_clump(seed=5):
     hanging off both sides, a few of them doubled back into hanging loops."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
-    r = 1.0
+    r = 1.4
 
     def leg(side, y, top, layer):
         drop = rng.uniform(20, 46)
@@ -518,7 +518,7 @@ def build_clump(seed=5):
         path[:, 1] += 0.6 * np.sin(t * TWO_PI * rng.uniform(2.0, 4.5) + rng.uniform(0, TWO_PI))
         path[:, 0] += 0.5 * np.sin(t * TWO_PI * rng.uniform(2.0, 4.5) + rng.uniform(0, TWO_PI))
         run = _adaptive(path, 15.0, 1.3, 6.0)
-        verts, faces, ring, _ = geo.tube(run * MM, r * rng.uniform(0.95, 1.05) * MM, sides=5, wide=WIDE, tall=TALL,
+        verts, faces, ring, _ = geo.tube(run * MM, r * rng.uniform(0.95, 1.05) * MM, sides=6, wide=WIDE, tall=TALL,
                                          caps=True, up=(0, 1, 0))
         along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))])
         tone = 3.5 + 7.5 * np.clip((verts[:, 2] / MM + 44.0) / 47.0, 0, 1)

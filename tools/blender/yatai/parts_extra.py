@@ -7,6 +7,7 @@ import numpy as np
 import meshkit as mk
 from meshkit import beam, board, lathe, quad, tube
 from parts_frame import AX, B, BRASS, IRON, SIGN, STEEL, TOWEL, WC, WD, bolt, peg, strip, tile
+from parts_kitchen import COUNTER_PROP_Z
 from parts_props import import_prop
 
 PORC, GLASS, UMBRELLA = "M_porcelain_bowl", "M_glass", "M_cloth_coat_umbrella"
@@ -114,19 +115,22 @@ def clock(k):
 
 
 def spoon_cups(k):
+    """Renge standing handle-up in a cup, just past the owner's resting fingertips."""
     m = k.mesh("dressing")
     rng = random.Random(877)
     top = k.c["counterTop"]
     for cx in (-0.585, 0.815):
-        c = (cx, top, 0.325)
-        lathe(m, [(0, 0), (0.03, 0), (0.034, 0.006), (0.038, 0.085), (0.0355, 0.085), (0.031, 0.008), (0, 0.008)], PORC, (0.0, 0.46, 1.0, 0.72), segs=18, c=c, urep=1.0, vmode="y")
-        for i in range(6):
-            a = 2 * PI * i / 6 + rng.uniform(-0.3, 0.3)
-            lean = rng.uniform(0.012, 0.03)
-            p0 = np.array((c[0] + 0.012 * math.cos(a), top + 0.012, c[2] + 0.012 * math.sin(a)))
-            p1 = p0 + np.array((lean * math.cos(a), 0.085, lean * math.sin(a)))
-            p2 = p0 + np.array((lean * 2.3 * math.cos(a), 0.142 + rng.uniform(-0.008, 0.008), lean * 2.3 * math.sin(a)))
-            tube(m, [p0, p1, p2], [0.0075, 0.0048, 0.0062], PORC, (0.3, 0.02, 0.7, 0.1), segs=6, ulen=1.0)
+        c = (cx, top, COUNTER_PROP_Z)
+        lathe(m, [(0, 0), (0.03, 0), (0.034, 0.006), (0.038, 0.085), (0.0355, 0.085), (0.031, 0.008), (0, 0.008)], PORC, (0.0, 0.46, 1.0, 0.72), segs=24, c=c, urep=1.0, vmode="y")
+        for i in range(5):
+            a = 2 * PI * i / 5 + rng.uniform(-0.25, 0.25)
+            lean = rng.uniform(0.010, 0.022)
+            out = np.array((math.cos(a), 0.0, math.sin(a)))
+            p0 = np.array((c[0], top + 0.012, c[2])) + 0.012 * out
+            reach = 0.118 + rng.uniform(-0.006, 0.006)
+            pts = [p0, p0 + lean * out + (0, 0.085, 0), p0 + 1.5 * lean * out + (0, reach - 0.012, 0),
+                   p0 + 1.62 * lean * out + (0, reach - 0.003, 0), p0 + 1.66 * lean * out + (0, reach, 0)]
+            tube(m, pts, [0.0058, 0.0062, 0.0078, 0.0062, 0.0026], PORC, (0.3, 0.50, 0.7, 0.58), segs=12, ulen=1.0, uoff=0.3)
 
 
 def back_wall(k):

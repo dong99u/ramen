@@ -182,6 +182,7 @@ class Skeleton:
                 "ankle": ankle.copy(),
                 "ball": Vector((toe.x - ankle.x, toe.y - ankle.y, 0.0)).length,
                 "ankle_height": ankle.z,
+                "toe_height": toe.z,
             })
         self.leg_length = min(self.limbs["leg_L"]["l1"] + self.limbs["leg_L"]["l2"], self.limbs["leg_R"]["l1"] + self.limbs["leg_R"]["l2"])
         self.arm_length = min(self.limbs["arm_L"]["l1"] + self.limbs["arm_L"]["l2"], self.limbs["arm_R"]["l1"] + self.limbs["arm_R"]["l2"])

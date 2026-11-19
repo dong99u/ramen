@@ -134,3 +134,81 @@ def build_renge():
     builder = geo.Builder().add(verts * MM, faces, uvs=uvs)
     obj = builder.build("renge", [renge_material()], recalc=True)
     return obj
+
+
+SKIN = "#e2b193"
+SLEEVE = "#3a4150"
+
+# Millimetres in the chopsticks' own frame: +Y toward the tips, +Z out of the
+# back of the hand, the thumb on -X. Each finger is knuckle, two joints, tip.
+HANDS = {
+    "hand_chopsticks": dict(
+        palm=dict(at=(31, -62, 1), half=(29, 31, 13)),
+        thenar=dict(at=(-4, -62, -2), half=(15, 25, 13)),
+        fingers=[
+            dict(r=7.1, pts=[(10, -36, 9), (0, -12, 15), (-6, 6, 12), (-8, 20, 6)]),
+            dict(r=7.3, pts=[(24, -36, 10), (15, -8, 13), (6, 9, 4), (1, 19, -5)]),
+            dict(r=6.9, pts=[(38, -39, 7), (30, -14, 6), (18, 0, -5), (9, 6, -11)]),
+            dict(r=6.0, pts=[(50, -45, 2), (44, -24, -2), (33, -12, -11), (24, -8, -16)]),
+        ],
+        thumb=dict(r=8.2, pts=[(-6, -62, -4), (-17, -38, 2), (-17, -14, 5), (-11, 3, 4)]),
+        wrist=[(31, -84, -2), (38, -112, -8), (52, -150, -22)],
+        sleeve=[(42, -126, -12), (56, -165, -27), (86, -250, -62), (120, -340, -100)],
+    ),
+    "hand_bowl": dict(
+        palm=dict(at=(0, -30, -2), half=(38, 34, 12)),
+        thenar=dict(at=(-30, -30, -9), half=(13, 22, 10)),
+        fingers=[
+            dict(r=7.1, pts=[(-26, 0, 2), (-27, 30, -2), (-25, 52, -12), (-22, 66, -24)]),
+            dict(r=7.3, pts=[(-9, 3, 3), (-9, 36, -1), (-8, 60, -12), (-7, 75, -26)]),
+            dict(r=6.9, pts=[(8, 2, 3), (9, 33, -1), (10, 55, -12), (10, 69, -25)]),
+            dict(r=6.0, pts=[(24, -3, 1), (27, 22, -3), (29, 40, -12), (29, 51, -23)]),
+        ],
+        thumb=dict(r=8.2, pts=[(-34, -42, -6), (-48, -18, -10), (-52, 6, -18), (-50, 24, -27)]),
+        wrist=[(0, -56, -2), (2, -84, 0), (6, -120, 6)],
+        sleeve=[(3, -98, 2), (8, -135, 9), (20, -220, 30), (34, -310, 52)],
+    ),
+}
+
+
+def _skin(name, code, rough):
+    mat = tex.material(name, color=tuple(tex.srgb_to_linear(tex.hexc(code))), rough=rough)
+    mat.use_backface_culling = True
+    return mat
+
+
+def _limb(builder, ctrl, radius, mat, taper=0.8, sides=12, wide=1.0, tall=1.0, round_tip=True, samples=18):
+    path = geo.smooth_path(np.array(ctrl, dtype=np.float64), samples)
+    t = np.linspace(0, 1, len(path))
+    r = radius * (1 - (1 - taper) * t)
+    r = r * (1 + 0.07 * np.exp(-((t - 0.36) / 0.06) ** 2) + 0.06 * np.exp(-((t - 0.68) / 0.06) ** 2))
+    if round_tip:
+        tip = np.linspace(0.25, 1.0, 5)[:, None]
+        ahead = geo.normalize(path[-1] - path[-2])
+        path = np.concatenate([path, path[-1] + ahead * r[-1] * tip])
+        r = np.concatenate([r, r[-1] * np.sqrt(np.clip(1 - tip[:, 0] ** 2, 0.02, 1))])
+    verts, faces, _, _ = geo.tube(path * MM, r * MM, sides=sides, wide=wide, tall=tall, caps=True)
+    builder.add(verts, faces, uvs=np.full((len(verts), 2), 0.5), mat=mat)
+
+
+def _blob(builder, at, half, mat):
+    verts, faces, _ = geo.uv_sphere(10, 16)
+    builder.add(verts * np.array(half) * MM, faces, uvs=np.full((len(verts), 2), 0.5), mat=mat, offset=np.array(at) * MM)
+
+
+def build_hand(name):
+    """A right hand in the pose `name`, with the cuff of a winter coat. The
+    client mirrors it for the left hand."""
+    pose = HANDS[name]
+    b = geo.Builder()
+    _blob(b, pose["palm"]["at"], pose["palm"]["half"], 0)
+    _blob(b, pose["thenar"]["at"], pose["thenar"]["half"], 0)
+    for finger in pose["fingers"]:
+        _limb(b, finger["pts"], finger["r"], 0)
+    _limb(b, pose["thumb"]["pts"], pose["thumb"]["r"], 0, taper=0.84)
+    _limb(b, pose["wrist"], 25.0, 0, taper=1.04, sides=14, wide=1.12, tall=0.74, round_tip=False, samples=8)
+    _limb(b, pose["sleeve"], 35.0, 1, taper=1.3, sides=16, wide=1.1, tall=0.86, round_tip=False, samples=10)
+    cuff = np.array(pose["sleeve"][:2], dtype=np.float64)
+    _limb(b, [cuff[0], cuff[0] + (cuff[1] - cuff[0]) * 0.3], 38.0, 1, taper=1.0, sides=16, wide=1.1, tall=0.86,
+          round_tip=False, samples=3)
+    return b.build(name, [_skin("M_skin", SKIN, 0.55), _skin("M_cloth_coat_sleeve", SLEEVE, 0.9)], recalc=True)

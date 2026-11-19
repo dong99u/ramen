@@ -1,8 +1,10 @@
-"""Builds public/models/owner.glb and guest_a.glb to guest_d.glb from the Tripo sources in src/.
+"""Builds public/models/owner.glb and guest_a.glb to guest_d.glb from the Tripo sources in src/,
+and a lower-detail <name>_low.glb of each for phones.
 
-Usage: tools/blender/run.sh tools/blender/characters/build.py [names...] [--out DIR] [--blend]
-Every character goes through the same steps: contract skeleton, face morphs,
-scarf or props, sockets, clips, 2k WebP textures, GLB.
+Usage: tools/blender/run.sh tools/blender/characters/build.py [names...] [--only full|low] [--out DIR] [--blend]
+Every character goes through the same steps: contract skeleton, measurements on the
+source mesh, decimation, face morphs, scarf or props, sockets, clips, WebP textures, GLB.
+Both variants share the skeleton, sockets, morph names and clips.
 """
 
 import json
@@ -26,7 +28,18 @@ import prep
 import solver
 
 FPS = 30
-TEXTURE_SIZE = {"Color": 2048, "NormalGL": 2048, "ORM": 1024}
+VARIANTS = {
+    "full": {
+        "suffix": "", "body_triangles": 30000,
+        "textures": {"Color": 2048, "NormalGL": 2048, "ORM": 1024},
+        "scarf": {},
+    },
+    "low": {
+        "suffix": "_low", "body_triangles": 12000,
+        "textures": {"Color": 1024, "NormalGL": 1024, "ORM": 512},
+        "scarf": {"around": 6, "spacing": 0.02},
+    },
+}
 
 CHARACTERS = {
     "owner": {
@@ -40,24 +53,20 @@ CHARACTERS = {
 }
 
 
-def shrink_textures():
+def finish_textures(name, body, sizes):
+    """Scales the source maps (named <Kind>_<uuid>) to the variant's sizes, then gives them their runtime names."""
+    body.data.materials[0].name = "M_character_" + name
     for image in bpy.data.images:
         kind = image.name.split("_")[0]
-        size = TEXTURE_SIZE.get(kind)
-        if size and image.size[0] > size:
+        size = sizes.get(kind)
+        if size is None:
+            continue
+        if image.size[0] > size:
             image.scale(size, size)
+        image.name = f"{name}_{kind.lower()}"
 
 
-def name_materials(name, body):
-    mat = body.data.materials[0]
-    mat.name = "M_character_" + name
-    for image in bpy.data.images:
-        kind = image.name.split("_")[0]
-        if kind in TEXTURE_SIZE:
-            image.name = f"{name}_{kind.lower()}"
-
-
-def assemble(name):
+def assemble(name, variant):
     cfg = CHARACTERS[name]
     role = cfg["role"]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -68,26 +77,27 @@ def assemble(name):
     body.name = body.data.name = "Body"
 
     marks = face.landmarks(body, eyes, cfg.get("face"))
-    face.add_morphs(arm, body, marks, cfg.get("face"))
-    face.mouth_patch(arm, marks, cfg.get("face"))
     mouth = marks["mouth"] + Vector((0, -0.004, 0))
     settings = {"mouth": mouth, **cfg.get("solver", {})}
-
     measure = solver.Skeleton(arm, settings)
     settings["clear"] = prep.clearances(arm, body, measure.limbs)
+    crown = prep.crown_height(body)
     print("CLEAR", name, {k: round(v, 4) for k, v in settings["clear"].items()})
+
+    prep.reduce(body, variant["body_triangles"])
+    face.add_morphs(arm, body, marks, cfg.get("face"))
+    face.mouth_patch(arm, marks, cfg.get("face"))
     if role == "owner":
         extras.add_prop_bones(arm, extras.prop_spots(arm, measure))
         extras.add_owner_props(arm, measure)
     else:
-        extras.add_scarf(arm, body, marks, cfg.get("scarf"))
+        extras.add_scarf(arm, body, marks, {**cfg.get("scarf", {}), **variant["scarf"]})
     skeleton = solver.Skeleton(arm, settings)
-    extras.add_sockets(arm, body, skeleton, mouth)
+    extras.add_sockets(arm, skeleton, mouth, crown)
 
     for clip_name, clip in clips.CLIPS[role].items():
         anim.bake(arm, skeleton, clip_name, clip)
-    name_materials(name, body)
-    shrink_textures()
+    finish_textures(name, body, variant["textures"])
     return arm, body, marks
 
 
@@ -127,25 +137,29 @@ def tidy(path, role):
     glb.write(path, document, glb.compact(document, rest))
 
 
-def manifest(name, path, arm, body):
+def manifest(name, built, path, arm, body):
     cfg = CHARACTERS[name]
     sources = json.load(open(os.path.join(HERE, "src", "sources.json")))[name]
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     return {
-        "id": name,
+        "id": built,
         "kind": "character",
         "delivery": "runtime",
         "source": sources,
         "runtime": os.path.relpath(path, ROOT),
         "height": cfg["height"],
-        "triangles": sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes),
+        "triangles": sum(prep.triangle_count(o) for o in meshes),
+        "textures": {i.name: i.size[0] for i in bpy.data.images if i.name.startswith(name + "_")},
         "megabytes": round(os.path.getsize(path) / 1e6, 2),
         "bones": len(arm.data.bones),
         "meshes": sorted(o.name for o in meshes),
         "sockets": sorted(o.name for o in bpy.data.objects if o.name.startswith("socket_")),
         "morphs": [k.name for k in body.data.shape_keys.key_blocks][1:],
         "clips": {
-            clip_name: {"duration": clip["duration"], "loop": clip["loop"], "rootMotion": False}
+            clip_name: {
+                "duration": round((bpy.data.actions[clip_name].frame_range[1] - bpy.data.actions[clip_name].frame_range[0]) / FPS, 3),
+                "loop": clip["loop"], "rootMotion": False,
+            }
             for clip_name, clip in clips.CLIPS[cfg["role"]].items()
         },
     }
@@ -158,21 +172,28 @@ def main():
     if "--out" in args:
         out = args[args.index("--out") + 1]
     names = [a for a in args if a in CHARACTERS] or list(CHARACTERS)
+    only = args[args.index("--only") + 1] if "--only" in args else None
     os.makedirs(out, exist_ok=True)
     report_path = os.path.join(HERE, "manifest.json")
     report = json.load(open(report_path)) if os.path.exists(report_path) else {}
     for name in names:
-        started = time.time()
-        arm, body, _ = assemble(name)
-        path = os.path.join(out, name + ".glb")
-        export(path)
-        tidy(path, CHARACTERS[name]["role"])
-        entry = manifest(name, path, arm, body)
-        if out.startswith(os.path.join(ROOT, "public")):
-            report[name] = entry
-        if keep_blend:
-            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, name + ".blend"))
-        print(f"BUILT {name}: {entry['triangles']} tris, {entry['megabytes']} MB, {time.time() - started:.1f}s")
+        for key, variant in VARIANTS.items():
+            if only and key != only:
+                continue
+            started = time.time()
+            built = name + variant["suffix"]
+            arm, body, _ = assemble(name, variant)
+            path = os.path.join(out, built + ".glb")
+            draft = os.path.join(out, "." + built + ".draft.glb")
+            export(draft)
+            tidy(draft, CHARACTERS[name]["role"])
+            os.replace(draft, path)
+            entry = manifest(name, built, path, arm, body)
+            if out.startswith(os.path.join(ROOT, "public")):
+                report[built] = entry
+            if keep_blend:
+                bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, built + ".blend"))
+            print(f"BUILT {built}: {entry['triangles']} tris, {entry['megabytes']} MB, {time.time() - started:.1f}s")
     if out.startswith(os.path.join(ROOT, "public")):
         with open(report_path, "w") as handle:
             json.dump(report, handle, indent=1, ensure_ascii=False)

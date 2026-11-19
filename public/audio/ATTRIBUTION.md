@@ -16,7 +16,3 @@ Files are local edits of the publicly available high quality MP3 previews. No ru
 | `chopsticks-b.mp3` | Eating noodles. Chopsticks.m4a, howardai | https://freesound.org/people/howardai/sounds/561032/ | 70.35 to 70.93 seconds, mono, EQ, normalization, edge fades |
 | `swallow-a.mp3` | gulping, aobowser | https://freesound.org/people/aobowser/sounds/841516/ | 0.13 to 0.75 seconds, mono, EQ, normalization, edge fades |
 | `swallow-b.mp3` | gulping, aobowser | https://freesound.org/people/aobowser/sounds/841516/ | 1.13 to 1.89 seconds, mono, EQ, normalization, edge fades |
-
-`welcome-ko.mp3` is an original Korean greeting synthesized locally with [Supertonic 3](https://huggingface.co/supertone-oss-archive/supertonic-3), voice preset M1, then normalized and encoded with FFmpeg.
-
-> 어서 오세요. 비 오는데 춥죠? 여기 앉아요. 따뜻한 라멘 한 그릇 드릴게요.

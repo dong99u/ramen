@@ -15,11 +15,11 @@ SPECS = {
 }
 
 BROTH = {
-    "shoyu": "#8a4b1a",
-    "miso": "#c48a42",
-    "tantan": "#d27a34",
-    "tonkotsu": "#eadcb9",
-    "kimchi": "#b22d18",
+    "shoyu": "#7a4014",
+    "miso": "#b57a34",
+    "tantan": "#cf9a62",
+    "tonkotsu": "#d9c49c",
+    "kimchi": "#a02a12",
 }
 
 

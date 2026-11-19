@@ -79,7 +79,7 @@ def tool_matrix(origin, along, up):
     return m
 
 
-def add_sockets(arm, body, skeleton, mouth):
+def add_sockets(arm, skeleton, mouth, crown):
     bones = arm.data.bones
     made = {}
     for key, offset in (("R", "grip"), ("L", "palm_centre")):
@@ -90,9 +90,6 @@ def add_sockets(arm, body, skeleton, mouth):
             tool_matrix(hand + limb[offset], limb["tool"], -limb["palm"]),
         )
     made["socket_mouth"] = bone_child("socket_mouth", arm, "Head", Matrix.Translation(mouth))
-    co = np.empty(len(body.data.vertices) * 3, dtype=np.float32)
-    body.data.vertices.foreach_get("co", co)
-    crown = float(co.reshape(-1, 3)[:, 2].max())
     head = bones["Head"].head_local
     made["socket_head_top"] = bone_child("socket_head_top", arm, "Head", Matrix.Translation((head.x, head.y, crown + 0.12)))
     return made
@@ -137,14 +134,16 @@ def relax(points, passes, pinned=()):
 
 
 def add_scarf(arm, body, marks, options=None):
-    """A wrapped scarf: two turns around the neck fitted to the collar by ray casts, two ends down the chest."""
+    """A wrapped scarf: two turns around the neck fitted to the collar by ray casts, two short ends that stay
+    on the upper chest, above where a seated guest's arms cross the body."""
     options = options or {}
     rng = random.Random(7)
     bones = arm.data.bones
-    neck, head, chest = bones["Neck"].head_local, bones["Head"].head_local, bones["Chest"].head_local
+    neck, head = bones["Neck"].head_local, bones["Head"].head_local
     tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
     chin = marks["chin"]
     thick, tall = options.get("thick", 0.017), options.get("tall", 0.027)
+    tail_thick = options.get("tail_thick", 0.011)
     rise, tip = 0.026, options.get("tip", 0.016)
     top_front = chin.z - options.get("under_chin", 0.03)
     centre_z = top_front - tall - rise / 2 + tip + options.get("lift", 0.0)
@@ -198,24 +197,24 @@ def add_scarf(arm, body, marks, options=None):
             z = top.z - length * t
             px = x + lean * t
             hit, *_ = tree.ray_cast(Vector((px, -0.6, z)), Vector((0, 1, 0)))
-            y = hit.y - 0.013 if hit is not None else forward
+            y = hit.y - (tail_thick + 0.006) if hit is not None else forward
             forward = min(forward, y) if t > 0.12 else y
             points.append(Vector((px, forward, z)))
         return points
 
     side = options.get("tail_x", 0.05)
-    tail_a = tail(loop[0], side, options.get("long", 0.3), 0.012)
-    tail_b = tail(loop[-1], -side * 0.75, options.get("short", 0.2), -0.008)
+    len_a = options.get("long", 0.2)
+    len_b = options.get("short", 0.14)
+    tail_a = tail(loop[0], side, len_a, 0.012)
+    tail_b = tail(loop[-1], -side * 0.75, len_b, -0.008)
     path = list(reversed(tail_a)) + loop + tail_b
     n_a, n_loop = len(tail_a), len(loop)
     path = relax(path, 6, pinned=set(range(n_a + 12, n_a + n_loop - 12)))
-    path = resample(path, 0.0125)
+    path = resample(path, options.get("spacing", 0.0125))
 
     total = sum((b - a).length for a, b in zip(path, path[1:]))
-    len_a = options.get("long", 0.3)
-    len_b = options.get("short", 0.2)
-    verts, uvs, faces, weights = [], [], [], {"Neck": [], "Chest": [], "Spine1": []}
-    around = 10
+    verts, uvs, faces, weights = [], [], [], {"Neck": [], "Chest": []}
+    around = options.get("around", 10)
     travelled = 0.0
     previous_normal = None
     for i, p in enumerate(path):
@@ -233,13 +232,12 @@ def add_scarf(arm, body, marks, options=None):
         previous_normal = normal
         binormal = tangent.cross(normal)
         wobble = 1 + 0.07 * math.sin(travelled * 53.0) + 0.05 * math.sin(travelled * 21.0 + 1.3)
-        a = (thick * (1 - in_tail) + 0.0085 * in_tail) * wobble
+        a = (thick * (1 - in_tail) + tail_thick * in_tail) * wobble
         b = (tall * (1 - in_tail) + 0.047 * in_tail) * (2 - wobble)
         end = min(travelled, total - travelled)
         taper = 0.82 + 0.18 * min(1.0, end / 0.03)
         b *= taper
         k_neck = min(1.0, max(0.0, (p.z - (neck.z - 0.005)) / 0.05)) * (1 - in_tail)
-        k_low = min(1.0, max(0.0, ((chest.z - 0.04) - p.z) / 0.12)) * 0.6
         for j in range(around):
             phi = 2 * math.pi * j / around
             shape = abs(math.cos(phi)) ** 0.8 * (1 if math.cos(phi) > 0 else -1), abs(math.sin(phi)) ** 0.8 * (1 if math.sin(phi) > 0 else -1)
@@ -247,8 +245,7 @@ def add_scarf(arm, body, marks, options=None):
             verts.append(p + normal * (shape[0] * a) + binormal * (shape[1] * b))
             uvs.append((travelled / 0.16, j / around))
             weights["Neck"].append((index, k_neck * 0.85))
-            weights["Chest"].append((index, (1 - k_neck * 0.85) * (1 - k_low)))
-            weights["Spine1"].append((index, (1 - k_neck * 0.85) * k_low))
+            weights["Chest"].append((index, 1 - k_neck * 0.85))
         if i:
             base, prev = i * around, (i - 1) * around
             for j in range(around):
@@ -267,23 +264,26 @@ def add_scarf(arm, body, marks, options=None):
             faces.append((index, ring_start + k, ring_start + j) if flip else (index, ring_start + j, ring_start + k))
 
     def fringe(ring_start, p, tangent_down, binormal, normal):
-        for f in range(6):
-            offset = (f - 2.5) / 2.5 * 0.039
+        """Short blunt tassels: a knitted end, not a point."""
+        strands = 5
+        for f in range(strands):
+            offset = (f - (strands - 1) / 2) / ((strands - 1) / 2) * 0.034
             root = p + binormal * offset
-            length = 0.03 + rng.random() * 0.012
+            length = 0.016 + rng.random() * 0.006
+            drift = binormal * (rng.random() - 0.5) * 0.004
             index = len(verts)
-            half = 0.0045
-            for corner in ((-half, -0.003), (half, -0.003), (half, 0.003), (-half, 0.003)):
-                verts.append(root + binormal * corner[0] + normal * corner[1])
-                uvs.append((0.02 * f, 0.0))
-            verts.append(root + tangent_down * length + binormal * (rng.random() - 0.5) * 0.006)
-            uvs.append((0.02 * f, 0.4))
+            for along, half, depth, v in ((0.0, 0.0062, tail_thick * 0.8, 0.0), (length, 0.0052, tail_thick * 0.62, 0.4)):
+                for corner in ((-half, -depth), (half, -depth), (half, depth), (-half, depth)):
+                    verts.append(root + tangent_down * along + drift * (along / length) + binormal * corner[0] + normal * corner[1])
+                    uvs.append((0.02 * f + 0.01 * (corner[0] > 0), v))
             for name in weights:
                 source = dict(weights[name])
-                for extra in range(5):
+                for extra in range(8):
                     weights[name].append((index + extra, source.get(ring_start, 0.0)))
             for c in range(4):
-                faces.append((index + c, index + (c + 1) % 4, index + 4))
+                d = (c + 1) % 4
+                faces.append((index + c, index + d, index + 4 + d, index + 4 + c))
+            faces.append((index + 4, index + 5, index + 6, index + 7))
 
     first, last = 0, (len(path) - 1) * around
     cap(first, path[0], True)

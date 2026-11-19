@@ -11,6 +11,11 @@ from parts_frame import AX, B, BRASS, IRON, SIGN, STEEL, TOWEL, WC, WD, bolt, pe
 PORC, GLASS, FOOD, FLAME = "M_porcelain_bowl", "M_glass", "M_food_toppings", "M_emit_flame"
 PI = math.pi
 PZ = -1.22
+# Where the boxes, cups and trays on the counter stand. The owner rests 0.1 m behind owner_idle
+# (OWNER_REST_BACK in src/actors/owner.js) and his resting and wiping fingertips reach z 0.31, so
+# nothing starts before 0.34. Nothing stands further out either: from the next stool a box on the
+# bowl line (bowlZ) hides the neighbour's bowl.
+COUNTER_PROP_Z = 0.40
 
 
 def xf(p, rot, pts):
@@ -384,9 +389,9 @@ def counter_dressing(k):
     rng = random.Random(303)
     top = k.c["counterTop"]
     for x in (-1.4, 0.0, 1.4):
-        condiment_tray(k, m, (x, top, 0.335), rng)
+        condiment_tray(k, m, (x, top, COUNTER_PROP_Z), rng)
     for x in (-0.7, 0.7):
-        chopstick_box(k, m, (x, top, 0.33), rng)
+        chopstick_box(k, m, (x, top, COUNTER_PROP_Z), rng)
     towel(k, m, (2.02, top, 0.365), mk.yaw(-0.12), rng, layers=4)
     plate = strip(k, "steel", "plate")
     c = (-2.18, top, 0.40)

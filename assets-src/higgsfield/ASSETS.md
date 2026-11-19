@@ -1,8 +1,8 @@
 # Generated assets
 
-Everything below was generated with the Higgsfield CLI (`higgsfield generate create`) on 2026-11-19 and then edited locally. The older field recordings and the first greeting in `public/audio/` (rain, roof, boil, slurp, swallow, chopsticks, welcome-ko) are documented in [`audio/ATTRIBUTION.md`](audio/ATTRIBUTION.md).
+Everything below was generated with the Higgsfield CLI (`higgsfield generate create`) on 2026-11-19 and then edited locally. The older field recordings in `public/audio/` (rain, roof, boil, slurp, swallow, chopsticks) are documented in [`public/audio/ATTRIBUTION.md`](../../public/audio/ATTRIBUTION.md).
 
-Sources live in `assets-src/higgsfield/`: untouched downloads in `raw/` and `audio-raw/`, verbatim image prompts in `prompts/`, and `tools/build_audio.py`, which rebuilds every mp3 listed here from `audio-raw/` (`uv run assets-src/higgsfield/tools/build_audio.py`).
+Sources live in this folder (`assets-src/higgsfield/`): untouched downloads in `raw/` and `audio-raw/`, which are kept out of the repository and exist only on the machine that generated them, verbatim image prompts in `prompts/`, and `tools/build_audio.py`, which rebuilds every mp3 listed here from `audio-raw/` (`uv run assets-src/higgsfield/tools/build_audio.py`).
 
 Total spent: 8.07 Higgsfield credits (6.5 images, 1.57 audio, of which 0.5 went on effect takes that were not used and 0.03 on voice auditions).
 
@@ -89,6 +89,6 @@ The CLI cannot use the Ultra plan's unlimited allowance, so these were generated
 | `textures/sign_bambi.png` | 1744x2336 | `prompts/sign.txt`, 3:4 | none; old one kept as `sign_bambi_1k.png` |
 | `textures/posters.png` | 2048x2744 | `prompts/poster_fire.txt`, `poster_open.txt`, `poster_beer.txt`, `poster_cat.txt`, 3:4 each | four separate posters resized to 1024x1372 and tiled 2x2 in the same order as before; old atlas kept as `posters_1k.png` |
 | `reference/ramen_<dish>.jpg` | 1600x1194 | `prompts/ref_ramen_<dish>.txt`, 4:3 | reference only: the look the 3D bowls are judged against, never shipped |
-| `keyart_rain.png` | 2688x1520 | `prompts/keyart_rain.txt`, 16:9 | reference only: the key art with rain instead of snow and adult guests |
+| `keyart_rain.jpg` | 2688x1520 | `prompts/keyart_rain.txt`, 16:9 | reference only: the key art with rain instead of snow and adult guests |
 
 The cart bakes the noren at 4096x1024 from this source (`tools/blender/yatai/build.py`). The lantern bake stays 1024 wide.

@@ -17,6 +17,7 @@ RUNG = 0.20
 O_EDGE = 0.55
 O_BOWL = 0.80
 O_STEP = 0.26
+O_REST = COUNTER + 0.028, O_EDGE - 0.045
 COOK_STEP = 0.1
 STOCK_POT = (0.0, 1.258, 0.765)
 NOODLE_POT = (0.60, 1.138, 0.44)
@@ -28,6 +29,7 @@ STICKS = {"curl": 0.62, "index": 0.5, "thumb": 0.7}
 BOWL_SIDE = {"fingers": (-0.28, -0.35, 0.89), "palm": (-0.93, 0.36, 0.0)}
 FIST = {"curl": 0.85, "index": 0.8, "thumb": 0.8}
 CRADLE = {"fingers": (-0.2, -0.05, 0.98), "palm": (-0.45, 0.89, 0.05)}
+REST_FLAT = {"fingers": (-0.14, 0.1, 0.98), "palm": (0, -1, 0.1)}
 
 POSES = {
     # ---------------------------------------------------------------- guests
@@ -205,8 +207,8 @@ POSES = {
         "legs": {"at": (0, 0, O_STEP), "space": "rest"},
         "spine": (9, 0, 0), "chest": (4, 0, 0), "neck": (-2, 0, 0), "head": (-8, 0, 0),
         "arms": {
-            "at": (0.24, COUNTER + 0.04, O_EDGE + 0.05), "space": "world", "pole": (1.0, -0.2, -0.4), "shrug": 4,
-            "hand": {"fingers": (0.1, -0.03, 0.99), "palm": (0, -1, 0)}, "curl": 0.3, "thumb": 0.1, "spread": 0.3,
+            "at": (0.21, *O_REST), "space": "world", "pole": (1.0, -0.2, -0.4), "shrug": 4,
+            "hand": REST_FLAT, "curl": 0.17, "thumb": 0.1, "spread": 0.3,
         },
     },
     "o_idle_shift": {
@@ -218,19 +220,19 @@ POSES = {
         "base": "o_idle",
         "hips": {"drop": 0.02, "shift": (-0.02, 0, O_STEP + 0.02), "rot": (4, 0, 0)},
         "spine": (20, -4, 0), "chest": (8, -4, 0), "neck": (2, 2, 0), "head": (0, 2, 0),
-        "arm_R": {"at": (0.1, COUNTER + 0.028, O_EDGE + 0.16), "effector": "palm", "pole": (1.0, 0.0, -0.4),
-                  "hand": {"fingers": (-0.3, -0.03, 0.95), "palm": (0, -1, 0)}, "curl": 0.22},
+        "arm_R": {"at": (0.1, COUNTER + 0.028, O_EDGE + 0.03), "effector": "palm", "pole": (1.0, 0.0, -0.4),
+                  "hand": {"fingers": (-0.3, 0.06, 0.95), "palm": (0, -1, 0.06)}, "curl": 0.14},
         "props": {"cloth": 1},
     },
-    "o_wipe_a": {"base": "o_wipe", "arm_R": {"at": (0.3, COUNTER + 0.028, O_EDGE + 0.13)}, "spine": (19, -8, 0), "head": (0, -3, 0)},
-    "o_wipe_b": {"base": "o_wipe", "arm_R": {"at": (0.14, COUNTER + 0.028, O_EDGE + 0.22)}, "spine": (23, -3, 0)},
-    "o_wipe_c": {"base": "o_wipe", "arm_R": {"at": (-0.04, COUNTER + 0.028, O_EDGE + 0.14)}, "spine": (20, 3, 0), "head": (0, 6, 0)},
-    "o_wipe_d": {"base": "o_wipe", "arm_R": {"at": (0.12, COUNTER + 0.028, O_EDGE + 0.07)}, "spine": (18, -3, 0)},
+    "o_wipe_a": {"base": "o_wipe", "arm_R": {"at": (0.3, COUNTER + 0.028, O_EDGE + 0.03)}, "spine": (19, -8, 0), "head": (0, -3, 0)},
+    "o_wipe_b": {"base": "o_wipe", "arm_R": {"at": (0.14, COUNTER + 0.028, O_EDGE + 0.045)}, "spine": (21, -3, 0)},
+    "o_wipe_c": {"base": "o_wipe", "arm_R": {"at": (-0.04, COUNTER + 0.028, O_EDGE + 0.03)}, "spine": (20, 3, 0), "head": (0, 6, 0)},
+    "o_wipe_d": {"base": "o_wipe", "arm_R": {"at": (0.12, COUNTER + 0.028, O_EDGE + 0.005)}, "spine": (18, -3, 0)},
     "o_greet_up": {
         "base": "o_idle",
         "hips": {"drop": 0.004, "shift": (0, 0, O_STEP - 0.04)},
         "spine": (-2, 0, 0), "chest": (-4, 0, 0), "neck": (-2, 0, 0), "head": (-4, 0, 0),
-        "arm_L": {"at": (0.26, COUNTER + 0.04, O_EDGE + 0.03)},
+        "arm_L": {"at": (0.23, *O_REST)},
         "arm_R": {"upper": (0.6, 0.3, 0.45), "fore": (-0.1, 1, 0.12), "pole": (0.8, -0.5, -0.3), "curl": 0.03, "thumb": 0.0, "spread": 1.0,
                   "hand": {"fingers": (-0.15, 0.98, 0.05), "palm": (0.05, -0.05, 1), "space": "chest"}},
     },
@@ -244,7 +246,7 @@ POSES = {
         "base": "o_idle",
         "hips": {"drop": 0.02, "shift": (0, 0, O_STEP - 0.08), "rot": (5, 0, 0)},
         "spine": (18, 0, 0), "chest": (8, 0, 0), "neck": (4, 0, 0), "head": (2, 0, 0),
-        "arms": {"at": (0.21, COUNTER + 0.04, O_EDGE + 0.04)},
+        "arms": {"at": (0.2, *O_REST)},
     },
     "o_bow_ready": {
         "base": "o_stand",
@@ -340,6 +342,7 @@ POSES = {
 
 GUEST_GAIT = {"speed": 1.25, "duty": 0.56, "arm": 19, "twist": 6, "tilt": 2.5, "bob": 0.024, "sway": 0.016, "clear": 0.065, "lift": 48, "strike": 15}
 OWNER_GAIT = {"speed": 1.0, "duty": 0.62, "twist": 5, "tilt": 2.0, "bob": 0.018, "sway": 0.02, "clear": 0.05, "lift": 40, "strike": 12, "arm_weight": 0.0}
+OWNER_SHUFFLE = {"speed": 0.6, "duty": 0.6, "clear": 0.045, "bob": 0.012, "tilt": 1.5}
 
 CLIPS = {
     "guest": {
@@ -444,6 +447,15 @@ CLIPS = {
             "duration": 0.9, "loop": True,
             "keys": [(0, "o_walk_free"), (0.9, "o_walk_free")],
             "layers": [("gait", {**OWNER_GAIT, "arm_weight": 1.0, "arm": 14})],
+        },
+        **{
+            f"sidestep{free}_{key}": {
+                "duration": 0.7, "loop": True,
+                "keys": [(0, pose), (0.7, pose)],
+                "layers": [("sidestep", {**OWNER_SHUFFLE, "direction": direction, "lead": lead})],
+            }
+            for free, pose, lead in (("", "o_walk", 0.0), ("_free", "o_walk_free", O_STEP))
+            for key, direction in (("L", 1.0), ("R", -1.0))
         },
     },
 }

@@ -3,6 +3,7 @@ contact sheets of every clip plus stills and morph close-ups, and measures the c
 
 Usage: tools/blender/run.sh tools/blender/characters/verify.py [names...] [--dir DIR] [--out DIR]
        [--clips a,b] [--no-stills] [--side] [--numbers]
+Names are owner, guest_a to guest_d and their <name>_low files.
 """
 
 import json
@@ -25,6 +26,12 @@ CONTRACT = json.load(open(os.path.join(ROOT, "shared", "contract.json")))
 SEATED = ("sit_idle", "eat", "sip", "satisfied", "sit_down", "stand_up")
 OWNER_COUNTER = ("idle", "wipe", "greet", "serve", "bow")
 OWNER_STOVE = ("cook", "plate")
+OWNER_CARRY = ("plate", "serve", "walk", "sidestep_L", "sidestep_R")
+STRIDE = {
+    "guest": {"walk": (1.25, 1)},
+    "owner": {"walk": (1.0, 1), "walk_free": (1.0, 1), "sidestep_L": (0.6, 0), "sidestep_R": (0.6, 0),
+              "sidestep_free_L": (0.6, 0), "sidestep_free_R": (0.6, 0)},
+}
 TIMES = {
     "eat": [0, 0.3, 0.5, 0.8, 1.2, 1.6, 2.0, 2.6],
     "sip": [0, 0.35, 0.7, 0.95, 1.5, 2.1, 2.6, 3.0],
@@ -199,6 +206,38 @@ def measure(name, role, arm, meshes, sockets, actions):
         return round(max(float(np.ptp(np.array(v), axis=0).max()) for v in seen.values()) * 1000, 2)
 
     numbers["idle_foot_slide_mm"] = slide("idle")
+
+    def planted(clip, axis):
+        """Speed of the sole vertices while they are on the ground, and how far they drift from it."""
+        action = actions[clip]
+        play(arm, action)
+        start, end = action.frame_range
+        names = [g.name for g in body.vertex_groups]
+        feet = {i for i, n in enumerate(names) if n.split(".")[0] in ("Foot", "Toe")}
+        sole = np.array([bool(v.groups) and max(v.groups, key=lambda g: g.weight).group in feet for v in body.data.vertices])
+        sub = 4
+        dt = 1 / (FPS * sub)
+        frames = []
+        for i in range(int(round((end - start) * sub)) + 1):
+            set_time(start / FPS + i * dt)
+            frames.append(skinned_points([body])[sole])
+        floor = min(float(f[:, 2].min()) for f in frames) + 0.008
+        speeds = []
+        for a, b in zip(frames, frames[1:]):
+            down = (a[:, 2] < floor) & (b[:, 2] < floor)
+            still = np.abs(b[:, 2] - a[:, 2]) < 0.0004
+            for side in (a[:, 0] > 0, a[:, 0] < 0):
+                pick = down & still & side
+                if pick.sum() >= 3:
+                    speeds.append(abs(float(np.median(b[pick, axis] - a[pick, axis]))) / dt)
+        if not speeds:
+            raise RuntimeError(f"{name}: no sole vertex stays on the ground in {clip}")
+        speeds = np.array(speeds)
+        return [round(float(np.median(speeds)), 3), round(float(np.percentile(speeds, 10)), 3), round(float(np.percentile(speeds, 90)), 3)]
+
+    for clip, (speed, axis) in STRIDE[role].items():
+        numbers[f"{clip}_planted_sole_speed_median_p10_p90"] = planted(clip, axis)
+        numbers[f"{clip}_stride_speed"] = speed
     if role == "guest":
         numbers["shiver_foot_slide_mm"] = slide("shiver")
         play(arm, actions["eat"])
@@ -225,6 +264,22 @@ def measure(name, role, arm, meshes, sockets, actions):
         set_time(1.5)
         numbers["sip_1.5s_mouth_height"] = round(sockets["socket_mouth"].matrix_world.translation.z, 3)
     else:
+        names = [g.name for g in body.vertex_groups]
+        hands = {i for i, n in enumerate(names) if n.split(".")[0] == "Hand" or n.split(".")[0].rstrip("123") in ("Thumb", "Index", "Mid", "Ring", "Pinky")}
+        hand = np.array([bool(v.groups) and max(v.groups, key=lambda g: g.weight).group in hands for v in body.data.vertices])
+        for clip in ("idle", "wipe"):
+            action = actions[clip]
+            play(arm, action)
+            start, end = action.frame_range
+            low, far = [], []
+            for i in range(13):
+                set_time((start + (end - start) * i / 12) / FPS)
+                p = skinned_points([body])[hand]
+                low.append(float(p[:, 2].min()))
+                far.append(float((-p[:, 1]).max()))
+            numbers[f"{clip}_hands_above_counter_mm"] = [round((min(low) - limits[0]) * 1000, 1), round((max(low) - limits[0]) * 1000, 1)]
+            numbers[f"{clip}_fingertips_ahead_max"] = round(max(far), 3)
+        numbers["bowl_rim_ahead_min"] = round(stage.OWNER_BOWL_AHEAD - BOWL_RADIUS, 3)
         play(arm, actions["serve"])
         set_time(1.0)
         bowl = hands_bowl(sockets).translation
@@ -253,6 +308,8 @@ def view_for(role, clip, side=False):
         return (-35, 8, 4.0, (0, 0, 0.88), 70)
     if side:
         return (88, 6, 3.8, (0, -0.35, 0.95), 70)
+    if clip.startswith("sidestep"):
+        return (-8, 8, 4.1, (0, 0, 0.9), 70)
     return (-38, 14, 3.9, (0, -0.35, 1.05), 70) if clip in OWNER_COUNTER + OWNER_STOVE else (-35, 8, 4.1, (0, 0, 0.9), 70)
 
 
@@ -266,7 +323,7 @@ def render_clip(name, role, clip, arm, sockets, action, out, side=False, under=N
     if role == "guest" and clip in ("eat", "sit_idle"):
         extra += sticks_proxy(sockets["socket_hand_R"])
     bowl = None
-    if (role == "guest" and clip == "sip") or (role == "owner" and clip in ("plate", "serve", "walk")):
+    if (role == "guest" and clip == "sip") or (role == "owner" and clip in OWNER_CARRY):
         bowl = bowl_proxy("proxy_carried")
         extra.append(bowl)
         for item in items:
@@ -361,13 +418,13 @@ def main():
     out = option("--out", os.path.join(ROOT, "assets-src", "renders", "characters"))
     only = option("--clips", "")
     only = only.split(",") if only else None
-    known = ("owner", "guest_a", "guest_b", "guest_c", "guest_d")
-    names = [a for a in args if a in known] or list(known)
+    known = [n + s for n in ("owner", "guest_a", "guest_b", "guest_c", "guest_d") for s in ("", "_low")]
+    names = [a for a in args if a in known] or known
     os.makedirs(out, exist_ok=True)
     report_path = os.path.join(out, "report.json")
     report = json.load(open(report_path)) if os.path.exists(report_path) else {}
     for name in names:
-        role = "owner" if name == "owner" else "guest"
+        role = "owner" if name.startswith("owner") else "guest"
         arm, meshes, sockets, actions = load(os.path.join(models, name + ".glb"))
         missing = [c for c in CONTRACT["clips"][role] if c not in actions]
         if missing:

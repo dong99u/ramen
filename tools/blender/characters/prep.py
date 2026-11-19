@@ -6,6 +6,7 @@ The glTF exporter turns that into three.js axes (faces +Z, +X left, +Y up).
 
 import math
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -241,6 +242,86 @@ def prepare(path, height):
     add_twist_bones(arm, body)
     clean_weights(body)
     return arm, body, eyes
+
+
+def crown_height(body):
+    return float(vertex_array(body)[:, 2].max())
+
+
+def triangle_count(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def detail_weights(body, seam=1.0):
+    """0..1 per vertex: the face, the hands and the UV island borders, where a collapse shows first."""
+    mesh = body.data
+    n = len(mesh.vertices)
+    keep = np.zeros(n)
+    wanted = {}
+    for group in body.vertex_groups:
+        stem = group.name.split(".")[0]
+        if stem == "Head":
+            wanted[group.index] = 0.7
+        elif stem == "Hand" or stem.rstrip("123") in FINGERS:
+            wanted[group.index] = 1.0
+    for v in mesh.vertices:
+        keep[v.index] = min(1.0, sum(g.weight * wanted[g.group] for g in v.groups if g.group in wanted))
+    if seam > 0:
+        loops = len(mesh.loops)
+        uv = np.empty(loops * 2, dtype=np.float32)
+        mesh.uv_layers.active.data.foreach_get("uv", uv)
+        owner = np.empty(loops, dtype=np.int32)
+        mesh.loops.foreach_get("vertex_index", owner)
+        uv = uv.reshape(-1, 2)
+        low = np.full((n, 2), np.inf)
+        high = np.full((n, 2), -np.inf)
+        np.minimum.at(low, owner, uv)
+        np.maximum.at(high, owner, uv)
+        split = ((high - low).max(axis=1) > 1e-5)
+        keep = np.maximum(keep, split * seam)
+    return keep
+
+
+def weld(body):
+    """The source mesh is cut open along every UV island border. Joins it back into one surface (the UVs
+    stay per face corner), so a collapse cannot pull the islands apart."""
+    mesh = body.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    before = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.to_mesh(mesh)
+    after = len(bm.verts)
+    bm.free()
+    mesh.update()
+    return before - after
+
+
+def reduce(body, triangles, guard=4.0):
+    """Collapses the body to `triangles`, taking them from cloth before the face, hands and UV borders."""
+    count = triangle_count(body)
+    if count <= triangles:
+        return count
+    print("WELD", weld(body), "vertices joined")
+    keep = detail_weights(body)
+    loose = "_loose"
+    group = body.vertex_groups.new(name=loose)
+    for index in np.nonzero(keep < 0.999)[0]:
+        group.add([int(index)], float(1.0 - keep[index]), "REPLACE")
+    modifier = body.modifiers.new("Reduce", "DECIMATE")
+    modifier.decimate_type = "COLLAPSE"
+    modifier.ratio = triangles / count
+    modifier.use_collapse_triangulate = True
+    modifier.vertex_group = loose
+    modifier.vertex_group_factor = guard
+    bpy.context.view_layer.objects.active = body
+    body.select_set(True)
+    bpy.ops.object.modifier_move_to_index(modifier="Reduce", index=0)
+    bpy.ops.object.modifier_apply(modifier="Reduce")
+    body.select_set(False)
+    body.vertex_groups.remove(body.vertex_groups[loose])
+    clean_weights(body)
+    return triangle_count(body)
 
 
 def clearances(arm, body, limbs):

@@ -174,6 +174,7 @@ def foot_path(phase, g, skeleton, limb):
     e = g["reach"]
     ankle = limb["ankle_height"]
     ball = limb["ball"]
+    rise = ankle - limb["toe_height"]
     heel = 0.055
     strike, lift = g["strike"], g["lift"]
 
@@ -189,8 +190,8 @@ def foot_path(phase, g, skeleton, limb):
             k = (s - 0.6) / 0.4
             pitch = -lift * k * k * (3 - 2 * k)
             a = math.radians(-pitch)
-            forward = ground + ball - ball * math.cos(a) + ankle * math.sin(a)
-            up = ball * math.sin(a) + ankle * (math.cos(a) - 1)
+            forward = ground + ball - ball * math.cos(a) + rise * math.sin(a)
+            up = ball * math.sin(a) + rise * (math.cos(a) - 1)
             return up, forward, pitch, 1.0
         return 0.0, ground, 0.0, 0.0
 
@@ -251,6 +252,42 @@ def layer_gait(t, duration, torso, limbs, p, skeleton):
             limbs["arm_" + key] = [(1.0, spec)]
 
 
+def layer_sidestep(t, duration, torso, limbs, p, skeleton):
+    """A lateral shuffle at p["speed"]: the foot on the travel side steps out, the other closes, they never
+    cross. `direction` is +1 toward the character's left. Each planted foot moves back at exactly the speed."""
+    phase = (t / duration) % 1.0
+    direction = p["direction"]
+    duty = p["duty"]
+    reach = p["speed"] * duration * duty / 2
+    lead = p.get("lead", 0.0)
+    two = 2 * math.pi
+    feet = {}
+    for key, side in SIDE.items():
+        local = (phase + (0.0 if side == direction else 0.5)) % 1.0
+        if local < duty:
+            feet[key] = (reach * (1 - 2 * local / duty), 0.0)
+        else:
+            s = (local - duty) / (1 - duty)
+            k = s * s * (3 - 2 * s)
+            feet[key] = (reach * (2 * (k * 0.7 + s * 0.3) - 1), p.get("clear", 0.045) * math.sin(math.pi * s) ** 1.2)
+    rest = skeleton.pelvis_centre
+    limb = skeleton.limbs["leg_L"]
+    spread = abs(limb["ankle"].x) + reach - abs(skeleton.head["UpperLeg.L"].x)
+    allowed = limb["ankle_height"] + math.sqrt(max(0.01, (0.992 * skeleton.leg_length) ** 2 - spread * spread))
+    low = min(rest.z - p.get("drop", 0.015), allowed)
+    height = low + p.get("bob", 0.012) * (0.5 - 0.5 * math.cos(two * (phase - 0.05)))
+    lateral = direction * (feet["L"][0] + feet["R"][0]) / 2 * p.get("follow", 0.55)
+    torso["pelvis_at"] = Vector((rest.x + lateral, rest.y - lead, height))
+    roll = direction * p.get("tilt", 1.5) * math.cos(two * (phase - 0.05))
+    add(torso, "hips_rot", (0, 0, roll))
+    add(torso, "spine", (0, 0, -roll * 0.9))
+    add(torso, "head", (0, 0, -roll * 0.2))
+    for key, side in SIDE.items():
+        x, up = feet[key]
+        base = {k: v for k, v in limbs["leg_" + key][0][1].items() if k not in ("upper", "lower")}
+        limbs["leg_" + key] = [(1.0, {**base, "at": (direction * x * side, up, lead), "space": "rest", "foot": (0, p.get("toe_out", 6), 0), "toe": 0.0})]
+
+
 def step(a, b, x):
     s = min(1.0, max(0.0, (x - a) / (b - a)))
     return s * s * (3 - 2 * s)
@@ -270,6 +307,7 @@ LAYERS = {
     "tremble": layer_tremble,
     "bounce": layer_bounce,
     "gait": layer_gait,
+    "sidestep": layer_sidestep,
 }
 
 
@@ -323,7 +361,21 @@ def bones_for(only, skeleton):
     return names
 
 
+def fitted(clip, skeleton):
+    """A gait clip cut to the longest whole-frame period whose stride these legs cover at the clip's speed,
+    so a shorter body takes quicker steps instead of falling behind the ground."""
+    gait = next((p for name, p in clip.get("layers", ()) if name == "gait"), None)
+    if gait is None:
+        return clip
+    longest = 2 * gait.get("max_reach", 0.46) * skeleton.leg_length / (gait["speed"] * gait["duty"])
+    frames = min(round(clip["duration"] * FPS), math.floor(longest * FPS + 1e-6))
+    duration = frames / FPS
+    scale = duration / clip["duration"]
+    return {**clip, "duration": duration, "keys": [(key[0] * scale, *key[1:]) for key in clip["keys"]]}
+
+
 def bake(arm, skeleton, name, clip, measure=None):
+    clip = fitted(clip, skeleton)
     frames = round(clip["duration"] * FPS)
     allowed = bones_for(clip.get("only"), skeleton)
     tracks = {}
