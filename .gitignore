@@ -2,3 +2,12 @@ node_modules/
 dist/
 test-results/
 .DS_Store
+assets-src/higgsfield/raw/
+assets-src/higgsfield/audio-raw/
+.tripo/
+.serena/
+assets-src/renders/
+tools/blender/*/build/
+tools/blender/alley/tex/
+__pycache__/
+*.pyc

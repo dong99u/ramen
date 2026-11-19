@@ -1,0 +1,20 @@
+── Plan ──────────────────────────
+input: three thin slices of stir-fried pork belly overlapping, lightly browned edges, alternating layers of tan meat and translucent white fat, juicy glossy, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created 92e3680e-5c14-4be5-882d-7d71ea153fd8 (@ramen-pork)
+text_to_model · queued
+text_to_model · running 5% · 92e3680e
+text_to_model · running 9% · 92e3680e
+text_to_model · running 15% · 92e3680e
+text_to_model · running 24% · 92e3680e
+text_to_model · running 37% · 92e3680e
+text_to_model · running 56% · 92e3680e
+text_to_model · success 100% · 92e3680e
+✓ text_to_model · 92e3680e-5c14-4be5-882d-7d71ea153fd8 · 20 credits
+downloading artifacts…
+✓ artifacts saved to pork/tripo-out/ramen-pork-92e3680e

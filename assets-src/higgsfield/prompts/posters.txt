@@ -1,0 +1,8 @@
+Flat texture atlas for a 3D game: a 2 by 2 sheet of four weathered retro Korean alley posters and shop notices, each one filling exactly one quarter of the image edge to edge, flat straight-on scans with no perspective, no wall and no shadows, evenly lit.
+
+Top-left: a 1970s Korean fire-safety poster in faded red and cream with a stylised flame, big headline 불조심.
+Top-right: a yellowed hand-written shop notice in thick black marker, big headline 영업중, smaller line below 오후 6시 ~ 새벽 2시.
+Bottom-left: a retro beer advertisement in faded teal and orange with a frothy beer mug illustration, big headline 시원한 생맥주.
+Bottom-right: a lost-cat flyer on off-white paper with a simple ink drawing of a cat, big headline 고양이를 찾습니다.
+
+Correct, clearly legible Hangul exactly as written. No other words anywhere; any fine print is drawn as plain wavy lines. Sun-faded inks, water stains, creases, torn corners, old tape marks.

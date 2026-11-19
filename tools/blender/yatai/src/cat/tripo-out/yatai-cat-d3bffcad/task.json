@@ -1,0 +1,30 @@
+{
+  "task_id": "d3bffcad-42f4-4f8a-8ee8-af2aa23599cc",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a Japanese maneki-neko lucky cat figurine, glazed white ceramic, one raised left paw, red collar with a small gold bell, holding a gold koban coin, red inner ears, simple friendly painted face, sitting upright on a flat base, single object, stylized, clean smooth shapes",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 6000,
+    "model_version": "P1-20260311",
+    "texture_version": "v3.5-20260815",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 40,
+  "created_at": "2026-11-19T08:35:28.448967Z",
+  "completed_at": "2026-11-19T08:36:12.517029Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}

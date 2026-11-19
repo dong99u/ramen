@@ -1,0 +1,20 @@
+── Plan ──────────────────────────
+input: a small bundle of five menma seasoned bamboo shoot strips lying side by side, flat rectangular tan-brown strips with fibrous grain, glossy, japanese ramen topping, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created b34feab0-2586-469f-bac0-35b59b7f7e18 (@ramen-menma)
+text_to_model · queued
+text_to_model · running 5% · b34feab0
+text_to_model · running 9% · b34feab0
+text_to_model · running 16% · b34feab0
+text_to_model · running 25% · b34feab0
+text_to_model · running 38% · b34feab0
+text_to_model · running 58% · b34feab0
+text_to_model · success 100% · b34feab0
+✓ text_to_model · b34feab0-2586-469f-bac0-35b59b7f7e18 · 20 credits
+downloading artifacts…
+✓ artifacts saved to menma/tripo-out/ramen-menma-b34feab0

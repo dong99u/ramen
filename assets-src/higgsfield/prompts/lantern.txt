@@ -1,0 +1,5 @@
+Flat unwrapped texture map of the paper skin of a red Japanese chochin paper lantern, laid out as a flat rectangle seen perfectly straight-on, filling the whole image edge to edge. No lantern shape, no background, no perspective, no glow, no shadows, evenly lit.
+
+Red washi paper with fine, evenly spaced thin horizontal bamboo rib lines running the full width, subtle paper fibres, slightly deeper red along the top and bottom edges.
+
+In the exact centre, bold black brush calligraphy written vertically from top to bottom in a single column, the word ラーメン in Japanese vertical writing: first ラ, then the long vowel mark drawn as one thick vertical stroke, then メ, then ン. The column is narrow and occupies only the middle fifth of the width. The left and right sides are plain red ribbed paper with no marks, so the texture wraps around a cylinder seamlessly. No other text.

@@ -1,0 +1,510 @@
+{
+ "owner": {
+  "id": "owner",
+  "kind": "character",
+  "delivery": "runtime",
+  "source": {
+   "concept": "assets-src/higgsfield/concept/owner.png",
+   "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+   "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+   "tasks": [
+    {
+     "task_id": "388312ee-3c86-44e3-bf6a-64727332dae2",
+     "type": "image_to_model",
+     "credits_consumed": 40
+    },
+    {
+     "task_id": "549f77f5-aa45-4e00-a6e5-cfecde944f5f",
+     "type": "animate_prerigcheck",
+     "credits_consumed": 0
+    },
+    {
+     "task_id": "f304cf1f-0f2c-4159-8d31-a3e515d6f45a",
+     "type": "animate_rig",
+     "credits_consumed": 25
+    }
+   ],
+   "credits": 65,
+   "file": "tools/blender/characters/src/owner/rigged.glb"
+  },
+  "runtime": "public/models/owner.glb",
+  "height": 1.72,
+  "triangles": 59740,
+  "megabytes": 4.64,
+  "bones": 61,
+  "meshes": [
+   "Body",
+   "Face_mouth",
+   "Prop_cloth",
+   "Prop_ladle",
+   "Prop_sticks",
+   "Prop_tebo"
+  ],
+  "sockets": [
+   "socket_hand_L",
+   "socket_hand_R",
+   "socket_head_top",
+   "socket_mouth"
+  ],
+  "morphs": [
+   "blink",
+   "smile",
+   "mouth_open"
+  ],
+  "clips": {
+   "idle": {
+    "duration": 6.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "wipe": {
+    "duration": 3.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "greet": {
+    "duration": 2.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "cook": {
+    "duration": 4.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "plate": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false
+   },
+   "serve": {
+    "duration": 2.0,
+    "loop": false,
+    "rootMotion": false
+   },
+   "bow": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false
+   },
+   "walk": {
+    "duration": 0.9,
+    "loop": true,
+    "rootMotion": false
+   },
+   "walk_free": {
+    "duration": 0.9,
+    "loop": true,
+    "rootMotion": false
+   }
+  }
+ },
+ "guest_a": {
+  "id": "guest_a",
+  "kind": "character",
+  "delivery": "runtime",
+  "source": {
+   "concept": "assets-src/higgsfield/concept/guest_a.png",
+   "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+   "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+   "tasks": [
+    {
+     "task_id": "a0066ded-84e8-46e8-8414-e88ebf42e52d",
+     "type": "image_to_model",
+     "credits_consumed": 40
+    },
+    {
+     "task_id": "1c2584ac-4114-4591-bce9-2325ee87fd4c",
+     "type": "animate_prerigcheck",
+     "credits_consumed": 0
+    },
+    {
+     "task_id": "6b24ca1f-81e9-4826-ac89-9f682003a15d",
+     "type": "animate_rig",
+     "credits_consumed": 25
+    }
+   ],
+   "credits": 65,
+   "file": "tools/blender/characters/src/guest_a/rigged.glb"
+  },
+  "runtime": "public/models/guest_a.glb",
+  "height": 1.68,
+  "triangles": 64042,
+  "megabytes": 4.77,
+  "bones": 57,
+  "meshes": [
+   "Acc_scarf",
+   "Body",
+   "Face_mouth"
+  ],
+  "sockets": [
+   "socket_hand_L",
+   "socket_hand_R",
+   "socket_head_top",
+   "socket_mouth"
+  ],
+  "morphs": [
+   "blink",
+   "smile",
+   "mouth_open"
+  ],
+  "clips": {
+   "idle": {
+    "duration": 6.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "shiver": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "walk": {
+    "duration": 1.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "sit_down": {
+    "duration": 1.4,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_idle": {
+    "duration": 5.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "eat": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sip": {
+    "duration": 3.0,
+    "loop": false,
+    "rootMotion": false
+   },
+   "wave": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false
+   },
+   "satisfied": {
+    "duration": 2.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "stand_up": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false
+   }
+  }
+ },
+ "guest_b": {
+  "id": "guest_b",
+  "kind": "character",
+  "delivery": "runtime",
+  "source": {
+   "concept": "assets-src/higgsfield/concept/guest_b.png",
+   "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+   "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+   "tasks": [
+    {
+     "task_id": "6774b6f7-b64d-435f-abf9-ad6d5b22c75e",
+     "type": "image_to_model",
+     "credits_consumed": 40
+    },
+    {
+     "task_id": "6928d963-7bc3-46d2-bac6-15febf20a386",
+     "type": "animate_prerigcheck",
+     "credits_consumed": 0
+    },
+    {
+     "task_id": "3ec50e51-9e31-4fe2-818b-33b5eda2b86a",
+     "type": "animate_rig",
+     "credits_consumed": 25
+    }
+   ],
+   "credits": 65,
+   "file": "tools/blender/characters/src/guest_b/rigged.glb"
+  },
+  "runtime": "public/models/guest_b.glb",
+  "height": 1.68,
+  "triangles": 61770,
+  "megabytes": 5.35,
+  "bones": 57,
+  "meshes": [
+   "Acc_scarf",
+   "Body",
+   "Face_mouth"
+  ],
+  "sockets": [
+   "socket_hand_L",
+   "socket_hand_R",
+   "socket_head_top",
+   "socket_mouth"
+  ],
+  "morphs": [
+   "blink",
+   "smile",
+   "mouth_open"
+  ],
+  "clips": {
+   "idle": {
+    "duration": 6.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "shiver": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "walk": {
+    "duration": 1.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "sit_down": {
+    "duration": 1.4,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_idle": {
+    "duration": 5.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "eat": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sip": {
+    "duration": 3.0,
+    "loop": false,
+    "rootMotion": false
+   },
+   "wave": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false
+   },
+   "satisfied": {
+    "duration": 2.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "stand_up": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false
+   }
+  }
+ },
+ "guest_c": {
+  "id": "guest_c",
+  "kind": "character",
+  "delivery": "runtime",
+  "source": {
+   "concept": "assets-src/higgsfield/concept/guest_c.png",
+   "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+   "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+   "tasks": [
+    {
+     "task_id": "0cde0eb6-5936-42ba-946f-1a3f680a4872",
+     "type": "image_to_model",
+     "credits_consumed": 40
+    },
+    {
+     "task_id": "28511537-606b-4d7a-8588-3e3602b73281",
+     "type": "animate_prerigcheck",
+     "credits_consumed": 0
+    },
+    {
+     "task_id": "a282e316-5062-426f-9111-76f62028844f",
+     "type": "animate_rig",
+     "credits_consumed": 25
+    }
+   ],
+   "credits": 65,
+   "file": "tools/blender/characters/src/guest_c/rigged.glb"
+  },
+  "runtime": "public/models/guest_c.glb",
+  "height": 1.68,
+  "triangles": 63806,
+  "megabytes": 4.53,
+  "bones": 57,
+  "meshes": [
+   "Acc_scarf",
+   "Body",
+   "Face_mouth"
+  ],
+  "sockets": [
+   "socket_hand_L",
+   "socket_hand_R",
+   "socket_head_top",
+   "socket_mouth"
+  ],
+  "morphs": [
+   "blink",
+   "smile",
+   "mouth_open"
+  ],
+  "clips": {
+   "idle": {
+    "duration": 6.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "shiver": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "walk": {
+    "duration": 1.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "sit_down": {
+    "duration": 1.4,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_idle": {
+    "duration": 5.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "eat": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sip": {
+    "duration": 3.0,
+    "loop": false,
+    "rootMotion": false
+   },
+   "wave": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false
+   },
+   "satisfied": {
+    "duration": 2.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "stand_up": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false
+   }
+  }
+ },
+ "guest_d": {
+  "id": "guest_d",
+  "kind": "character",
+  "delivery": "runtime",
+  "source": {
+   "concept": "assets-src/higgsfield/concept/guest_d.png",
+   "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+   "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+   "tasks": [
+    {
+     "task_id": "6e71d8e0-3def-464e-8797-35af236ffcfb",
+     "type": "image_to_model",
+     "credits_consumed": 40
+    },
+    {
+     "task_id": "4134b46d-f1d0-4dc5-80ac-8052f535ea11",
+     "type": "animate_prerigcheck",
+     "credits_consumed": 0
+    },
+    {
+     "task_id": "79dbdb75-627e-4ef3-9104-1268a47e917d",
+     "type": "animate_rig",
+     "credits_consumed": 25
+    }
+   ],
+   "credits": 65,
+   "file": "tools/blender/characters/src/guest_d/rigged.glb"
+  },
+  "runtime": "public/models/guest_d.glb",
+  "height": 1.68,
+  "triangles": 62340,
+  "megabytes": 4.97,
+  "bones": 57,
+  "meshes": [
+   "Acc_scarf",
+   "Body",
+   "Face_mouth"
+  ],
+  "sockets": [
+   "socket_hand_L",
+   "socket_hand_R",
+   "socket_head_top",
+   "socket_mouth"
+  ],
+  "morphs": [
+   "blink",
+   "smile",
+   "mouth_open"
+  ],
+  "clips": {
+   "idle": {
+    "duration": 6.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "shiver": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "walk": {
+    "duration": 1.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "sit_down": {
+    "duration": 1.4,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_idle": {
+    "duration": 5.0,
+    "loop": true,
+    "rootMotion": false
+   },
+   "eat": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sip": {
+    "duration": 3.0,
+    "loop": false,
+    "rootMotion": false
+   },
+   "wave": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false
+   },
+   "satisfied": {
+    "duration": 2.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "stand_up": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false
+   }
+  }
+ }
+}

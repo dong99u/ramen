@@ -1,0 +1,31 @@
+{
+  "task_id": "0d732bfc-0c4e-41cd-b876-71ef7932dfb0",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a potted hydrangea shrub with large round blue and violet flower clusters and broad green leaves in a weathered terracotta pot, stylized realistic game prop",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 40000,
+    "model_version": "v3.1-20260211",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 20,
+  "created_at": "2026-11-19T08:33:07.571519Z",
+  "completed_at": "2026-11-19T08:35:24.350220Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}

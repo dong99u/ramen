@@ -1,0 +1,31 @@
+{
+  "task_id": "cb399cfb-f228-4905-8fb7-4149f8d11493",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a small mound of stir-fried spicy minced pork for tantanmen, crumbly dark brown glossy ground meat with chili oil sheen, realistic food, single isolated object",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 8000,
+    "model_version": "v3.1-20260211",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 20,
+  "created_at": "2026-11-19T08:34:51.249454Z",
+  "completed_at": "2026-11-19T08:36:41.657557Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}

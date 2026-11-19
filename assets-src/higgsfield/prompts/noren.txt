@@ -1,0 +1,8 @@
+Flat texture atlas for a 3D game: dyed red cotton noren curtain cloth photographed perfectly straight-on, evenly lit, the red cloth fills the entire image edge to edge with no background, no folds, no shadows, no rod, no borders or dividing lines.
+
+The image is an invisible grid of 3 columns by 2 rows, six equal cells. Each cell holds one large hand-brushed white mark, centred in its cell with a wide margin of plain red cloth around it:
+Top row, left to right: the katakana ラ, the katakana long vowel mark ー (one thick horizontal bar), the katakana メ.
+Bottom row, left to right: the katakana ン, a simple white ramen bowl mark with three curls of steam, and a last cell of plain red cloth with nothing on it.
+Together the four characters spell ラーメン.
+
+Thick confident white brush calligraphy with dry-brush edges, slightly faded white pigment soaked into the weave, visible fine cotton weave, gentle uneven dye and soft wear. No other text or marks.

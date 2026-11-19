@@ -1,0 +1,31 @@
+{
+  "task_id": "11d8fa34-4f76-4926-aabf-e160043f4709",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "an old Japanese city bicycle mamachari with a front wire basket, rear rack, fenders and kickstand, slightly rusty sage green paint, parked upright, complete with both wheels and spokes, stylized realistic game prop",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 40000,
+    "model_version": "v3.1-20260211",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 20,
+  "created_at": "2026-11-19T08:33:02.637578Z",
+  "completed_at": "2026-11-19T08:34:21.546059Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}
