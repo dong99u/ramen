@@ -137,11 +137,12 @@ export function createAudio() {
   async function load() {
     if (ready) return true;
     if (loading) return loading;
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(12000)]);
     loading = (async () => {
       const loaded = await Promise.all(
         Object.entries(FILES).map(async ([key, file]) => {
           const response = await fetch(`${base}audio/${file}`, {
-            signal: abort.signal,
+            signal,
           });
           if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
           const buffer = await context.decodeAudioData(
@@ -229,7 +230,7 @@ export function createAudio() {
   }
 
   async function bite() {
-    if (disposed || muted || phase !== "served") return false;
+    if (!ready || disposed || muted || phase !== "served") return false;
     if (!(await unlock()) || disposed || muted || phase !== "served")
       return false;
     const now = context.currentTime;

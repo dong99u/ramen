@@ -88,6 +88,7 @@ try {
     hasTouch: true,
   });
   guest.on("pageerror", (error) => errors.push(error.message));
+  await guest.route("**/audio/rain.mp3", () => {});
   await guest.goto(url);
   await guest.locator("#game[data-renderer=webgl]").waitFor();
   await guest.getByText("골목 손님 2명").waitFor();
@@ -100,7 +101,8 @@ try {
   await guest.getByRole("button", { name: "포장마차 들어가기" }).click();
   await guest.getByRole("button", { name: "이 라멘 주문하기" }).click();
   await guest.getByRole("button", { name: "한입 먹기" }).click();
-  await guest.getByText("남은 2입", { exact: true }).waitFor();
+  await guest.getByText("남은 2입", { exact: true }).waitFor({ timeout: 7000 });
+  console.log("PASS 음원 다운로드가 멈춰도 식사 진행");
   assert.ok(
     await guest.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
