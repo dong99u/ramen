@@ -3,6 +3,7 @@ export const TIERS = {
     pixelRatio: 1,
     phonePixelRatio: 1.25,
     msaa: 0,
+    phoneMsaa: 2,
     bloomScale: 0.5,
     shadows: false,
     shadowSize: 0,
@@ -40,12 +41,6 @@ export const TIERS = {
 };
 
 export const TIER_ORDER = ["low", "medium", "high"];
-export const TIER_LABEL = {
-  auto: "자동",
-  low: "낮음",
-  medium: "보통",
-  high: "높음",
-};
 
 const STORE_KEY = "ramen-quality";
 
@@ -118,8 +113,12 @@ export function benchmark({ start, apply, renderFrame, gl }) {
   return { tier, report };
 }
 
-/** Watches live frame times and asks for one step down after sustained trouble. */
-export function createGovernor({ onDrop }) {
+/**
+ * Watches live frame times and asks for one step down after sustained trouble.
+ * On the low tier it asks for "low" again, which the caller answers by giving
+ * up anti-aliasing; `canTrim()` says whether that is still on.
+ */
+export function createGovernor({ onDrop, canTrim = () => false }) {
   let slow = 0;
   let grace = 6;
   return {
@@ -128,7 +127,7 @@ export function createGovernor({ onDrop }) {
       grace = 6;
     },
     sample(dt, tier, auto) {
-      if (!auto || tier === "low" || document.hidden) return;
+      if (!auto || document.hidden || (tier === "low" && !canTrim())) return;
       if (grace > 0) {
         grace -= dt;
         return;

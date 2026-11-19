@@ -86,15 +86,17 @@ export function createEnvironment({ renderer, scene }) {
   card(0xffd9a0, 3, 0.7, 1.2, -6, 3, 9);
   card(0xff6a40, 3, 0.6, 0.9, 6, 3, 14);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(bake, 0.035, 0.1, 80);
-  scene.environment = target.texture;
+  const targets = [];
+  function rebake() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const target = pmrem.fromScene(bake, 0.035, 0.1, 80);
+    pmrem.dispose();
+    targets.push(target);
+    scene.environment = target.texture;
+    return target.texture;
+  }
+  rebake();
   scene.environmentIntensity = 0.55;
-  pmrem.dispose();
-  bake.traverse((node) => {
-    node.geometry?.dispose();
-    node.material?.dispose();
-  });
 
   const hemi = new THREE.HemisphereLight(0x5a72b8, 0x1a1420, 0.42);
   scene.add(hemi);
@@ -108,11 +110,18 @@ export function createEnvironment({ renderer, scene }) {
     dome,
     hemi,
     moon,
+    /** Bakes the PMREM again after the GL context came back and returns the new texture. */
+    rebake,
     follow(camera) {
       dome.position.copy(camera.position);
     },
     dispose() {
-      target.dispose();
+      for (const target of targets) target.dispose();
+      bake.traverse((node) => {
+        node.geometry?.dispose();
+        node.material?.dispose();
+      });
+      scene.environment = null;
       dome.geometry.dispose();
       dome.material.dispose();
       scene.remove(dome, hemi, moon, moon.target);

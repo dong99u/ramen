@@ -45,6 +45,11 @@ export default defineConfig({
     alias: { "@shared": root + "shared" },
   },
   define: {
+    __MODEL_FILES__: JSON.stringify(
+      existsSync(root + "public/models")
+        ? readdirSync(root + "public/models").filter((file) => file.endsWith(".glb"))
+        : [],
+    ),
     __AUDIO_FILES__: JSON.stringify(
       existsSync(root + "public/audio")
         ? readdirSync(root + "public/audio").filter((file) => /\.(mp3|ogg|m4a|wav)$/.test(file))

@@ -13,14 +13,24 @@ import { createAnimator } from "./animator.js";
 import { aimHead, createRig, releaseHead } from "./rig.js";
 
 const WALK_SPEED = 1.3;
+/** Ground speed his walk clips cover at rate 1, and his side-step clips. */
+const WALK_CLIP_SPEED = 1.0;
+const SIDESTEP_SPEED = 0.6;
+const SIDESTEP_REACH = 1.2;
 /**
- * How far behind owner_idle he rests. His idle and wipe clips put his
- * fingertips 0.71 to 0.80 m ahead of his feet, which from owner_idle lands
- * them inside the bowls at stools 2 and 3. From here they rest on the
- * counter's inner edge. Serving still happens from the owner_idle line,
- * where the serve clip expects him.
+ * A move along the counter this short is made leaning on it, hands where they
+ * are: the side-step clips drop his arms, which reads as a flinch every time a
+ * guest turns to the next plaque.
  */
-const OWNER_REST_BACK = 0.2;
+const LEAN_REACH = 0.45;
+/**
+ * How far behind owner_idle he rests. On the line itself his fingertips reach
+ * z 0.41, under the rim of a bowl at bowlZ, and he fills the seated view.
+ * From here his fingers lie on the counter's inner edge and stop 8 cm short
+ * of a bowl. Serving happens from the owner_idle line, where the serve clip
+ * expects him.
+ */
+const OWNER_REST_BACK = 0.1;
 const target = new THREE.Vector3();
 const stoolSpot = new THREE.Vector3();
 const a = new THREE.Vector3();
@@ -46,6 +56,9 @@ export function createOwnerActor({ model, ctx }) {
     label: "owner.glb",
   });
   const stoolX = ctx.world.seats.map((seat) => seat.position.x);
+  const plaqueX = Object.fromEntries(
+    Object.entries(ctx.world.plaques).map(([dish, node]) => [dish, node.getWorldPosition(new THREE.Vector3()).x]),
+  );
   const idle = ctx.world.ownerIdle;
   const cook = ctx.world.ownerCook;
   const floorY = idle.position.y;
@@ -83,8 +96,8 @@ export function createOwnerActor({ model, ctx }) {
   let smile = 0.25;
   let blinkTimer = 2;
   let blink = 0;
-  let restX = idle.position.x;
   let potLevel = VFX.potIdle;
+  let trip = 0;
 
   function say(kind, event) {
     const line = OWNER_LINE[kind]?.(event);
@@ -110,7 +123,6 @@ export function createOwnerActor({ model, ctx }) {
     animator,
     view,
     carry,
-    mouth: rig.sockets.socket_mouth,
     position: rig.object.position,
     sync(owner, guests, dt, t, serverNow) {
       const guest = guests.find((item) => item.id === owner.guestId) ?? null;
@@ -144,8 +156,7 @@ export function createOwnerActor({ model, ctx }) {
         face = cook.yaw;
       } else if (spot === "stool") target.copy(stoolSpot);
       else {
-        restX = ownerRestX(guests, stoolX, restX);
-        target.set(restX, floorY, restZ);
+        target.set(ownerRestX(guests, stoolX, idle.position.x, plaqueX), floorY, restZ);
       }
       view.spot = spot;
 
@@ -154,29 +165,42 @@ export function createOwnerActor({ model, ctx }) {
       const distance = Math.hypot(dx, dz);
       const arrived = distance < 0.04;
       view.arrived = arrived;
+      trip = arrived ? 0 : Math.max(trip, distance);
+      const lean = !view.holding && spot === "idle" && trip <= LEAN_REACH;
+      const moving = !arrived && distance > 0.1 && !lean;
+      const across = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+      const along = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+      const shuffle =
+        moving && distance <= SIDESTEP_REACH && Math.abs(across) > Math.abs(along);
+      let pace = shuffle || lean ? SIDESTEP_SPEED : WALK_SPEED;
       if (!arrived) {
-        let pace = WALK_SPEED;
         if (stage === "carry") {
           const deadline = owner.mode === "cooking" ? left : left - OWNER_CLIPS.serve;
-          pace = Math.max(WALK_SPEED * 0.75, distance / Math.max(0.1, deadline));
+          pace = Math.max(pace * 0.75, distance / Math.max(0.1, deadline));
         } else if (stage === "serve" || stage === "set") pace = 3;
         const stride = Math.min(distance, Math.min(pace, 3) * dt);
         position.x += (dx / distance) * stride;
         position.z += (dz / distance) * stride;
-        if (distance > 0.7) face = angleLerp(face, Math.atan2(dx, dz), 0.55);
+        if (distance > SIDESTEP_REACH) face = angleLerp(face, Math.atan2(dx, dz), 0.55);
       }
       yaw = angleLerp(yaw, face, Math.min(1, dt * 7));
       rig.object.rotation.y = yaw;
 
       let base = "idle";
-      if (!arrived && distance > 0.1) base = view.holding ? "walk" : "walk_free";
+      if (shuffle)
+        base = (view.holding ? "sidestep" : "sidestep_free") + (across > 0 ? "_L" : "_R");
+      else if (moving) base = view.holding ? "walk" : "walk_free";
       else if (stage && OWNER_STAGE[stage].base) base = OWNER_STAGE[stage].base;
       else if (owner.mode === "idle") {
         wipeTimer -= dt;
         if (wipeTimer < 0 && arrived) base = "wipe";
         if (wipeTimer < -4.5) wipeTimer = 10 + Math.random() * 8;
       } else wipeTimer = Math.max(wipeTimer, 6);
-      animator.setBase(base, 0.35);
+      animator.setBase(base, shuffle ? 0.2 : 0.35);
+      if (moving)
+        animator.setSpeed(
+          THREE.MathUtils.clamp(pace / (shuffle ? SIDESTEP_SPEED : WALK_CLIP_SPEED), 0.7, 1.8),
+        );
       view.clip = animator.state.shot ?? animator.state.base;
 
       releaseHead(rig, look);
@@ -242,7 +266,7 @@ export function createOwnerActor({ model, ctx }) {
     },
     onEvent(event) {
       if (event.kind === "greeted") {
-        animator.play("greet", { fade: 0.2 });
+        if (!view.stage) animator.play("greet", { fade: 0.2 });
         say("greeted", event);
       } else if (event.kind === "ordered") say("ordered", event);
       else if (event.kind === "served") {

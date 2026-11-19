@@ -3,15 +3,18 @@
 // tuned against each other on the real materials.
 
 /**
- * Exposure key per camera mode: the average brightness the frame is steered
- * toward. Low in the alley so night stays night, higher under the lamps.
+ * Exposure key per camera mode: the average brightness of the lit scene,
+ * before bloom, that the frame is steered toward. Low in the alley so night
+ * stays night, higher under the lamps. The eating close-up is held down so
+ * broth and noodles keep their colour instead of riding the tone curve's
+ * shoulder.
  */
 export const EXPOSURE_KEY = {
-  portrait: 0.05,
-  follow: 0.05,
-  seat: 0.085,
-  glance: 0.068,
-  bowl: 0.066,
+  portrait: 0.039,
+  follow: 0.039,
+  seat: 0.056,
+  glance: 0.047,
+  bowl: 0.045,
 };
 export const EXPOSURE_RANGE = [0.08, 2.6];
 
@@ -28,13 +31,19 @@ export const BLOOM = { strength: 0.42, radius: 0.6, threshold: 1.0 };
  * or a lifted bowl half a metre under a bulb does not burn out.
  * `avatarFill` is a lamp that walks with the guest in the alley on the low
  * tier only, where too few practicals are lit to show a person.
+ * `bowlGlint` is where that same lamp sits during the eating close-up, as an
+ * offset in metres from the guest's bowl: up and behind it, so its mirror
+ * image lands on the open broth at the front left.
+ * `poolSize` is the most practical lamps any tier lights at once.
  */
 export const LIGHTS = {
   gain: 1.5,
   key: 1.25,
   flickerDepth: 2.75,
   nearLimit: [8, 4],
+  poolSize: 12,
   avatarFill: { color: 0xffd2a8, intensity: 3.2, range: 6 },
+  bowlGlint: { color: 0xffe2bd, intensity: 2.2, range: 2.6, offset: [-0.156, 0.638, -0.69] },
 };
 
 /**

@@ -239,10 +239,8 @@ async function solo(tag, options, query) {
       what: "서빙",
     });
     await settle(page);
-    if (first) {
-      await sleep(600);
-      await shot(page, "11-served-bowl");
-    }
+    await sleep(600);
+    await shot(page, first ? "11-served-bowl" : `11-served-bowl-${dish}`);
     await biteAndHold(page, page, 1.0);
     await shot(page, `12-bite-${dish}`);
     await finishBite(page);

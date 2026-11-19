@@ -25,7 +25,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   let pointer = null;
   let stickPointer = null;
   let arrowsMove = true;
-  let lastInput = 0;
   const knob = stick?.querySelector(".stick-knob");
 
   function onKeyDown(event) {
@@ -33,7 +32,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
     if (!(event.code in MOVE_KEYS)) return;
     if (event.code.startsWith("Arrow") && !arrowsMove) return;
     held.add(event.code);
-    lastInput = performance.now();
     event.preventDefault();
   }
   function onKeyUp(event) {
@@ -75,7 +73,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
     if (pointer.dragged) {
       look.dx += dx;
       look.dy += dy;
-      lastInput = performance.now();
     }
   }
   function onPointerUp(event) {
@@ -98,7 +95,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
     stickVector.x = Math.abs(x) < 0.12 ? 0 : x;
     stickVector.z = Math.abs(y) < 0.12 ? 0 : -y;
     if (knob) knob.style.transform = `translate(${x * radius * 0.5}px, ${y * radius * 0.5}px)`;
-    lastInput = performance.now();
   }
   function onStickDown(event) {
     if (stickPointer !== null) return;
@@ -158,12 +154,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
       const out = { dx: look.dx, dy: look.dy };
       look.dx = look.dy = 0;
       return out;
-    },
-    get dragging() {
-      return Boolean(pointer?.dragged);
-    },
-    get idleMs() {
-      return performance.now() - lastInput;
     },
     setArrowsMove(value) {
       arrowsMove = value;

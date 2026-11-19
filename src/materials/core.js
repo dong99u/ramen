@@ -1,5 +1,4 @@
 import {
-  Color,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   ShaderChunk,
@@ -310,15 +309,8 @@ export function specVariant(cache, base, name, defines) {
   return spec;
 }
 
-const scratch = new Color();
-
 export function luminance(color) {
   return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
-}
-
-export function toColor(value, fallback = 0xffffff) {
-  if (value && value.isColor) return scratch.copy(value);
-  return scratch.set(value ?? fallback);
 }
 
 export function hashString(text) {

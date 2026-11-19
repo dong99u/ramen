@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { contract, dishIds, sanitize, world as W } from "../config.js";
+import { dishIds, sanitize, world as W } from "../config.js";
 import { collectColliders } from "./colliders.js";
 import { SURFACE_TONE } from "../present/look.js";
 import { createLightRig, matchFlickerChannels, readLightAnchors } from "./lights.js";
@@ -38,17 +38,24 @@ function prepare(root) {
 const sphere = new THREE.Sphere();
 
 /**
- * Meshes too small to matter in the wet-ground mirror: cups, bottles, tools.
- * Lit things stay, because lanterns and signs are what the puddles are for.
+ * Radius in metres under which a mesh is left out of the wet-ground mirror:
+ * cups, bottles and tools on every tier, and on the low tier everything up to
+ * the size of a stool or a crate, which leaves the buildings and the cart.
  */
-function smallProps(root, into) {
+const MIRROR_SKIP = { all: 0.34, low: 1.1 };
+
+/**
+ * Meshes of `root` smaller than `radius`. Lit things are never listed, because
+ * lanterns and signs are what the puddles are for.
+ */
+function propsUnder(root, radius, into) {
   root.traverse((node) => {
     if (!node.isMesh || node.isSkinnedMesh) return;
     const name = [node.material].flat()[0]?.name ?? "";
     if (name.startsWith("M_emit_") || name.startsWith("M_paper_lantern")) return;
     if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
     sphere.copy(node.geometry.boundingSphere).applyMatrix4(node.matrixWorld);
-    if (sphere.radius < 0.34) into.push({ node, centre: sphere.center.clone(), radius: sphere.radius });
+    if (sphere.radius < radius) into.push({ node, centre: sphere.center.clone(), radius: sphere.radius });
   });
   return into;
 }
@@ -99,9 +106,22 @@ function swayNoren(mesh, uniforms) {
   if (mesh.material.length === 1) mesh.material = mesh.material[0];
 }
 
+/** The col_ boxes of a model, read once and taken out of what is drawn. */
+function takeColliders(model) {
+  if (model.colliders) return model.colliders;
+  model.colliders = collectColliders(model.scene);
+  const boxes = [];
+  model.scene.traverse((node) => {
+    if (node.userData.collider) boxes.push(node);
+  });
+  for (const node of boxes) node.removeFromParent();
+  return model.colliders;
+}
+
 /**
  * World: the alley and the cart assembled from their GLBs, with everything the
- * rest of the game reads by contract name.
+ * rest of the game reads by contract name. `dispose` leaves the models as they
+ * were loaded, so the world can be assembled again for another quality tier.
  */
 export function assembleWorld({ engine, models, materials }) {
   const root = new THREE.Group();
@@ -112,14 +132,7 @@ export function assembleWorld({ engine, models, materials }) {
   engine.scene.add(root);
   root.updateWorldMatrix(true, true);
 
-  const colliders = [...collectColliders(alley), ...collectColliders(yatai)];
-  for (const model of [alley, yatai]) {
-    const boxes = [];
-    model.traverse((node) => {
-      if (node.userData.collider) boxes.push(node);
-    });
-    for (const node of boxes) node.removeFromParent();
-  }
+  const colliders = [...takeColliders(models.alley), ...takeColliders(models.yatai)];
   const unknown = [
     ...(materials.upgrade(alley) ?? []),
     ...(materials.upgrade(yatai) ?? []),
@@ -156,10 +169,6 @@ export function assembleWorld({ engine, models, materials }) {
   const plaques = Object.fromEntries(
     dishIds.map((id) => [id, need(yatai, "menu_" + id, "yatai")]),
   );
-  const spawns = contract.nodes.alley.required.map((name) =>
-    pose(need(alley, name, "alley")),
-  );
-
   const dripPoints = [];
   root.traverse((node) => {
     if (node.name.startsWith("drip_"))
@@ -186,9 +195,10 @@ export function assembleWorld({ engine, models, materials }) {
     return THREE.MathUtils.smoothstep(edge, -0.25, 0.55);
   }
 
-  const occupied = new Array(W.stoolCount).fill(false);
-  const small = smallProps(yatai, smallProps(alley, []));
+  const lean = propsUnder(yatai, MIRROR_SKIP.low, propsUnder(alley, MIRROR_SKIP.low, []));
+  const small = lean.filter((item) => item.radius < MIRROR_SKIP.all);
   const mirrorSkip = small.map((item) => item.node);
+  const mirrorSkipLow = lean.map((item) => item.node);
   let cullTimer = 0;
   let culling = false;
 
@@ -224,24 +234,24 @@ export function assembleWorld({ engine, models, materials }) {
     entry,
     noren,
     plaques,
-    spawns,
     colliders,
     dripPoints,
     lights,
     mirrorSkip,
+    mirrorSkipLow,
     shelter: { ...k },
     unknownMaterials: unknown,
     coverAt,
-    isSheltered: (x, z) => coverAt(x, z) > 0.5,
-    occupied,
-    update(dt, t, focus) {
+    update(dt, t, focus, bowl = null) {
       sway.time.value = t;
       sway.gust.value = 0.5 + 0.5 * Math.sin(t * 0.37) * Math.sin(t * 0.11 + 1.3);
-      lights.update(dt, t, focus, coverAt(focus.x, focus.z));
+      lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
       cullSmallProps(dt);
     },
     dispose() {
       lights.dispose();
+      for (const item of small) item.node.visible = true;
+      root.remove(alley, yatai);
       engine.scene.remove(root);
     },
   };

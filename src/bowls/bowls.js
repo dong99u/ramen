@@ -1,7 +1,29 @@
 import * as THREE from "three";
-import { blob } from "../actors/rig.js";
 import { fullBowl, world as W } from "../config.js";
 import { CONTACT_SHADOW } from "../present/look.js";
+
+const SHADOW = { width: 0.46, depth: 0.42, rim: 0.11, forward: 0.03 };
+
+/**
+ * The dark patch a bowl leaves on the counter: nearly solid under the bowl out
+ * to its rim, gone by one and a half rim radii.
+ */
+function contactTexture() {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d");
+  const edge = SHADOW.rim / (SHADOW.depth * 0.5);
+  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, "rgba(0,0,0,0.96)");
+  gradient.addColorStop(edge * 0.5, "rgba(0,0,0,0.92)");
+  gradient.addColorStop(edge, "rgba(0,0,0,0.8)");
+  gradient.addColorStop(Math.min(0.92, edge * 1.25), "rgba(0,0,0,0.3)");
+  gradient.addColorStop(Math.min(1, edge * 1.5), "rgba(0,0,0,0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
 
 const counter = new THREE.Vector3();
 const goal = new THREE.Vector3();
@@ -16,7 +38,8 @@ const hands = new THREE.Vector3();
 export function createBowls({ scene, world, ramen, modules, materials, steam, quality }) {
   const slots = new Array(W.stoolCount).fill(null);
   const shade = CONTACT_SHADOW[quality] ?? CONTACT_SHADOW.high;
-  const shadowGeometry = new THREE.PlaneGeometry(0.3, 0.3).rotateX(-Math.PI / 2);
+  const shadowGeometry = new THREE.PlaneGeometry(SHADOW.width, SHADOW.depth).rotateX(-Math.PI / 2);
+  const shadowMap = contactTexture();
 
   function make(stool, spec) {
     const bowl = modules.bowl.createBowl({
@@ -34,7 +57,7 @@ export function createBowls({ scene, world, ramen, modules, materials, steam, qu
     const shadow = new THREE.Mesh(
       shadowGeometry,
       new THREE.MeshBasicMaterial({
-        map: blob(),
+        map: shadowMap,
         transparent: true,
         depthWrite: false,
         opacity: 0,
@@ -47,6 +70,7 @@ export function createBowls({ scene, world, ramen, modules, materials, steam, qu
     shadow.renderOrder = 1;
     world.bowls[stool].getWorldPosition(shadow.position);
     shadow.position.y += 0.0015;
+    shadow.position.z += SHADOW.forward;
     scene.add(shadow);
     return {
       bowl,
@@ -137,6 +161,7 @@ export function createBowls({ scene, world, ramen, modules, materials, steam, qu
     dispose() {
       for (let stool = 0; stool < slots.length; stool++) drop(stool);
       shadowGeometry.dispose();
+      shadowMap.dispose();
     },
   };
 }

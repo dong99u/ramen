@@ -142,9 +142,16 @@ export function createNoiseField({ renderer, quad, size, anisotropy }) {
     depthTest: false,
     depthWrite: false,
   });
-  quad.render(renderer, bake, target);
-  bake.dispose();
-  return { texture: target.texture, dispose: () => target.dispose() };
+  const rebake = () => quad.render(renderer, bake, target);
+  rebake();
+  return {
+    texture: target.texture,
+    rebake,
+    dispose() {
+      target.dispose();
+      bake.dispose();
+    },
+  };
 }
 
 const RIPPLE_FRAGMENT = /* glsl */ `

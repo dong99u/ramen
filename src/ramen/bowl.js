@@ -1,109 +1,7 @@
 import * as THREE from "three";
+import { fullBowl } from "../../shared/dishes.js";
 
-const BROTHS = {
-  shoyu: { deep: 0x3b1c07, shallow: 0x8a4c16, oil: 0xe0a53c, amount: 0.6, cloud: 0.12, gloss: 0.07 },
-  miso: { deep: 0x8f6026, shallow: 0xc59a58, oil: 0xf0c865, amount: 0.38, cloud: 0.62, gloss: 0.14 },
-  tantan: { deep: 0xa85d24, shallow: 0xdba164, oil: 0xc4250c, amount: 0.8, cloud: 0.5, gloss: 0.1 },
-  tonkotsu: { deep: 0xcdbb95, shallow: 0xefe4cb, oil: 0x2e2010, amount: 0.3, cloud: 0.75, gloss: 0.13 },
-  kimchi: { deep: 0x8e1b0a, shallow: 0xcc461c, oil: 0xf06a1e, amount: 0.62, cloud: 0.3, gloss: 0.09 },
-};
-
-const brothClock = { value: 0 };
-const fallbackBroths = new Map();
 const profiles = new WeakMap();
-
-function fallbackBroth(dishId) {
-  const cached = fallbackBroths.get(dishId);
-  if (cached) return cached;
-  const look = BROTHS[dishId] ?? BROTHS.shoyu;
-  const material = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: look.gloss,
-    metalness: 0,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.05,
-  });
-  material.name = `M_broth_${dishId}`;
-  const uniforms = {
-    uBrothTime: brothClock,
-    uBrothDeep: { value: new THREE.Color(look.deep) },
-    uBrothShallow: { value: new THREE.Color(look.shallow) },
-    uBrothOil: { value: new THREE.Color(look.oil) },
-    uBrothLook: { value: new THREE.Vector3(look.amount, look.cloud, look.gloss) },
-  };
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vBroth;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\n#ifdef USE_UV\nvBroth = uv * 2. - 1.;\n#else\nvBroth = position.xz * 9.;\n#endif",
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        /* glsl */ `#include <common>
-varying vec2 vBroth;
-uniform float uBrothTime;
-uniform vec3 uBrothDeep;
-uniform vec3 uBrothShallow;
-uniform vec3 uBrothOil;
-uniform vec3 uBrothLook;
-float brothOil = 0.;
-vec2 brothHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.xx + p3.yz) * p3.zy);
-}
-float brothNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3. - 2. * f);
-  float a = brothHash(i).x, b = brothHash(i + vec2(1., 0.)).x;
-  float c = brothHash(i + vec2(0., 1.)).x, d = brothHash(i + vec2(1., 1.)).x;
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float brothDrops(vec2 p, float fill) {
-  vec2 i = floor(p), f = fract(p);
-  float best = 0.;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(float(x), float(y));
-    vec2 h = brothHash(i + g);
-    vec2 c = g + .5 + (h - .5) * .7 - f;
-    float radius = (.16 + .3 * h.y * h.y) * step(1. - fill, h.x * .999 + .001);
-    float d = length(c) / max(radius, 1e-3);
-    best = max(best, (1. - smoothstep(.72, 1., d)) * step(.001, radius));
-  }
-  return best;
-}`,
-      )
-      .replace(
-        "#include <color_fragment>",
-        /* glsl */ `#include <color_fragment>
-{
-  float r = length(vBroth);
-  float t = uBrothTime;
-  float ca = cos(t * .035), sa = sin(t * .035);
-  vec2 p = vec2(ca * vBroth.x - sa * vBroth.y, sa * vBroth.x + ca * vBroth.y);
-  vec2 flow = vec2(brothNoise(p * 2.1 + t * .05), brothNoise(p * 2.1 + 7.3 - t * .04)) - .5;
-  float cloud = brothNoise(p * 3.3 + flow * 1.4) * .6 + brothNoise(p * 7.1 - flow * 2.) * .4;
-  vec3 body = mix(uBrothDeep, uBrothShallow, smoothstep(.45, 1.02, r) * .75 + (cloud - .5) * uBrothLook.y);
-  vec2 q = p + flow * .12;
-  float drops = max(brothDrops(q * 5.5, uBrothLook.x * .75), brothDrops(q * 12. + 3.7, uBrothLook.x) * .85);
-  drops = max(drops, brothDrops(q * 23. + 9.1, uBrothLook.x * .8) * .6);
-  brothOil = drops;
-  vec3 oil = mix(body, uBrothOil, .5 + .25 * cloud);
-  diffuseColor.rgb = mix(body, oil, drops * .6);
-}`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .03, brothOil * .8);",
-      );
-  };
-  material.customProgramCacheKey = () => "bambi-broth-fallback";
-  fallbackBroths.set(dishId, material);
-  return material;
-}
 
 const _point = new THREE.Vector3();
 const _normal = new THREE.Vector3();
@@ -245,6 +143,15 @@ function measure(source) {
   return result;
 }
 
+/**
+ * One plated bowl cloned out of ramen.glb.
+ *
+ * Every topping carries the mouthful it leaves with (`bite` in the node's
+ * extras, written by tools/blender/ramen/build.py). `noodleAnchor` sits on the
+ * piece the next mouthful starts with, so the chopsticks dip where the food is.
+ * `grab()` hands the pieces of the coming mouthful to whoever lifts them and
+ * `release()` takes them back; pieces nobody carries shrink where they lie.
+ */
 export function createBowl({ ramen, materials = null, steam = null, dishId } = {}) {
   const name = `dish_${dishId}`;
   const source = ramen?.getObjectByName?.(name);
@@ -268,31 +175,35 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
         if (child !== bowl && child !== broth && child !== noodles) collect(child);
         continue;
       }
+      const bite = child.userData.bite;
+      if (!Number.isInteger(bite))
+        throw new Error(`createBowl: "${name}/${child.name}" in ramen.glb has no bite number`);
+      localBox(child, object, _box);
+      const grip = _box.getCenter(new THREE.Vector3());
+      grip.y += (_box.max.y - grip.y) * 0.5;
       toppings.push({
         node: child,
+        parent,
         order: Number(match[1]),
+        bite,
+        grip,
         position: child.position.clone(),
+        quaternion: child.quaternion.clone(),
         scale: child.scale.clone(),
         gone: 0,
         eaten: false,
+        held: false,
       });
     }
   };
   collect(object);
   toppings.sort((a, b) => a.order - b.order);
 
-  if (broth) {
-    let material = null;
-    try {
-      material = materials?.broth?.(dishId) ?? null;
-    } catch {
-      material = null;
-    }
-    material ??= fallbackBroth(dishId);
+  const brothMaterial = broth && materials ? materials.broth(dishId, { instance: true }) : null;
+  if (brothMaterial)
     broth.traverse((node) => {
-      if (node.isMesh) node.material = material;
+      if (node.isMesh) node.material = brothMaterial;
     });
-  }
 
   const rest = {
     broth: broth ? { position: broth.position.clone(), scale: broth.scale.clone(), quaternion: broth.quaternion.clone() } : null,
@@ -314,6 +225,18 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
   const goal = { level: 1, noodle: 1, steam: 1 };
   let primed = false;
   let tilt = 0;
+  let taken = 0;
+
+  function comingBite() {
+    const bite = Math.floor(taken) + 1;
+    return toppings.filter((topping) => topping.bite === bite && topping.gone < 1);
+  }
+
+  function comingFirst() {
+    const bite = Math.floor(taken) + 1;
+    for (const topping of toppings) if (topping.bite === bite && topping.gone < 1) return topping;
+    return null;
+  }
 
   function apply() {
     const level = state.level;
@@ -358,6 +281,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     }
     const inward = 1 - (1 - ratio) * 0.9;
     for (const topping of toppings) {
+      if (topping.held) continue;
       const node = topping.node;
       if (topping.gone >= 1) {
         node.visible = false;
@@ -373,21 +297,26 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       );
       node.scale.copy(topping.scale).multiplyScalar(1 - ease);
     }
-    noodleAnchor.position.set(
-      0,
-      y + Math.max(0.004, (shape.noodleTop - shape.surfaceY) * state.noodle * 0.7),
-      0,
-    );
+    const first = comingFirst();
+    if (first)
+      noodleAnchor.position.set(first.grip.x * inward, first.grip.y + drop * 0.92 + 0.004, first.grip.z * inward);
+    else
+      noodleAnchor.position.set(
+        0,
+        y + Math.max(0.004, (shape.noodleTop - shape.surfaceY) * state.noodle * 0.7),
+        0,
+      );
     steamAnchor.position.set(0, y + 0.012, 0);
   }
 
   function advance(dt) {
-    brothClock.value = (performance.now() / 1000) % 3600;
     const k = 1 - Math.exp(-dt * 3.2);
     state.level += (goal.level - state.level) * k;
     state.noodle += (goal.noodle - state.noodle) * k;
     state.steam += (goal.steam - state.steam) * k;
+    if (goal.steam === 0 && state.steam < 0.02) state.steam = 0;
     for (const topping of toppings) {
+      if (topping.held) continue;
       if (topping.eaten && topping.gone < 1) topping.gone = Math.min(1, topping.gone + dt / 0.2);
       else if (!topping.eaten && topping.gone > 0) topping.gone = Math.max(0, topping.gone - dt / 0.25);
     }
@@ -411,18 +340,15 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       advance(dt);
     };
 
-  function setRemaining(n, total = 5) {
+  function setRemaining(n, total = fullBowl) {
     const count = Math.max(1, total);
     const left = Math.min(count, Math.max(0, n));
     const f = left / count;
     goal.level = left <= 0 ? 0.05 : 0.36 + 0.64 * Math.pow(f, 0.9);
     goal.noodle = left <= 0 ? 0 : 0.22 + 0.78 * f;
-    goal.steam = left <= 0 ? 0.14 : 0.4 + 0.6 * f;
-    const done = count > 1 ? Math.min(1, (count - left) / (count - 1)) : left < count ? 1 : 0;
-    const eaten = Math.round(toppings.length * done);
-    toppings.forEach((topping, index) => {
-      topping.eaten = index < eaten;
-    });
+    goal.steam = left <= 0 ? 0 : 0.4 + 0.6 * f;
+    taken = ((count - left) * fullBowl) / count;
+    for (const topping of toppings) topping.eaten = topping.bite <= taken;
     if (!primed) {
       primed = true;
       Object.assign(state, goal);
@@ -432,7 +358,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     }
   }
 
-  setRemaining(5, 5);
+  setRemaining(fullBowl, fullBowl);
 
   const handle = {
     object,
@@ -445,10 +371,46 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     get tilt() {
       return tilt;
     },
+    /** World height of the broth surface. */
+    get surfaceY() {
+      object.updateWorldMatrix(true, false);
+      return _point.set(0, shape.floorY + shape.depth * state.level, 0).applyMatrix4(object.matrixWorld).y;
+    },
     setRemaining,
     update(dt) {
       driven = true;
       advance(Math.min(0.1, Math.max(0, dt ?? 0)));
+    },
+    /** Hands over the pieces of the coming mouthful. They stay where they are until the taker moves them. */
+    grab() {
+      const pieces = comingBite().filter((topping) => !topping.held);
+      for (const topping of pieces) topping.held = true;
+      return pieces.map((topping) => topping.node);
+    },
+    /** Takes carried pieces back: gone if their mouthful was eaten, back in place if it was not. */
+    release(nodes) {
+      for (const topping of toppings) {
+        if (!topping.held || !nodes.includes(topping.node)) continue;
+        topping.held = false;
+        topping.parent.add(topping.node);
+        topping.node.position.copy(topping.position);
+        topping.node.quaternion.copy(topping.quaternion);
+        topping.node.scale.copy(topping.scale);
+        topping.gone = topping.eaten ? 1 : 0;
+      }
+      apply();
+    },
+    /** A ring spreads over the broth from a world-space point. */
+    disturb(strength = 1, at = null) {
+      if (!brothMaterial) return;
+      let u = 0.5;
+      let v = 0.5;
+      if (at && broth) {
+        broth.worldToLocal(_point.copy(at));
+        u = Math.min(1, Math.max(0, 0.5 + (0.5 * _point.x) / shape.surfaceR));
+        v = Math.min(1, Math.max(0, 0.5 + (0.5 * _point.z) / shape.surfaceR));
+      }
+      materials.disturbBroth(brothMaterial, strength, u, v);
     },
     puff(n = 1) {
       if (!steam?.emitter) return;
@@ -461,6 +423,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     dispose() {
       emitter?.dispose();
       burst?.dispose();
+      brothMaterial?.dispose();
       if (hook) hook.onBeforeRender = () => {};
     },
   };

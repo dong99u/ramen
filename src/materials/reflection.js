@@ -49,7 +49,9 @@ export function createGroundReflection({ renderer, scale, level = 0 }) {
     texture: target.texture,
     matrix,
     level,
+    scale,
     render(scene, source, hidden) {
+      scale = this.scale;
       fit();
       origin.set(0, this.level, 0);
       eye.setFromMatrixPosition(source.matrixWorld);

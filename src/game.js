@@ -1,14 +1,10 @@
 import * as THREE from "three";
-import {
-  AVATAR,
-  DEFAULT_ROOM,
-  PHRASES_FALLBACK,
-  dishIds,
-  world as W,
-} from "./config.js";
+import { spawnSpots } from "../shared/room-core.js";
+import { AVATAR, bodies, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
 import { createGuestActor } from "./actors/guest.js";
 import { createLabels } from "./actors/labels.js";
 import { createOwnerActor } from "./actors/owner.js";
+import { createRig } from "./actors/rig.js";
 import { createBowls } from "./bowls/bowls.js";
 import { createDirector } from "./camera/director.js";
 import { createEnvironment } from "./engine/environment.js";
@@ -30,7 +26,31 @@ import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
-const MIRROR_OFF = { seat: true, bowl: true };
+const MIRROR_OFF = { seat: true, bowl: true, glance: true };
+/**
+ * The wet-ground mirror per live tier: drawn every Nth frame at this share of
+ * the drawing buffer. On low it leaves out the people and everything smaller
+ * than a stool, so what it costs is the buildings, the cart and the lamps
+ * once every third frame.
+ */
+const MIRROR = {
+  low: { every: 3, scale: 0.25, lean: true },
+  medium: { every: 2, scale: 0.35, lean: false },
+  high: { every: 1, scale: 0.5, lean: false },
+};
+/**
+ * On a portrait screen a neighbour never fits beside the guest's own bowl, so
+ * the camera turns to a neighbour for `seconds` when one is served, takes a
+ * first bite or says something, at most once every `rest` seconds.
+ */
+const PEEK = { seconds: 2.5, rest: 9 };
+/**
+ * The largest texture, in pixels, that is put on the GPU while the loading bar
+ * is up. Anything larger waits until it is first drawn, because warming every
+ * guest body at once would otherwise take more memory than a phone has.
+ */
+const WARM_TEXTURE_PIXELS = { low: 1024 * 1024, medium: 2048 * 2048, high: 2048 * 2048 };
+const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"];
 /**
  * The guest's own body is drawn until the camera is this close to the head on
  * its way into the seat, and stays hidden until it is this far out again.
@@ -83,21 +103,19 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   if (unknownMaterials.length)
     console.warn("계약에 없는 재질 이름:", [...new Set(unknownMaterials)].join(", "));
 
-  const cameraMouth = new THREE.Object3D();
-  cameraMouth.position.set(0, -0.075, -0.17);
   const cameraSip = new THREE.Object3D();
   cameraSip.position.set(0, -0.125, -0.31);
-  camera.add(cameraMouth, cameraSip);
+  camera.add(cameraSip);
 
   const actors = new Map();
   const actorKeys = new Map();
   const names = new Map();
   const events = [];
-  const local = { started: false, glance: null, hover: null, browse: null };
+  const local = { started: false, glance: null, peek: null, hover: null, browse: null };
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
   let status = "connecting";
-  let clockOffset = 0;
   let dripTimer = 2;
   let previewGuest = null;
   let mode = "portrait";
@@ -147,20 +165,20 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   const director = createDirector({ engine, world });
   const loco = createLocomotion({ world });
 
-  const serverNow = () => client?.serverNow?.() ?? Date.now() + clockOffset;
+  const serverNow = () => (client ? client.serverNow() : Date.now());
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
 
   function setPreview(look, name = "") {
-    const spawn = world.spawns[1] ?? world.spawns[0];
+    const spawn = spawnSpots[0];
     previewGuest = {
       id: "preview",
       preview: true,
       name,
       look,
-      x: spawn.position.x,
-      z: spawn.position.z,
+      x: spawn.x,
+      z: spawn.z,
       yaw: 0.42,
       moving: false,
       stool: null,
@@ -206,10 +224,11 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     return sides;
   }
 
-  function freeStoolNear(pose) {
+  /** The free stool nearest `pose`, or null when none is within `reach` metres. */
+  function nearestFreeStool(pose, reach = Infinity) {
     if (!snapshot) return null;
     let best = null;
-    let bestDistance = AVATAR.sitReach;
+    let bestDistance = reach;
     for (const seat of world.seats) {
       if (snapshot.stools[seat.index] !== null) continue;
       const distance = Math.hypot(seat.position.x - pose.x, seat.position.z - pose.z);
@@ -221,29 +240,26 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     return best;
   }
 
-  function nearestFreeStool(pose) {
-    if (!snapshot) return null;
-    let best = null;
-    let bestDistance = Infinity;
-    for (const seat of world.seats) {
-      if (snapshot.stools[seat.index] !== null) continue;
-      const distance = Math.hypot(seat.position.x - pose.x, seat.position.z - pose.z);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = seat.index;
-      }
-    }
-    return best;
-  }
-
+  /**
+   * Waypoints from where the guest stands to the front of a stool. The cart is
+   * open only on its right-hand side, so from behind or beside it the route
+   * goes round that side and comes in from the front.
+   */
   function routeToStool(stool) {
     const seat = world.seats[stool];
     const pose = loco.pose;
     const points = [];
     const mouth = W.pocket.maxZ;
+    const k = W.cartBody;
+    const lane = k.maxX + 1.2;
+    const back = k.minZ - 0.6;
+    const front = world.entry.position.z + 0.2;
+    const behind = pose.z < k.minZ + 0.5 && pose.x < lane - 0.3;
     if (pose.z > mouth + 0.5) points.push({ x: pose.x * 0.35, z: mouth + 0.3 });
-    if (pose.z > world.entry.position.z + 0.6)
-      points.push({ x: seat.position.x * 0.6, z: world.entry.position.z + 0.2 });
+    if (behind) points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back });
+    if (behind || (pose.z < k.maxZ && pose.x > k.maxX))
+      points.push({ x: lane, z: front }, { x: seat.position.x * 0.6, z: front });
+    else if (pose.z > front + 0.4) points.push({ x: seat.position.x * 0.6, z: front });
     points.push({ x: seat.position.x, z: seat.position.z + 0.62 });
     return points;
   }
@@ -264,6 +280,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   function act(id, payload) {
     const mine = me();
     if (!client || !mine) return false;
+    local.peek = null;
     if (id === "walk") {
       if (loco.routing) {
         loco.stop();
@@ -278,7 +295,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       return true;
     }
     if (id === "sit") {
-      const stool = payload?.stool ?? freeStoolNear(loco.pose);
+      const stool = payload?.stool ?? nearestFreeStool(loco.pose, AVATAR.sitReach);
       if (stool === null || stool === undefined) return false;
       loco.stop();
       client.act("sit", { stool });
@@ -324,7 +341,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (!local.started || !mine) return;
     if (mode === "seat" && mine.visit.phase === "menu") {
       const dish = board.pick(x, y);
-      if (dish) client.act("choose", { dish });
+      if (dish) act("choose", { dish });
       return;
     }
     if (mode === "bowl") {
@@ -373,10 +390,6 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   function onState(state) {
     const first = !joined;
     snapshot = state;
-    if (Number.isFinite(state.serverTime)) {
-      const offset = state.serverTime - Date.now();
-      clockOffset = first ? offset : clockOffset + (offset - clockOffset) * 0.1;
-    }
     const mine = me();
     if (mine && first) {
       joined = true;
@@ -399,6 +412,26 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     return false;
   }
 
+  /** Turns a portrait viewer toward the neighbour an event is about, when that neighbour is next to them. */
+  function peekAt(event) {
+    const own = me();
+    if (!director.tall || reducedMotion || !own || !SEATED(own) || local.glance) return;
+    if (!["cooking", "served", "finished"].includes(own.visit.phase) || chewing(own)) return;
+    const now = performance.now();
+    if (now < (local.peekRest ?? 0)) return;
+    const firstBite = event.kind === "bite" && event.remaining === fullBowl - 1;
+    if (event.kind !== "served" && event.kind !== "said" && !firstBite) return;
+    const guest = snapshot?.guests.find((item) => item.id === event.id);
+    if (!guest || !SEATED(guest)) return;
+    const side = guest.stool < own.stool ? "left" : "right";
+    const nearest = snapshot.guests
+      .filter((item) => item.id !== own.id && SEATED(item) && item.stool < own.stool === (side === "left"))
+      .sort((a, b) => Math.abs(a.stool - own.stool) - Math.abs(b.stool - own.stool))[0];
+    if (nearest?.id !== guest.id) return;
+    local.peek = { side, until: now + PEEK.seconds * 1000 };
+    local.peekRest = now + PEEK.rest * 1000;
+  }
+
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
@@ -409,10 +442,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const stool = event.stool ?? guest?.stool;
     actor?.onEvent(event, {
       bowl: stool !== null && stool !== undefined ? bowls.get(stool) : null,
-      mouthTarget: mine ? cameraMouth : null,
       sipTarget: mine ? cameraSip : null,
     });
     owner.onEvent(event);
+    if (!mine) peekAt(event);
     const line = announce(event, { myId: client.id, names });
     if (event.kind === "bite") {
       const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;
@@ -431,7 +464,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         delay: 3.3,
       });
     if (event.kind === "sat" && mine) local.glance = null;
-    if (event.kind === "refused" && mine && line) hud.toast(line);
+    if ((event.kind === "refused" || event.kind === "moved") && mine && line) hud.toast(line);
     if (line && event.kind !== "greeted") hud.announce(line);
     if (line && !mine && ["joined", "left", "said"].includes(event.kind)) hud.toast(line);
     if (event.kind === "left") names.delete(event.id);
@@ -439,7 +472,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
 
   function start({ name, look, room, url }) {
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room: room || DEFAULT_ROOM, url });
+    client = connect({ name, look, room, url });
     client.on("status", (next) => {
       status = next;
       hud.setGuests(snapshot?.guests.length ?? 1, status);
@@ -450,7 +483,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (client.state) onState(client.state);
     local.started = true;
     previewGuest = null;
-    hud.setChips(client.phrases ?? modules.net.phrases ?? PHRASES_FALLBACK);
+    hud.setChips(client.phrases);
     hud.showGame();
     reconcile();
   }
@@ -502,16 +535,59 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
    * alternate frames below the high tier, and never includes the small props.
    */
   function mirror() {
-    if (!materials.renderReflection) return;
     if (MIRROR_OFF[mode] && !director.blending) return;
-    const every = engine.tier === "high" ? 1 : 2;
-    if (++mirrorTick % every) return;
-    const skip = world.mirrorSkip;
+    const rule = MIRROR[engine.tier];
+    if (++mirrorTick % rule.every) return;
+    const skip = rule.lean ? world.mirrorSkipLow : world.mirrorSkip;
     for (let i = 0; i < skip.length; i++) skip[i].layers.disable(0);
     bowls.setLayer(false);
-    materials.renderReflection(scene, camera);
+    if (rule.lean) {
+      owner.rig.object.visible = false;
+      for (const actor of actors.values()) actor.rig.object.visible = false;
+    }
+    materials.renderReflection(scene, camera, { scale: rule.scale });
+    if (rule.lean) {
+      owner.rig.object.visible = true;
+      for (const actor of actors.values()) actor.rig.object.visible = true;
+    }
     for (let i = 0; i < skip.length; i++) skip[i].layers.enable(0);
     bowls.setLayer(true);
+  }
+
+  /**
+   * Puts on the GPU what a later moment of the visit would otherwise stall on:
+   * the shaders of everything in the scene, every guest body and every dish,
+   * and their textures. Resolves when the driver has linked the programs.
+   */
+  async function warm() {
+    const stage = new THREE.Group();
+    const rigs = bodies.map((body) => {
+      const rig = createRig(models["guest_" + body], `guest_${body}.glb`);
+      materials.upgrade(rig.object, { tint: scarfColors[0] });
+      stage.add(rig.object);
+      return rig;
+    });
+    const dishes = dishIds.map((dishId) => {
+      const bowl = modules.bowl.createBowl({ ramen, materials, steam, dishId });
+      stage.add(bowl.object);
+      return bowl;
+    });
+    const limit = WARM_TEXTURE_PIXELS[quality] ?? WARM_TEXTURE_PIXELS.high;
+    const textures = new Set();
+    for (const root of [stage, ramen])
+      root.traverse((node) => {
+        for (const material of [node.material].flat())
+          for (const slot of TEXTURE_SLOTS) {
+            const image = material?.[slot]?.image;
+            if (image && image.width * image.height <= limit) textures.add(material[slot]);
+          }
+      });
+    for (const texture of textures) engine.renderer.initTexture(texture);
+    stage.updateMatrixWorld(true);
+    const ready = Promise.all([engine.compile(scene), engine.compile(stage), engine.compile(ramen)]);
+    for (const rig of rigs) rig.dispose();
+    for (const bowl of dishes) bowl.dispose();
+    await ready;
   }
 
   function frame(dt, t) {
@@ -531,10 +607,12 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       });
     }
 
+    if (local.peek && (performance.now() > local.peek.until || !seated)) local.peek = null;
+    const glance = local.glance ?? local.peek?.side ?? null;
     mode = cameraMode({
       started: local.started,
       me: mine,
-      glance: Boolean(local.glance),
+      glance: Boolean(glance),
       eating: Boolean(mine && actors.get(mine.id)?.eating),
     });
     const headGap = camera.position.distanceTo(sceneView.head);
@@ -559,6 +637,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         camera,
         lookTarget,
         hideTag: Boolean(guest.preview),
+        hideLift: own && mode !== "bowl",
       });
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
@@ -603,8 +682,9 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       world.bowls[mine.stool].getWorldPosition(sceneView.bowl);
       const sides = neighbourSides(mine);
       if (local.glance && !sides[local.glance].length) local.glance = null;
-      sceneView.neighbours = local.glance ? sides[local.glance] : [];
-      sceneView.glanceSide = local.glance === "left" ? -1 : 1;
+      if (local.peek && !sides[local.peek.side].length) local.peek = null;
+      sceneView.neighbours = glance ? sides[glance] : [];
+      sceneView.glanceSide = glance === "left" ? -1 : 1;
       local.sides = sides;
       sceneView.attention = owner.view.stage ? owner.position : null;
       sceneView.plaque = mine.visit.phase === "menu" ? (plaqueAt[mine.visit.dish] ?? null) : null;
@@ -617,7 +697,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     director.update(dt, t, sceneView);
 
     const focus = sceneView.avatar.position;
-    world.update(dt, t, focus);
+    world.update(dt, t, focus, mode === "bowl" ? sceneView.bowl : null);
     materials.update(dt, t);
     weather.update(dt, t);
     steam.update(dt, t);
@@ -635,6 +715,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         stoveDistance: camera.position.distanceTo(world.ownerCook.position),
         kettleDistance: camera.position.distanceTo(world.kettleSteam.getWorldPosition(scratch)),
         walking: Boolean(mine && !seated && loco.pose.moving),
+        stride: (mine && actors.get(mine.id)?.stride) || 1,
       }),
     );
     dripTimer -= dt;
@@ -674,7 +755,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       hud.setBar(
         actionBar({
           me: mine,
-          nearStool: mine && !seated ? freeStoolNear(loco.pose) : null,
+          nearStool: mine && !seated ? nearestFreeStool(loco.pose, AVATAR.sitReach) : null,
           cartDistance: Math.hypot(loco.pose.x - world.entry.position.x, loco.pose.z - world.entry.position.z),
           autoWalking: loco.routing,
           eating: chewing(mine),
@@ -684,6 +765,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
             local.glance === "left" && local.sides?.right.length,
           ),
           queueAhead: ahead,
+          ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
         }),
       );
       hud.setStick(Boolean(mine && !seated) && matchMedia("(pointer: coarse)").matches);
@@ -694,8 +776,15 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     engine.render(t);
   }
 
+  function onContextRestored() {
+    materials.rebake();
+    materials.setEnvironment(environment.rebake());
+  }
+  engine.canvas.addEventListener("webglcontextrestored", onContextRestored);
+
   return {
     frame,
+    warm,
     start,
     act,
     setPreview,
@@ -736,6 +825,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     serverNow,
     dispose() {
       client?.close();
+      engine.canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      camera.remove(cameraSip);
       controls.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();

@@ -4,9 +4,8 @@ import muted from "lucide-static/icons/volume-x.svg?raw";
 import message from "lucide-static/icons/message-circle.svg?raw";
 import link from "lucide-static/icons/link.svg?raw";
 import gauge from "lucide-static/icons/gauge.svg?raw";
-import check from "lucide-static/icons/check.svg?raw";
 
-export const icons = { arrow, sound, muted, message, link, gauge, check };
+export const icons = { arrow, sound, muted, message, link, gauge };
 
 export const icon = (key) =>
   '<span class="icon" aria-hidden="true">' + icons[key] + "</span>";

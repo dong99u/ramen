@@ -192,7 +192,7 @@ export function createMenuBoard({ world, engine }) {
         for (const material of entry.materials) {
           if (!material.emissive) continue;
           material.emissive.setRGB(1.0, 0.62, 0.28);
-          material.emissiveIntensity = entry.glow * 0.42;
+          material.emissiveIntensity = entry.glow * 0.7;
         }
         const swing = Math.sin(t * 1.3 + entry.restPosition.x * 9) * 0.012 + entry.lift * Math.sin(t * 5) * 0.012;
         entry.root.rotation.z = entry.rest.z + swing;
@@ -202,6 +202,9 @@ export function createMenuBoard({ world, engine }) {
     },
     dispose() {
       for (const entry of entries) {
+        entry.root.rotation.copy(entry.rest);
+        entry.root.position.copy(entry.restPosition);
+        entry.root.scale.setScalar(1);
         entry.decal.removeFromParent();
         entry.decal.geometry.dispose();
         entry.decal.material.dispose();

@@ -116,7 +116,7 @@ vec4 bmCounterFilm( vec3 p, vec3 n ) {
   #if BM_Q > 1
     vec2 g = c * 46.0, id = floor( g ), f = fract( g );
     vec2 h = bmHash2( id + 3.1 );
-    float rad = 0.10 + 0.26 * h.x * h.x;
+    float rad = 0.04 + 0.10 * h.x * h.x;
     vec2 d = f - 0.5 - ( h - 0.5 ) * 0.4;
     float dist = length( d );
     float px = max( length( dFdx( g ) ), length( dFdy( g ) ) );
@@ -293,7 +293,7 @@ function build(kind) {
           ),
         },
         uWoodD: { value: new Vector4(swap, 0, 0, 0) },
-        ...(lacquer ? { uLacquer: { value: new Vector4(0.22, 0.04, 0.012, 0) } } : {}),
+        ...(lacquer ? { uLacquer: { value: new Vector4(0.08, 0.04, 0.012, 0) } } : {}),
       });
       material.ior = 1.43;
       material.specularIntensity = 0.72;

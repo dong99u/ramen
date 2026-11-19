@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { BLOOM } from "../present/look.js";
@@ -32,6 +32,31 @@ const GuardShader = {
 };
 
 const METER = { width: 32, height: 18, every: 5 };
+/**
+ * Waiting for linked programs, in ms. A driver can report a program linked
+ * while it is still building the pipeline behind it, and the first draw then
+ * stalls anyway, so after the last program reports ready the wait goes on for
+ * `settle` plus as long again as the linking took. `patience` is the longest
+ * to wait for a driver that never reports.
+ */
+const COMPILE = { settle: 500, patience: 5000 };
+
+/**
+ * Hands the exposed frame to the light meter before bloom is added. Bloom
+ * from a lamp in view does not get darker when exposure drops, so metering
+ * after it reads a darker exposure as a brighter scene and runs away.
+ */
+class MeterPass extends Pass {
+  constructor(measure) {
+    super();
+    this.needsSwap = false;
+    this.measure = measure;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    this.measure(readBuffer.texture);
+  }
+}
 
 /** Writes log2 luminance of the HDR frame into 8 bits so any device can read it back. */
 const MeterShader = {
@@ -104,7 +129,12 @@ const FinalShader = {
     }`,
 };
 
-export function createEngine(canvas) {
+/**
+ * The renderer, the two scenes and the post chain. `onContext(lost)` is called
+ * with true when the browser takes the GL context away and with false once
+ * three.js has it back.
+ */
+export function createEngine(canvas, { onContext } = {}) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
@@ -118,6 +148,8 @@ export function createEngine(canvas) {
   renderer.autoClear = false;
   renderer.info.autoReset = false;
   renderer.setClearColor(0x05070d, 1);
+  canvas.addEventListener("webglcontextlost", () => onContext?.(true));
+  canvas.addEventListener("webglcontextrestored", () => onContext?.(false));
 
   const scene = new THREE.Scene();
   const overlay = new THREE.Scene();
@@ -127,6 +159,8 @@ export function createEngine(canvas) {
 
   let tierName = "high";
   let tier = TIERS.high;
+  let lean = false;
+  let sampleCount = 0;
   let composer;
   let bloom;
   let guard;
@@ -162,14 +196,13 @@ export function createEngine(canvas) {
     luminance = 2 ** (sum / weight) / Math.max(meterExposure, 1e-3);
   }
 
-  function meter() {
+  function meter(source) {
     if (meterBusy || ++meterTick % METER.every) return;
-    const source = final.uniforms.tDiffuse.value;
-    if (!source) return;
+    const previous = renderer.getRenderTarget();
     meterQuad.material.uniforms.tDiffuse.value = source;
     renderer.setRenderTarget(meterTarget);
     meterQuad.render(renderer);
-    renderer.setRenderTarget(null);
+    renderer.setRenderTarget(previous);
     meterBusy = true;
     meterExposure = exposure;
     renderer
@@ -180,7 +213,11 @@ export function createEngine(canvas) {
         meterBusy = false;
       });
   }
-  const listeners = new Set();
+
+  function samples() {
+    if (lean) return 0;
+    return isPhone() ? (tier.phoneMsaa ?? tier.msaa) : tier.msaa;
+  }
 
   function effectiveRatio() {
     const cap = isPhone() ? tier.phonePixelRatio : tier.pixelRatio;
@@ -190,9 +227,10 @@ export function createEngine(canvas) {
   function buildComposer() {
     composer?.dispose();
     bloom?.dispose();
+    sampleCount = samples();
     const target = new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType,
-      samples: tier.msaa,
+      samples: sampleCount,
       depthBuffer: true,
     });
     composer = new EffectComposer(renderer, target);
@@ -200,6 +238,7 @@ export function createEngine(canvas) {
     guard = new ShaderPass(GuardShader);
     guard.uniforms.exposure.value = exposure;
     composer.addPass(guard);
+    composer.addPass(new MeterPass(meter));
     bloom = new UnrealBloomPass(
       new THREE.Vector2(4, 4),
       BLOOM.strength,
@@ -234,16 +273,55 @@ export function createEngine(canvas) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     final.uniforms.aspect.value = w / h;
-    for (const fn of listeners) fn({ width: w, height: h, ratio });
   }
 
   function setTier(name) {
     tierName = name;
     tier = TIERS[name];
+    lean = false;
     renderer.shadowMap.enabled = tier.shadows;
     renderer.shadowMap.needsUpdate = true;
     buildComposer();
     resize(true);
+  }
+
+  /**
+   * Builds the shader programs `root` needs under the scene's lights, keyed the
+   * way the composer draws them, and resolves once the driver has linked them.
+   * Hidden objects are included, and `root` need not be in the scene.
+   */
+  function compile(root = scene) {
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(composer.renderTarget1);
+    renderer.compile(root, camera, scene);
+    renderer.setRenderTarget(previous);
+    const started = performance.now();
+    return new Promise((resolve) => {
+      const poll = () => {
+        const programs = renderer.info.programs ?? [];
+        const waited = performance.now() - started;
+        if (programs.every((program) => program.isReady()) || waited > COMPILE.patience)
+          setTimeout(resolve, COMPILE.settle + waited);
+        else setTimeout(poll, 10);
+      };
+      poll();
+    });
+  }
+
+  /**
+   * Links the programs tier `name` will draw with while the current tier keeps
+   * drawing, so the switch itself does not stall a frame. `arrange(settings)`
+   * puts the scene's lights in that tier's shape; it is called a second time
+   * with the current settings to put them back.
+   */
+  function prepareTier(name, arrange) {
+    const shadows = renderer.shadowMap.enabled;
+    renderer.shadowMap.enabled = TIERS[name].shadows;
+    arrange(TIERS[name]);
+    const ready = compile();
+    renderer.shadowMap.enabled = shadows;
+    arrange(tier);
+    return ready;
   }
 
   let resizeQueued = false;
@@ -277,7 +355,6 @@ export function createEngine(canvas) {
   function render(time = 0) {
     final.uniforms.time.value = time;
     composer.render();
-    meter();
     frame = {
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
@@ -299,9 +376,16 @@ export function createEngine(canvas) {
     render,
     resize,
     setTier,
-    onResize(fn) {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
+    compile,
+    prepareTier,
+    /** Drops anti-aliasing on the current tier, for a device that cannot hold even the low tier. */
+    setLean() {
+      lean = true;
+      buildComposer();
+      resize(true);
+    },
+    get antialiased() {
+      return sampleCount > 0;
     },
     get tier() {
       return tierName;
@@ -311,12 +395,6 @@ export function createEngine(canvas) {
     },
     get size() {
       return { width, height, ratio };
-    },
-    get grade() {
-      return final.uniforms;
-    },
-    get bloom() {
-      return bloom;
     },
     get exposure() {
       return exposure;
@@ -345,7 +423,7 @@ export function createEngine(canvas) {
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
         programs: renderer.info.programs?.length ?? 0,
-        msaa: tier.msaa,
+        msaa: sampleCount,
         luminance: Math.round(luminance * 1000) / 1000,
         exposure: Math.round(exposure * 100) / 100,
         shadows: tier.shadows,

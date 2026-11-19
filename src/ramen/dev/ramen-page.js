@@ -2,15 +2,16 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import contract from "../../../shared/contract.json";
 import { dishes, fullBowl } from "../../../shared/dishes.js";
+import { createMaterialLibrary } from "../../materials/index.js";
 import { createSteam } from "../../vfx/steam.js";
 import { button, createHarness, navBar } from "../../vfx/dev/harness.js";
 import { createBowl } from "../bowl.js";
 import { createNoodleLift } from "../eating.js";
-import { createStandinRamen } from "./standins.js";
 
-const TOP = 0.98;
-const BOWL_Z = 0.5;
+const TOP = contract.world.counterTop;
+const BOWL_Z = contract.world.bowlZ;
 const spacing = 0.29;
 const bowlX = (index) => (index - 2) * spacing;
 
@@ -74,47 +75,13 @@ const wall = new THREE.Mesh(
 wall.position.set(0, 1.4, -0.6);
 scene.add(wall);
 
-async function loadRamen() {
-  if (params.has("standin")) return { ramen: createStandinRamen(), real: false };
-  try {
-    const head = await fetch("/models/ramen.glb", { method: "HEAD" });
-    const type = head.headers.get("content-type") ?? "";
-    if (!head.ok || type.includes("text/html")) throw new Error("no ramen.glb yet");
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync("/models/ramen.glb");
-    return { ramen: gltf.scene, real: true };
-  } catch (error) {
-    console.info(`ramen.glb 대신 개발용 그릇을 씁니다: ${error.message}`);
-    return { ramen: createStandinRamen(), real: false };
-  }
-}
-
-const loaded = await loadRamen();
-const real = loaded.real;
-let ramen = loaded.ramen;
-if (!real && params.has("roundtrip")) {
-  const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
-  const binary = await new GLTFExporter().parseAsync(ramen, { binary: true });
-  ramen = (await new GLTFLoader().parseAsync(binary, "")).scene;
-}
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+const ramen = (await loader.loadAsync(contract.models.ramen)).scene;
 ramen.updateMatrixWorld(true);
 
-let library = null;
-if (!params.has("nolib")) {
-  const found = import.meta.glob("../../materials/index.js");
-  const load = Object.values(found)[0];
-  try {
-    if (load) {
-      const module = await load();
-      library = module.createMaterialLibrary({ renderer, quality });
-      if (real) library.upgrade(ramen);
-    }
-  } catch (error) {
-    console.info(`재질 라이브러리 없이 진행합니다: ${error.message}`);
-    library = null;
-  }
-}
+const library = createMaterialLibrary({ renderer, quality });
+library.upgrade(ramen);
 
 const steam = createSteam({ scene, camera, quality });
 const bowls = dishes.map((dish, index) => {
@@ -228,12 +195,12 @@ harness.onTick((dt, t) => {
       head.rotation.x = -0.28 * smoothstep(0.9, 1.3, bite.time) * (1 - back);
     }
   }
-  library?.update(dt, t);
+  library.update(dt, t);
   for (const item of bowls) item.bowl.update(dt);
   steam.update(dt, t);
   lift.update(dt, t);
 });
-harness.setHud(() => `${real ? "ramen.glb" : "개발용 그릇"} · ${library ? "재질 라이브러리" : "내장 국물"} · 김 ${steam.count}`);
+harness.setHud(() => `ramen.glb · 김 ${steam.count}`);
 
 show();
 navBar(views, { view: "row", q: "high" }, [
@@ -258,7 +225,6 @@ window.dev = {
   steam,
   bowls,
   lift,
-  real,
   library,
   bite: takeBite,
   refill,

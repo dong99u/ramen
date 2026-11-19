@@ -1,4 +1,4 @@
-import { Matrix4, MeshStandardMaterial, Vector2, Vector4 } from "three";
+import { Matrix4, Vector2, Vector4 } from "three";
 import { TIER_INDEX } from "./core.js";
 import {
   createNoiseField,
@@ -37,41 +37,14 @@ const REGISTRY = {
 
 const KEYS = Object.keys(REGISTRY).sort((a, b) => b.length - a.length);
 
-/** What a contract material looks like before the library dresses it. */
-const DEFAULTS = {
-  M_wood_cart: { color: 0x9a6b3f, roughness: 0.7 },
-  M_wood_counter: { color: 0x3a2314, roughness: 0.4 },
-  M_wood_dark: { color: 0x3b2a1d, roughness: 0.65 },
-  M_wood_plaque: { color: 0xc9a877, roughness: 0.6 },
-  M_cloth_noren: { color: 0xa3261c, roughness: 0.9 },
-  M_cloth_apron: { color: 0x243a5e, roughness: 0.9 },
-  M_cloth_towel: { color: 0xeeeae0, roughness: 0.95 },
-  M_cloth_coat: { color: 0x5a5148, roughness: 0.95 },
-  M_cloth_scarf: { color: 0xf2efe8, roughness: 0.95 },
-  M_cloth_pants: { color: 0x2b3038, roughness: 0.9 },
-  M_metal_steel: { color: 0xc4c7ca, roughness: 0.28, metalness: 1 },
-  M_metal_roof: { color: 0x9aa0a6, roughness: 0.45, metalness: 0.9 },
-  M_metal_dark: { color: 0x26272a, roughness: 0.55, metalness: 0.8 },
-  M_metal_brass: { color: 0xd9b25c, roughness: 0.25, metalness: 1 },
-  M_paper_lantern: { color: 0xc8301e, roughness: 0.9 },
-  M_paper_sign: { color: 0xece2cc, roughness: 0.9 },
-  M_porcelain: { color: 0xf1ede4, roughness: 0.2 },
-  M_glass: { color: 0xcfe4dc, roughness: 0.05 },
-  M_emit: { color: 0x1a1410, roughness: 0.5, emissive: 0xffc27a },
-  M_wet_asphalt: { color: 0x5b5e66, roughness: 0.9 },
-  M_puddle: { color: 0x141a22, roughness: 0.05 },
-  M_concrete: { color: 0x7d7f80, roughness: 0.9 },
-  M_plaster: { color: 0xb9ad98, roughness: 0.85 },
-  M_tile: { color: 0x3d4651, roughness: 0.4 },
-  M_plant: { color: 0x3f6a34, roughness: 0.6 },
-  M_skin: { color: 0xe2b193, roughness: 0.55 },
-  M_hair: { color: 0x1c1512, roughness: 0.5 },
-  M_eye: { color: 0x1a1210, roughness: 0.1 },
-  M_shoes: { color: 0x2a221d, roughness: 0.5 },
-  M_noodle: { color: 0xecca78, roughness: 0.4 },
-  M_food: { color: 0xc98a5a, roughness: 0.5 },
-  M_character: { color: 0xb9a48f, roughness: 0.8 },
-};
+/** Size of the wet-ground mirror against the drawing buffer, per tier index. */
+const MIRROR_SCALE = [0.25, 0.35, 0.5];
+
+/**
+ * The material each mesh was loaded with, so a second library (the game built
+ * again for another tier) dresses the model from the same starting point.
+ */
+const loaded = new WeakMap();
 
 function resolve(name) {
   for (const key of KEYS) if (name.startsWith(key)) return key;
@@ -103,11 +76,9 @@ export function createMaterialLibrary({
   const flicker = new Float32Array(8).fill(1);
   const reflectionMatrix = new Matrix4();
   let reflection = null;
-  let customReflection = false;
   let reflectionPrimed = false;
   let wetness = 1;
   let rain = 1;
-  let rainFollowsWetness = true;
   let disposed = false;
 
   const globals = {
@@ -148,7 +119,6 @@ export function createMaterialLibrary({
 
   const cache = new Map();
   const sharedBroths = new Map();
-  const standins = new Map();
   const hidden = [];
   const reflectorMeshes = new Set();
 
@@ -159,16 +129,6 @@ export function createMaterialLibrary({
       return sharedBroths.get(dishId);
     }
     return createBroth(ctx, dishId, seed ?? hashSeed(ctx.broths.length + 5));
-  }
-
-  function standin(key, name, overrides) {
-    const id = overrides ? null : name;
-    if (id && standins.has(id)) return standins.get(id);
-    const base = DEFAULTS[key] ?? {};
-    const material = new MeshStandardMaterial({ ...base, ...(overrides ?? {}) });
-    material.name = name;
-    if (id) standins.set(id, material);
-    return material;
   }
 
   function dress(source, name, mesh, tint) {
@@ -193,7 +153,9 @@ export function createMaterialLibrary({
     root.updateWorldMatrix(true, true);
     root.traverse((node) => {
       if (!node.isMesh && !node.isPoints && !node.isLine) return;
-      const list = Array.isArray(node.material) ? node.material : [node.material];
+      const mine = [node.material].flat().every((item) => !item?.surface || ctx.materials.has(item));
+      const from = mine ? node.material : (loaded.get(node) ?? node.material);
+      const list = Array.isArray(from) ? from : [from];
       let touched = false;
       const next = list.map((source) => {
         if (!source || source.surface) return source;
@@ -207,19 +169,13 @@ export function createMaterialLibrary({
         if (ctx.reflectors.has(material)) reflectorMeshes.add(node);
         return material;
       });
-      if (touched) node.material = Array.isArray(node.material) ? next : next[0];
+      if (!touched) return;
+      if (!loaded.has(node)) loaded.set(node, from);
+      node.material = Array.isArray(from) ? next : next[0];
     });
     hidden.length = 0;
     for (const mesh of reflectorMeshes) hidden.push(mesh);
     return [...unknown];
-  }
-
-  function material(name, { tint, mesh, ...overrides } = {}) {
-    const key = resolve(name);
-    if (!key)
-      throw new Error(`[materials] 계약에 없는 재질 이름입니다: "${name}"`);
-    const source = standin(key, name, Object.keys(overrides).length ? overrides : null);
-    return dress(source, name, mesh ?? null, tint);
   }
 
   function update(dt, t) {
@@ -249,27 +205,18 @@ export function createMaterialLibrary({
     }
   }
 
-  function setReflection(texture, matrix) {
-    customReflection = Boolean(texture);
-    globals.bmRefl.value = texture ?? null;
-    if (matrix) reflectionMatrix.copy(matrix);
-    globals.bmReflA.value.x = texture ? 1 : 0;
-  }
-
-  function renderReflection(scene, camera, { level = 0, scale } = {}) {
-    if (disposed || q === 0 || !webgl || customReflection) return false;
+  /** `scale` is the mirror's size against the drawing buffer; it may change between calls. */
+  function renderReflection(scene, camera, { level = 0, scale = MIRROR_SCALE[q] } = {}) {
+    if (disposed || !webgl) return false;
     if (!reflection) {
       if (!reflectionPrimed) {
         reflectionPrimed = true;
         return false;
       }
-      reflection = createGroundReflection({
-        renderer,
-        scale: scale ?? (q === 2 ? 0.5 : 0.35),
-        level,
-      });
+      reflection = createGroundReflection({ renderer, scale, level });
       globals.bmRefl.value = reflection.texture;
     }
+    reflection.scale = scale;
     reflection.level = level;
     const drawn = reflection.render(scene, camera, hidden);
     if (drawn) reflectionMatrix.copy(reflection.matrix);
@@ -279,23 +226,14 @@ export function createMaterialLibrary({
 
   return {
     quality,
-    names: KEYS,
     flicker,
     upgrade,
-    material,
     broth,
     update,
     setWetness(value) {
       wetness = Math.min(1, Math.max(0, value));
       globals.bmWet.value = wetness;
-      if (rainFollowsWetness) {
-        rain = wetness;
-        globals.bmRain.value = rain;
-      }
-    },
-    setRain(value) {
-      rainFollowsWetness = false;
-      rain = Math.min(1, Math.max(0, value));
+      rain = wetness;
       globals.bmRain.value = rain;
     },
     setShelter(box) {
@@ -303,12 +241,10 @@ export function createMaterialLibrary({
       else globals.bmShelter.value.set(box.minX, box.maxX, box.minZ, box.maxZ);
     },
     setEnvironment,
-    setReflection,
     renderReflection,
-    setReflectionLook({ gain, streak, distance } = {}) {
-      if (gain !== undefined) globals.bmReflA.value.y = gain;
-      if (streak !== undefined) globals.bmReflA.value.z = streak;
-      if (distance !== undefined) globals.bmReflA.value.w = distance;
+    /** Bakes the noise field again after the GL context came back. */
+    rebake() {
+      field.rebake?.();
     },
     disturbBroth(target, strength = 1, u = 0.5, v = 0.5) {
       const c = target?.surfaceUniforms?.uBrothC?.value;
@@ -323,7 +259,6 @@ export function createMaterialLibrary({
     dispose() {
       disposed = true;
       for (const item of ctx.materials) item.dispose();
-      for (const item of standins.values()) item.dispose();
       for (const texture of weaves.values()) texture.dispose();
       field.dispose();
       ripple.dispose();
@@ -334,7 +269,6 @@ export function createMaterialLibrary({
       ctx.broths.length = 0;
       cache.clear();
       sharedBroths.clear();
-      standins.clear();
       weaves.clear();
       hidden.length = 0;
       reflectorMeshes.clear();

@@ -13,6 +13,7 @@ uniform vec4 uBrothB;
 uniform vec4 uBrothC;
 uniform vec4 uBrothD;
 uniform vec4 uBrothE;
+uniform vec4 uBrothF;
 struct BmBroth { vec3 col; float rough; vec2 n; float h; float oil; };
 vec4 bmDrops( vec2 p, float density, float seed ) {
   vec2 id = floor( p ), f = fract( p );
@@ -48,7 +49,7 @@ BmBroth bmBroth( vec2 uv0 ) {
   vec2 p = rc + w1 * 0.10 + w2 * 0.03;
 
   float depth = clamp( 1.0 - r * r, 0.0, 1.0 );
-  float through = exp( - depth * mix( 2.6, 16.0, uBrothA.x ) );
+  float through = exp( - depth * mix( 2.6, 9.0, uBrothA.x ) );
   vec3 col = mix( uBrothDeep, uBrothShallow, through );
 
   vec3 cloud = bmF( p * 8.0 + sd + vec2( 0.0, t * 0.012 ) );
@@ -67,7 +68,7 @@ BmBroth bmBroth( vec2 uv0 ) {
   vec2 pq = mix( p, vec2( sc * p.x - ss * p.y, ss * p.x + sc * p.y ) * vec2( 0.5, 1.7 ), uBrothE.y );
   vec3 pn = bmF( pq * 7.0 + sd * 2.3 + vec2( t * 0.008, 0.0 ) );
   vec3 pn2 = bmF( pq * 19.0 + sd );
-  float pv = pn.g * 0.88 + pn2.r * 0.12 + smoothstep( 0.5, 1.0, r ) * 0.09 * ( 1.0 - uBrothE.y );
+  float pv = pn.g * 0.88 + pn2.r * 0.12 + smoothstep( 0.45, 1.0, r ) * ( 0.09 + uBrothF.y ) * ( 1.0 - uBrothE.y ) - ( 1.0 - smoothstep( 0.0, 0.5, r ) ) * uBrothF.y * 0.5;
   float pth = 0.64 - uBrothA.z * 0.25;
   float pool = smoothstep( pth, pth + 0.025, pv ) * step( 0.001, uBrothA.z );
   float poolDepth = smoothstep( pth, pth + 0.13, pv );
@@ -84,8 +85,8 @@ BmBroth bmBroth( vec2 uv0 ) {
     drops = vec4( d1.xy + d2.xy * 0.7, max( d1.z, d2.z ), max( d1.w, d2.w ) );
   #endif
   drops *= 1.0 - pool * 0.7;
-  col = mix( col, col * 0.62 + uBrothOil * 0.6, drops.z * 0.55 );
-  col *= 1.0 - drops.w * 0.22;
+  col = mix( col, col * mix( 0.92, 0.62, uBrothF.x ) + uBrothOil * mix( 0.08, 0.6, uBrothF.x ), drops.z * 0.55 );
+  col *= 1.0 - drops.w * 0.3;
 
   vec2 sq = p * 62.0 + sd;
   vec2 sid = floor( sq ), sh = bmHash2( sid + 5.5 );
@@ -140,10 +141,10 @@ reflectedLight.indirectSpecular *= mix( vec3( 1.0 ), vec3( 1.18, 1.06, 0.86 ), b
 
 export const BROTHS = {
   shoyu: {
-    deep: 0x4a2208,
-    shallow: 0xc47a1e,
-    oil: 0xe8d27a,
-    pool: 0xb8a23a,
+    deep: 0x2e1304,
+    shallow: 0x884a10,
+    oil: 0xe8c46a,
+    pool: 0xa8782a,
     speck: 0x6f9a3a,
     turbidity: 0.12,
     drops: 0.8,
@@ -159,40 +160,44 @@ export const BROTHS = {
     poolDark: 0,
     foam: 0.12,
     film: 1,
+    oilTint: 0.25,
+    rimPools: 0,
     roughness: 0.06,
   },
   miso: {
-    deep: 0xae8a5e,
-    shallow: 0xcdae82,
-    oil: 0xf2cf5a,
-    pool: 0xe6c04e,
-    speck: 0x7a4a1c,
+    deep: 0x8a5a2a,
+    shallow: 0xc08a45,
+    oil: 0xe8b84a,
+    pool: 0xc08a34,
+    speck: 0x5f3814,
     turbidity: 0.95,
-    drops: 0.3,
-    pools: 0.16,
-    poolOpacity: 0.42,
+    drops: 0.45,
+    pools: 0.2,
+    poolOpacity: 0.45,
     streak: 0,
     lip: 0.5,
-    specks: 0.1,
+    specks: 0.12,
     speed: 0.8,
     clouds: 0.9,
     noodles: 0,
     dropScale: 0.8,
     poolDark: 0,
-    foam: 0.5,
-    film: 0.4,
+    foam: 0.55,
+    film: 0.5,
+    oilTint: 0.3,
+    rimPools: 0.03,
     roughness: 0.09,
   },
   tantan: {
-    deep: 0xc08a55,
-    shallow: 0xd9aa72,
-    oil: 0xe2501a,
-    pool: 0xa81a06,
+    deep: 0xc09868,
+    shallow: 0xdcb888,
+    oil: 0xd9431a,
+    pool: 0xb4220a,
     speck: 0xead8a8,
     turbidity: 0.9,
     drops: 0.6,
-    pools: 0.5,
-    poolOpacity: 0.92,
+    pools: 0.28,
+    poolOpacity: 0.8,
     streak: 0,
     lip: 0.8,
     specks: 0.2,
@@ -203,21 +208,23 @@ export const BROTHS = {
     poolDark: 0.35,
     foam: 0.25,
     film: 0.8,
+    oilTint: 0.55,
+    rimPools: 0.1,
     roughness: 0.08,
   },
   tonkotsu: {
-    deep: 0xd6c6a2,
-    shallow: 0xe9dcc0,
-    oil: 0xf2dc9a,
+    deep: 0xb89a72,
+    shallow: 0xd8c4a0,
+    oil: 0xf0d896,
     pool: 0x140d08,
     speck: 0x2a1c10,
     turbidity: 1,
     drops: 0.35,
-    pools: 0.26,
+    pools: 0.24,
     poolOpacity: 0.94,
-    streak: 1,
+    streak: 0.3,
     lip: 0,
-    specks: 0.06,
+    specks: 0.14,
     speed: 0.7,
     clouds: 0.6,
     noodles: 0,
@@ -225,14 +232,16 @@ export const BROTHS = {
     poolDark: 1,
     foam: 0.6,
     film: 0.3,
+    oilTint: 0.25,
+    rimPools: 0,
     roughness: 0.085,
   },
   kimchi: {
-    deep: 0x9a1f0a,
-    shallow: 0xd9481a,
-    oil: 0xff7a2a,
-    pool: 0xd42a08,
-    speck: 0x6a0d05,
+    deep: 0x5e1004,
+    shallow: 0x962808,
+    oil: 0xd9501a,
+    pool: 0xa81c06,
+    speck: 0x5a0b04,
     turbidity: 0.55,
     drops: 0.75,
     pools: 0.3,
@@ -247,6 +256,8 @@ export const BROTHS = {
     poolDark: 0.2,
     foam: 0.2,
     film: 0.9,
+    oilTint: 0.5,
+    rimPools: 0.05,
     roughness: 0.075,
   },
 };
@@ -266,6 +277,7 @@ export function createBroth(ctx, dishId, seed) {
     uBrothC: { value: new Vector4(0, 0.5, 0.5, 0) },
     uBrothD: { value: new Vector4(look.dropScale, look.poolDark, look.foam, look.film) },
     uBrothE: { value: new Vector4(look.poolOpacity, look.streak, look.lip, 0) },
+    uBrothF: { value: new Vector4(look.oilTint, look.rimPools, 0, 0) },
   });
   material.name = `M_broth_${dishId}`;
   material.color.set(0xffffff);
@@ -274,6 +286,11 @@ export function createBroth(ctx, dishId, seed) {
   material.ior = 1.34;
   material.surfaceUniforms.bmEnv.value.set(1.25, 1);
   ctx.broths.push(material);
+  material.addEventListener("dispose", () => {
+    ctx.materials.delete(material);
+    const index = ctx.broths.indexOf(material);
+    if (index >= 0) ctx.broths.splice(index, 1);
+  });
   return material;
 }
 

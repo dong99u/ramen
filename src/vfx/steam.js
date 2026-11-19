@@ -8,20 +8,26 @@ const TIERS = {
   high: { capacity: 1000, rate: 1, lights: 8, fine: true, boost: 1, dense: 1 },
 };
 
+/**
+ * `shift` moves a kind's emitter in world metres. Every bowl stands on the
+ * counter with its guest on the +Z side, so the bowl's wisps start over the
+ * far half and rise behind the toppings instead of in front of them.
+ */
 const KINDS = {
   bowl: {
-    rate: 16,
-    radius: 0.066,
+    rate: 8,
+    radius: 0.03,
+    shift: [0, 0, -0.045],
     speed: [0.1, 0.19],
     spread: 0.22,
     life: [2.1, 3.3],
     size: [0.04, 0.065],
     grow: [3.2, 4.6],
-    opacity: [0.4, 0.62],
+    opacity: [0.12, 0.25],
     buoy: 0.17,
     drag: 0.95,
     curl: 0.15,
-    fibre: 0.78,
+    fibre: 1,
     stretch: 1.9,
     twist: 2.3,
     fadeIn: 0.1,
@@ -71,10 +77,10 @@ const KINDS = {
     radius: 0.01,
     speed: [0.32, 0.5],
     spread: 0.2,
-    life: [1.5, 2.3],
+    life: [0.8, 1.2],
     size: [0.032, 0.05],
-    grow: [5.5, 8],
-    opacity: [0.6, 0.85],
+    grow: [3, 4.5],
+    opacity: [0.2, 0.35],
     buoy: 0.03,
     drag: 2.1,
     curl: 0.22,
@@ -355,7 +361,6 @@ export function createSteam({
   const byDepth = (a, b) => depth[b] - depth[a];
   const emitters = new Set();
   const wind = new THREE.Vector3();
-  let windSet = false;
   let clock = 0;
 
   function spawn(kind, x, y, z, vx, vy, vz, scale, strength, lead) {
@@ -404,6 +409,11 @@ export function createSteam({
     else _m.identity();
     _v.copy(emitter.offset).applyMatrix4(_m);
     const kind = emitter.kind;
+    if (kind.shift) {
+      _v.x += kind.shift[0];
+      _v.y += kind.shift[1];
+      _v.z += kind.shift[2];
+    }
     if (kind.up === "world") _up.set(0, 1, 0);
     else if (kind.up === "forward") _up.set(0, 0, 1).transformDirection(_m);
     else _up.set(0, 1, 0).transformDirection(_m);
@@ -431,7 +441,11 @@ export function createSteam({
     let vx = (_up.x + _side.x * tx + _fwd.x * tz) * speed;
     let vy = (_up.y + _side.y * tx + _fwd.y * tz) * speed;
     let vz = (_up.z + _side.z * tx + _fwd.z * tz) * speed;
-    if (kind === KINDS.breath) vy -= 0.07 * speedScale;
+    if (kind === KINDS.breath) {
+      vx += emitter.drift.x;
+      vy += emitter.drift.y - 0.07 * speedScale;
+      vz += emitter.drift.z;
+    }
     if (kind === KINDS.burst) {
       const out = rand(0.2, 0.6) * Math.sqrt(scale);
       vx += (_side.x * cx + _fwd.x * sz) * out;
@@ -457,6 +471,9 @@ export function createSteam({
       scale,
       active: true,
       acc: random(),
+      /** Breath only: the mouth's own velocity, so a walking guest's puff leaves ahead of the face. */
+      drift: new THREE.Vector3(),
+      last: null,
       breathClock: random() * 3.5,
       breathPeriod: rand(3, 4),
       exhale: 0,
@@ -502,7 +519,7 @@ export function createSteam({
     clock = t ?? clock + dt;
     lighting.update(camera, dt, clock);
     const shared = scene.userData.vfxWind;
-    if (shared?.isVector3 && !windSet) wind.copy(shared);
+    if (shared?.isVector3) wind.copy(shared);
     _cam.setFromMatrixPosition(camera.matrixWorld);
     camera.getWorldDirection(_look);
 
@@ -511,6 +528,12 @@ export function createSteam({
       if (!item.active && item.pending === 0) continue;
       if (item.parent && !item.parent.parent && !item.parent.isScene) continue;
       frame(item);
+      if (kind === KINDS.breath) {
+        if (item.last && dt > 0 && item.last.distanceToSquared(_v) < 1)
+          item.drift.copy(_v).sub(item.last).divideScalar(dt);
+        else item.drift.set(0, 0, 0);
+        (item.last ??= new THREE.Vector3()).copy(_v);
+      }
       const distance = _v.distanceTo(_cam);
       if (distance > FAR) {
         item.pending = 0;
@@ -651,10 +674,6 @@ export function createSteam({
     emitter,
     update,
     wind,
-    setWind(vector) {
-      windSet = true;
-      wind.copy(vector);
-    },
     setGain(value) {
       material.uniforms.uGain.value = value;
     },

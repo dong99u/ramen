@@ -1,3 +1,4 @@
+import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
 
@@ -16,6 +17,19 @@ const KEY_HINT = {
   ArrowRight: "→",
 };
 
+const segmenter =
+  typeof Intl !== "undefined" && Intl.Segmenter
+    ? new Intl.Segmenter("ko", { granularity: "grapheme" })
+    : null;
+
+/** The first `limits.nameLength` letters as a reader counts them, so an emoji is one. */
+function clipName(text) {
+  const parts = segmenter
+    ? Array.from(segmenter.segment(text), (part) => part.segment)
+    : Array.from(text);
+  return parts.length > limits.nameLength ? parts.slice(0, limits.nameLength).join("") : text;
+}
+
 function readStored() {
   try {
     return JSON.parse(localStorage.getItem(STORE) ?? "null") ?? {};
@@ -31,6 +45,7 @@ function readStored() {
  */
 export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality, onInvite }) {
   const game = $("game");
+  const focusWorld = () => $("world").focus({ preventScroll: true });
   document.querySelectorAll("[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i)));
 
   const stored = readStored();
@@ -40,7 +55,14 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
       ? stored.scarf
       : scarfColors[Math.floor(Math.random() * scarfColors.length)],
   };
-  $("name").value = typeof stored.name === "string" ? stored.name.slice(0, 10) : "";
+  $("name").value = typeof stored.name === "string" ? clipName(stored.name) : "";
+  const clipTyped = (event) => {
+    if (event.isComposing) return;
+    const clipped = clipName($("name").value);
+    if (clipped !== $("name").value) $("name").value = clipped;
+  };
+  $("name").addEventListener("input", clipTyped);
+  $("name").addEventListener("compositionend", clipTyped);
 
   $("bodies").innerHTML = bodies
     .map(
@@ -61,7 +83,7 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
   });
   $("start").addEventListener("submit", (event) => {
     event.preventDefault();
-    const name = $("name").value.trim().slice(0, 10) || "손님";
+    const name = cleanName($("name").value);
     try {
       localStorage.setItem(STORE, JSON.stringify({ name, ...look }));
     } catch {}
@@ -70,12 +92,18 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
   });
 
   let toastTimer;
-  function toast(message) {
+  /** `pick` keeps the message up longer and lets the guest select its text. */
+  function toast(message, { pick = false } = {}) {
     $("toast").textContent = message;
     $("toast").classList.add("show");
+    $("toast").classList.toggle("pick", pick);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show", "pick"), pick ? 12000 : 2800);
   }
+
+  game.addEventListener("click", (event) => {
+    if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
+  });
 
   let barKey = "";
   let actions = [];
@@ -131,18 +159,31 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
 
   $("audio").onclick = () => onMute();
   $("invite").onclick = () => onInvite();
-  $("quality").onchange = () => onQuality($("quality").value);
-  $("chat").onclick = () => {
-    const open = !$("chips").classList.contains("open");
+  $("quality").onchange = () => {
+    onQuality($("quality").value);
+    focusWorld();
+  };
+  function setChipsOpen(open) {
+    if (open) {
+      const frame = game.getBoundingClientRect();
+      const chat = $("chat").getBoundingClientRect();
+      $("chips").style.setProperty("--chips-right", `${Math.round(frame.right - chat.right)}px`);
+    }
     $("chips").classList.toggle("open", open);
     $("chat").setAttribute("aria-expanded", String(open));
-  };
+  }
+  $("chat").onclick = () => setChipsOpen(!$("chips").classList.contains("open"));
+  game.addEventListener("pointerdown", (event) => {
+    if (!event.target.closest("#chips, #chat")) setChipsOpen(false);
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.code === "Escape") setChipsOpen(false);
+  });
   $("chips").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-say]");
     if (!button) return;
     onSay(Number(button.dataset.say));
-    $("chips").classList.remove("open");
-    $("chat").setAttribute("aria-expanded", "false");
+    setChipsOpen(false);
     for (const chip of $("chips").children) chip.disabled = true;
     setTimeout(() => {
       for (const chip of $("chips").children) chip.disabled = false;
@@ -153,9 +194,6 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
     look,
     toast,
     setBar,
-    setStage(stage) {
-      game.dataset.stage = stage;
-    },
     setLoading(fraction, stage, detail) {
       const percent = Math.round(fraction * 100);
       $("progress-fill").style.width = percent + "%";
@@ -166,7 +204,6 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
     showStart() {
       $("loading").classList.add("done");
       $("start").hidden = false;
-      game.dataset.stage = "start";
       setTimeout(() => ($("loading").hidden = true), 800);
     },
     showGame() {
@@ -174,8 +211,7 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
       $("bar").hidden = false;
       $("chips").hidden = false;
       $("tools").hidden = false;
-      game.dataset.stage = "play";
-      $("world").focus({ preventScroll: true });
+      focusWorld();
     },
     setChips(phrases) {
       $("chips").innerHTML = phrases
@@ -214,6 +250,12 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
       $("error").hidden = false;
       $("error").textContent = message;
     },
+    /** A message that stays over the scene until it is cleared with null. */
+    setNotice(message) {
+      $("notice").hidden = !message;
+      $("notice").textContent = message ?? "";
+    },
+    focusWorld,
     /** CSS pixels of the canvas that controls cover, so the camera can frame around them. */
     insets() {
       const frame = game.getBoundingClientRect();

@@ -54,7 +54,7 @@ function drawTag(text, dot, scale) {
   return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
 }
 
-function drawBubble(text, tone, scale) {
+function drawBubble(text, tone, scale, tailed = true) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const size = (tone === "owner" ? 17 : 16) * scale;
@@ -73,9 +73,11 @@ function drawBubble(text, tone, scale) {
   const h = canvas.height - tail - 4 * scale;
   context.translate(2 * scale, 2 * scale);
   roundRect(context, 0, 0, w, h, 14 * scale);
-  context.moveTo(w / 2 - tail, h - 1);
-  context.lineTo(w / 2, h + tail);
-  context.lineTo(w / 2 + tail, h - 1);
+  if (tailed) {
+    context.moveTo(w / 2 - tail, h - 1);
+    context.lineTo(w / 2, h + tail);
+    context.lineTo(w / 2 + tail, h - 1);
+  }
   context.fillStyle = tone === "owner" ? "#fff3dc" : "#fbf7ee";
   context.strokeStyle = tone === "owner" ? "rgba(150,70,30,0.55)" : "rgba(40,44,60,0.4)";
   context.lineWidth = 1.5 * scale;
@@ -92,20 +94,42 @@ function drawBubble(text, tone, scale) {
   return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
 }
 
+function spriteTexture(canvas) {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
+const TAG_GAP = 4;
+const EDGE = 8;
+/** Metres from the head-top socket down to just under the chin. */
+const CHIN = 0.44;
+
+function overlaps(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 /**
  * Name tags and speech bubbles drawn as sprites in the overlay scene, placed at
  * a socket's world position each frame and sized in CSS pixels.
+ *
+ * A bubble stays inside the frame: when the speaker is out of view it slides to
+ * the nearest edge and loses its tail, so it reads as a caption, and when the
+ * speaker's head is at the top of the frame it sits under the chin instead of
+ * over the face. A name tag
+ * stays inside too while its guest is in view, fades when the guest is not,
+ * gives way to a bubble it would cover, and steps up above a nearer tag.
  */
 export function createLabels({ overlay, camera, engine }) {
   const items = new Set();
   const world = new THREE.Vector3();
   const view = new THREE.Vector3();
+  const shown = [];
 
   function make(drawn, anchor, options) {
-    const texture = new THREE.CanvasTexture(drawn.canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false;
+    const texture = spriteTexture(drawn.canvas);
     const material = new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
@@ -124,18 +148,26 @@ export function createLabels({ overlay, camera, engine }) {
       sprite,
       anchor,
       drawn,
+      texture,
+      caption: null,
+      drawCaption: options.drawCaption ?? null,
+      tag: Boolean(options.tag),
       visible: true,
       opacity: 0,
+      want: 0,
+      raise: 0,
+      rect: { left: 0, right: 0, top: 0, bottom: 0 },
       life: options.life ?? Infinity,
       age: 0,
       lift: options.lift ?? 0,
       near: options.near ?? 1,
       far: options.far ?? 16,
       minScale: options.minScale ?? 0.6,
-      clamp: options.clamp ?? null,
+      top: options.top ?? 0,
       dispose() {
         overlay.remove(sprite);
         texture.dispose();
+        item.caption?.dispose();
         material.dispose();
         items.delete(item);
       },
@@ -149,9 +181,11 @@ export function createLabels({ overlay, camera, engine }) {
   return {
     nameTag(anchor, text, dot) {
       const item = make(drawTag(text, dot, engine.settings.labelScale), anchor, {
+        tag: true,
         near: 0.9,
         far: 15,
-        minScale: 0.62,
+        minScale: 0.85,
+        top: 64,
       });
       return {
         setVisible(value) {
@@ -162,14 +196,16 @@ export function createLabels({ overlay, camera, engine }) {
     },
     bubble(anchor, text, { seconds = 3.6, tone = "guest", key = anchor } = {}) {
       bubbles.get(key)?.dispose();
-      const item = make(drawBubble(text, tone, engine.settings.labelScale), anchor, {
+      const scale = engine.settings.labelScale;
+      const item = make(drawBubble(text, tone, scale), anchor, {
+        drawCaption: () => drawBubble(text, tone, scale, false),
         life: seconds,
         lift: 30,
         order: 2,
         near: 0.4,
         far: 22,
         minScale: 0.72,
-        clamp: { top: 112 },
+        top: 112,
       });
       bubbles.set(key, item);
       const dispose = item.dispose;
@@ -183,8 +219,9 @@ export function createLabels({ overlay, camera, engine }) {
       return bubbles.size;
     },
     update(dt) {
-      const { height } = engine.size;
+      const { width, height } = engine.size;
       const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / height;
+      shown.length = 0;
       for (const item of items) {
         item.age += dt;
         if (item.age > item.life) {
@@ -192,35 +229,71 @@ export function createLabels({ overlay, camera, engine }) {
           continue;
         }
         item.anchor.getWorldPosition(world);
+        item.sprite.position.copy(world);
         view.copy(world).applyMatrix4(camera.matrixWorldInverse);
         const distance = -view.z;
+        const shrink = THREE.MathUtils.clamp(3.2 / Math.max(distance, 0.1), item.minScale, 1);
+        const pop = item.life === Infinity ? 1 : Math.min(1, 0.8 + item.age * 2);
+        const w = item.drawn.cssWidth * shrink * pop;
+        const h = item.drawn.cssHeight * shrink * pop;
+        view.copy(world).project(camera);
+        const x = ((view.x + 1) / 2) * width;
+        const y = ((1 - view.y) / 2) * height;
+        const chin = CHIN / Math.max(distance * pixel, 1e-6);
+        const outside = x < 0 || x > width || y > height || y < (item.tag ? -h * 4 : -chin);
+        let lift = item.lift;
+        let plain = outside;
+        const push = item.top - (y - lift - h);
+        if (push > h / 2 && !item.tag && !outside) {
+          lift = -chin - h;
+          plain = true;
+        } else if (push > 0) lift -= push;
+        if (y - lift > height - EDGE) lift += y - lift - (height - EDGE);
+        const slide = Math.max(EDGE - (x - w / 2), 0) + Math.min(width - EDGE - (x + w / 2), 0);
+        item.distance = distance;
+        item.scale = pixel * shrink * pop;
+        item.w = w;
+        item.h = h;
+        item.lifted = lift;
+        item.slide = slide;
+        item.rect.left = x + slide - w / 2;
+        item.rect.right = x + slide + w / 2;
+        item.rect.bottom = y - lift;
+        item.rect.top = y - lift - h;
+        item.step = 0;
         const inRange = distance > item.near && distance < item.far;
         const ending = item.life - item.age < 0.3;
-        const target = item.visible && inRange && !ending ? 1 : 0;
-        item.opacity += (target - item.opacity) * Math.min(1, dt * 10);
+        item.want = item.visible && inRange && !ending && !(item.tag && outside) ? 1 : 0;
+        if (item.drawCaption && plain !== (item.sprite.material.map === item.caption)) {
+          item.caption ??= spriteTexture(item.drawCaption().canvas);
+          item.sprite.material.map = plain ? item.caption : item.texture;
+        }
+        if (item.want) shown.push(item);
+      }
+
+      shown.sort((a, b) => a.distance - b.distance);
+      for (let i = 0; i < shown.length; i++) {
+        const tag = shown[i];
+        if (!tag.tag) continue;
+        for (let j = 0; j < shown.length; j++) {
+          const other = shown[j];
+          if (other === tag || !other.want || !overlaps(tag.rect, other.rect)) continue;
+          if (!other.tag) tag.want = 0;
+          else if (j < i) tag.step = tag.h + TAG_GAP;
+        }
+        tag.rect.top -= tag.step;
+        tag.rect.bottom -= tag.step;
+      }
+
+      for (const item of items) {
+        item.opacity += (item.want - item.opacity) * Math.min(1, dt * 10);
         item.sprite.material.opacity = item.opacity;
         item.sprite.visible = item.opacity > 0.01;
         if (!item.sprite.visible) continue;
-        const shrink = THREE.MathUtils.clamp(3.2 / Math.max(distance, 0.1), item.minScale, 1);
-        const pop = item.life === Infinity ? 1 : Math.min(1, 0.8 + item.age * 2);
-        const k = pixel * shrink * pop;
-        item.sprite.scale.set(item.drawn.cssWidth * k, item.drawn.cssHeight * k, 1);
-        item.sprite.position.copy(world);
-        let lift = item.lift;
-        let slide = 0;
-        if (item.clamp) {
-          const { width } = engine.size;
-          view.copy(world).project(camera);
-          const w = item.drawn.cssWidth * shrink * pop;
-          const h = item.drawn.cssHeight * shrink * pop;
-          const x = ((view.x + 1) / 2) * width;
-          const y = ((1 - view.y) / 2) * height;
-          const top = y - lift - h;
-          if (top < item.clamp.top) lift -= item.clamp.top - top;
-          slide = Math.max(8 - (x - w / 2), 0) + Math.min(width - 8 - (x + w / 2), 0);
-          item.sprite.center.x = 0.5 - slide / w;
-          item.sprite.center.y = -lift / h;
-        } else item.sprite.center.y = -lift / (item.drawn.cssHeight * shrink * pop);
+        item.raise += (item.step - item.raise) * Math.min(1, dt * 10);
+        item.sprite.scale.set(item.drawn.cssWidth * item.scale, item.drawn.cssHeight * item.scale, 1);
+        item.sprite.center.x = 0.5 - item.slide / item.w;
+        item.sprite.center.y = -(item.lifted + item.raise) / item.h;
       }
     },
     dispose() {

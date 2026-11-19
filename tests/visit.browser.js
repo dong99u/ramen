@@ -132,15 +132,17 @@ async function enter(page, name, body, scarf) {
     "로딩 진행률이 100%에 닿아야 한다",
   );
   assert.deepEqual(
-    await page.evaluate(() =>
-      performance
-        .getEntriesByType("resource")
-        .map((entry) => new URL(entry.name).pathname)
-        .filter((path) => path.startsWith("/models/"))
-        .sort(),
-    ),
+    await page.evaluate(() => [
+      ...new Set(
+        performance
+          .getEntriesByType("resource")
+          .map((entry) => new URL(entry.name).pathname)
+          .filter((path) => path.startsWith("/models/"))
+          .map((path) => path.replace(/_low\.glb$/, ".glb")),
+      ),
+    ].sort()),
     Object.values(contract.models).sort(),
-    "계약에 적힌 실제 GLB 여덟 개를 모두 내려받아야 한다",
+    "계약에 적힌 GLB 여덟 개를 모두, 낮은 화질에서는 가벼운 판으로 내려받아야 한다",
   );
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
@@ -417,7 +419,10 @@ try {
   pass("주인이 주문 순서대로 조리하고, 나르고, 내려놓음");
 
   // 5. Greetings.
+  assert.ok(await a.locator("#chips").isHidden(), "인사말은 인사 버튼을 누르기 전에는 접혀 있어야 한다");
+  await a.getByRole("button", { name: "인사" }).click();
   await a.locator("#chips").getByRole("button", { name: "맛있게 드세요!" }).click();
+  assert.ok(await a.locator("#chips").isHidden(), "인사를 건넨 뒤에는 다시 접혀야 한다");
   for (const page of [b, c]) {
     await until(
       page,

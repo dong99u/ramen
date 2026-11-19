@@ -23,11 +23,45 @@ const FOLLOW = { distance: 3.5, height: 1.42, pitch: 0.2, minPitch: -0.12, maxPi
  */
 const APPROACH = { farZ: 8, nearZ: 3.4, drop: 0.25, pitch: 0.22, shoulder: 0.55, tallShoulder: 0.32 };
 /**
- * While a guest reads the menu the seated view leans toward the plaque of the
- * dish in hand: `weight` of the way, and never more than `reach` metres to
- * either side of the stool so the sample bowl stays in frame.
+ * On a wide screen, while a guest reads the menu the seated view leans toward
+ * the plaque of the dish in hand: `weight` of the way, and never more than
+ * `reach` metres to either side of the stool.
  */
-const SEAT_LEAN = { wide: { weight: 0.15, reach: 0.9 }, tall: { weight: 0.4, reach: 0.36 } };
+const SEAT_LEAN = { weight: 0.15, reach: 0.9 };
+/**
+ * A tall screen is too narrow for the whole counter, so the seated view turns
+ * to hold the sample bowl, the owner's head and the plaque in hand together.
+ * Half-widths in metres of what must fit, how far ahead of his feet the
+ * owner's head is, and the margin in radians kept at the screen edge.
+ */
+const SEAT_FIT = { bowl: 0.12, head: 0.15, plaque: 0.11, headLean: 0.38, margin: 0.02, ownerReach: 0.75 };
+/**
+ * The seated view: eye height, metres behind the stool, the height it aims at
+ * on the back wall, and field of view. `reading` is the wide-screen view while
+ * a plaque is in hand: lower and closer, which is the largest the sample bowl
+ * gets with the plaque tops and the bowl both clear of the controls.
+ * The tall view sits low and aims high: the bare counter front goes behind the
+ * action bar, and the bulb that hangs over the middle of the counter stays
+ * above the frame however far the view turns, because a lamp that close fills
+ * the screen with bloom.
+ */
+const SEAT = {
+  wide: { eye: 1.46, back: 0.24, aim: 0.92, fov: 58 },
+  reading: { eye: 1.34, back: 0.03, aim: 0.93, fov: 51 },
+  tall: { eye: 1.3, back: 0.1, aim: 1.34, fov: 76 },
+};
+/**
+ * The eating close-up: eye height, metres in front of the stool, how far above
+ * the bowl it aims, field of view, and the height it looks to during the sip.
+ * The wide view gets close by moving in, not by narrowing the lens, because
+ * the guest's own hand and chopsticks are placed in camera space.
+ */
+const BOWL = {
+  wide: { eye: 1.27, forward: 0.3, aim: 0.06, fov: 38, sip: 1.18 },
+  tall: { eye: 1.34, forward: 0.2, aim: 0.085, fov: 58, sip: 1.18 },
+};
+/** Z the neighbour view aims at: between the faces and the bowls on a tall screen. */
+const GLANCE_AIM_Z = { wide: W.stoolZ - 0.24, tall: W.stoolZ - 0.43 };
 const LOOK_SPEED = 0.0052;
 
 const offset = new THREE.Vector3();
@@ -77,6 +111,7 @@ export function createDirector({ engine, world }) {
   let insetLeft = 0;
   let insetBottom = 0;
   let browseX = 0;
+  let reading = 0;
   let approach = 0;
   let shoulder = 0;
   let shoulderSide = 1;
@@ -190,46 +225,80 @@ export function createDirector({ engine, world }) {
     );
   }
 
+  /**
+   * The x on the back wall a tall seated view aims at so that the bowl, the
+   * owner's head when he is near and the plaque in hand share the frame. The
+   * bowl wins when they cannot all fit.
+   */
+  function fitTall(scene, fov) {
+    const eye = shot.position;
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * camera.aspect) - SEAT_FIT.margin;
+    let low = Infinity;
+    let high = -Infinity;
+    const cover = (x, z, width) => {
+      const depth = Math.max(0.2, eye.z - z);
+      low = Math.min(low, Math.atan((x - width - eye.x) / depth));
+      high = Math.max(high, Math.atan((x + width - eye.x) / depth));
+    };
+    cover(scene.bowl.x, scene.bowl.z, SEAT_FIT.bowl);
+    const bowlLow = low;
+    const bowlHigh = high;
+    if (Math.abs(scene.owner.x - scene.seat.position.x) < SEAT_FIT.ownerReach)
+      cover(scene.owner.x, scene.owner.z + SEAT_FIT.headLean, SEAT_FIT.head);
+    if (scene.plaque) cover(scene.plaque.x, scene.plaque.z, SEAT_FIT.plaque);
+    const pan = THREE.MathUtils.clamp((low + high) / 2, bowlHigh - half, bowlLow + half);
+    return eye.x + Math.tan(pan) * (eye.z - scene.menu.z);
+  }
+
   function seat(dt, scene) {
     const frame = seatFrame(scene);
     const tall = portrait();
-    frame.place(0, 1.46, 0.24, shot.position);
+    reading += ((scene.plaque ? 1 : 0) - reading) * (blend < 1 ? 1 : Math.min(1, dt * 3));
+    const from = tall ? SEAT.tall : SEAT.wide;
+    const to = tall ? SEAT.tall : SEAT.reading;
+    const mix = (key) => THREE.MathUtils.lerp(from[key], to[key], reading);
+    frame.place(0, mix("eye"), mix("back"), shot.position);
     const menu = scene.menu;
     const pull = scene.attention ? 0.45 : 0;
     const centre = THREE.MathUtils.lerp(scene.seat.position.x, menu.x, 0.55);
-    const lean = tall ? SEAT_LEAN.tall : SEAT_LEAN.wide;
-    const reading = scene.plaque
-      ? THREE.MathUtils.clamp(
-          THREE.MathUtils.lerp(centre, scene.plaque.x, lean.weight),
-          scene.seat.position.x - lean.reach,
-          scene.seat.position.x + lean.reach,
-        )
-      : centre;
-    browseX += (reading - browseX) * (blend < 1 ? 1 : Math.min(1, dt * 3.5));
+    let wanted = centre;
+    if (tall) wanted = fitTall(scene, mix("fov"));
+    else if (scene.plaque)
+      wanted = THREE.MathUtils.clamp(
+        THREE.MathUtils.lerp(centre, scene.plaque.x, SEAT_LEAN.weight),
+        scene.seat.position.x - SEAT_LEAN.reach,
+        scene.seat.position.x + SEAT_LEAN.reach,
+      );
+    browseX += (wanted - browseX) * (blend < 1 ? 1 : Math.min(1, dt * 3.5));
     shot.target.set(
       THREE.MathUtils.lerp(browseX, scene.attention?.x ?? 0, pull),
-      tall ? 0.98 : 0.92,
+      mix("aim"),
       menu.z,
     );
-    shot.fov = tall ? 76 : 58;
+    shot.fov = mix("fov");
     peek(dt, scene, 1.2, 0.35, 0.5);
   }
 
   function bowl(dt, t, scene) {
     const frame = seatFrame(scene);
-    const tall = portrait();
-    frame.place(0, 1.34 - 0.03 * scene.biteDip, -0.2 - 0.03 * scene.biteDip, shot.position);
+    const view = portrait() ? BOWL.tall : BOWL.wide;
+    frame.place(
+      0,
+      view.eye - 0.03 * scene.biteDip,
+      -view.forward - 0.03 * scene.biteDip,
+      shot.position,
+    );
     shot.target.copy(scene.bowl);
-    shot.target.y += tall ? 0.085 : 0.035;
+    shot.target.y += view.aim;
     if (scene.sip > 0) {
-      frame.place(0, 1.12, -1.0, offset);
+      frame.place(0, view.sip, -1.0, offset);
       shot.target.lerp(offset, scene.sip);
     }
     if (!reduced) {
       shot.position.x += Math.sin(t * 0.7) * 0.004;
       shot.position.y += Math.sin(t * 0.9 + 1) * 0.003;
     }
-    shot.fov = tall ? 58 : 38;
+    shot.fov = view.fov;
     peek(dt, scene, 0.7, 0.75, 0.1);
   }
 
@@ -243,9 +312,9 @@ export function createDirector({ engine, world }) {
       shot.target.set(
         THREE.MathUtils.lerp(nearest.x, farthest.x, 0.3),
         nearest.y - 0.2,
-        W.stoolZ - 0.24,
+        tall ? GLANCE_AIM_Z.tall : GLANCE_AIM_Z.wide,
       );
-    else shot.target.set(scene.seat.position.x + side, 1.1, W.stoolZ - 0.24);
+    else shot.target.set(scene.seat.position.x + side, 1.1, GLANCE_AIM_Z.wide);
     shot.fov = tall ? 72 : 52;
     peek(dt, scene, 0.5, 0.3, 0.3);
   }
@@ -267,6 +336,10 @@ export function createDirector({ engine, world }) {
     },
     get blending() {
       return blend < 1;
+    },
+    /** True on a portrait screen, where neighbours never fit beside the guest's own bowl. */
+    get tall() {
+      return portrait();
     },
     /** Puts the follow camera behind an avatar that faces `yaw`. */
     faceAlong(yaw) {

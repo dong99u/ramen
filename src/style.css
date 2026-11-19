@@ -198,10 +198,6 @@ select {
 .tool[aria-pressed="true"] {
   border-color: rgba(255, 178, 103, 0.7);
 }
-#chat {
-  display: none;
-}
-
 /* loading */
 #loading {
   position: absolute;
@@ -394,9 +390,11 @@ select {
 /* action bar */
 #bar {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(18px + var(--safe-b));
-  transform: translateX(-50%);
+  margin-inline: auto;
+  width: fit-content;
   display: flex;
   align-items: center;
   gap: 18px;
@@ -508,20 +506,24 @@ select {
 /* greeting chips */
 #chips {
   position: absolute;
-  left: calc(14px + var(--safe-l));
-  bottom: calc(22px + var(--safe-b));
+  right: max(calc(12px + var(--safe-r)), var(--chips-right, 0px));
+  top: calc(58px + var(--safe-t));
   display: grid;
   gap: 6px;
-  justify-items: start;
-  z-index: 2;
+  justify-items: end;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(13, 15, 24, 0.5);
+  z-index: 3;
 }
-#chips[hidden] {
+#chips[hidden],
+#chips:not(.open) {
   display: none;
 }
 #chips button {
   min-height: 38px;
   padding: 0 14px;
-  border-radius: 999px 999px 999px 6px;
+  border-radius: 999px 6px 999px 999px;
   border: 1px solid var(--panel-line);
   background: var(--panel);
   backdrop-filter: blur(10px);
@@ -587,6 +589,35 @@ select {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+#toast.pick {
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+
+#notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 38%;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  padding: 14px 20px;
+  border-radius: 16px;
+  background: rgba(13, 15, 24, 0.92);
+  border: 1px solid var(--panel-line);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-line;
+  z-index: 6;
+}
+#notice[hidden] {
+  display: none;
+}
 
 #error {
   position: absolute;
@@ -633,25 +664,6 @@ select {
   .tool {
     padding: 0 11px;
   }
-  #chat {
-    display: inline-flex;
-  }
-  #chips {
-    left: auto;
-    right: calc(12px + var(--safe-r));
-    top: calc(58px + var(--safe-t));
-    bottom: auto;
-    justify-items: end;
-    padding: 8px;
-    border-radius: 16px;
-    background: rgba(13, 15, 24, 0.5);
-  }
-  #chips:not(.open) {
-    display: none;
-  }
-  #chips button {
-    border-radius: 999px 6px 999px 999px;
-  }
   #start {
     left: 50%;
     top: auto;
@@ -683,7 +695,7 @@ select {
     left: calc(10px + var(--safe-l));
     right: calc(10px + var(--safe-r));
     bottom: calc(10px + var(--safe-b));
-    transform: none;
+    width: auto;
     max-width: none;
     flex-direction: column;
     align-items: stretch;
@@ -733,6 +745,9 @@ select {
     bottom: calc(84px + var(--safe-b));
     width: 104px;
     height: 104px;
+  }
+  #chips {
+    grid-template-columns: auto auto;
   }
 }
 

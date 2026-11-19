@@ -23,7 +23,7 @@ export function blob() {
 /**
  * Rig: one drawable copy of a character GLB with the contract's bones, sockets
  * and morphs looked up once. Used by guests and the owner alike.
- * { object, model, bones, sockets, setMorph(name, value), tint(meshName, hex), dispose() }
+ * { object, model, bones, sockets, setMorph(name, value), dispose() }
  */
 export function createRig(model, label) {
   const object = new THREE.Group();
@@ -82,23 +82,6 @@ export function createRig(model, label) {
         const index = mesh.morphTargetDictionary[name];
         if (index !== undefined) mesh.morphTargetInfluences[index] = value;
       }
-    },
-    tint(meshName, hex) {
-      const node = copy.getObjectByName(sanitize(meshName));
-      if (!node) return false;
-      node.traverse((mesh) => {
-        if (!mesh.isMesh) return;
-        const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const tinted = list.map((material) => {
-          const next = material.clone();
-          next.name = material.name;
-          next.color.set(hex);
-          owned.push(next);
-          return next;
-        });
-        mesh.material = Array.isArray(mesh.material) ? tinted : tinted[0];
-      });
-      return true;
     },
     setBodyVisible(value) {
       copy.visible = value;

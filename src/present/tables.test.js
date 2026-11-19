@@ -160,21 +160,60 @@ test("이벤트는 읽어 줄 문장으로 바뀐다", () => {
 
 test("주인은 메뉴를 보는 손님 옆으로 비켜서고 먹는 손님 앞은 비워 둔다", () => {
   const stoolX = [-1.75, -1.05, -0.35, 0.35, 1.05, 1.75];
-  assert.equal(ownerRestX([], stoolX, 0.9), 0, "손님이 없으면 가운데");
-  assert.equal(ownerRestX([guest()], stoolX, 0.9), 0, "서 있는 손님은 세지 않는다");
+  assert.equal(ownerRestX([], stoolX), 0, "손님이 없으면 가운데");
+  assert.equal(ownerRestX([guest()], stoolX), 0, "서 있는 손님은 세지 않는다");
 
-  const reading = ownerRestX([seated("menu")], stoolX, 0);
-  assert.ok(Math.abs(reading - stoolX[2]) > 0.4, "메뉴판을 가리지 않게 옆으로 선다");
-  assert.ok(Math.abs(reading - stoolX[2]) < 0.8, "그래도 그 손님 가까이에 선다");
+  const plaqueX = { shoyu: -1, miso: -0.5, tantan: 0, tonkotsu: 0.5, kimchi: 1 };
+  let last = -Infinity;
+  for (const [dish, plaque] of Object.entries(plaqueX)) {
+    const x = ownerRestX([seated("menu", { dish })], stoolX, 0, plaqueX);
+    const sight = stoolX[2] + (plaque - stoolX[2]) * 0.48;
+    assert.ok(Math.abs(x - sight) >= 0.2, `${dish} 메뉴판과 손님 사이를 막지 않는다`);
+    assert.ok(Math.abs(x - stoolX[2]) <= 0.55, "그 손님 가까이에 선다");
+    assert.ok(x > last, "고르는 메뉴판을 따라 한쪽으로 옮겨 선다");
+    last = x;
+  }
 
-  const eating = ownerRestX([seated("served")], stoolX, reading);
+  const eating = ownerRestX([seated("served")], stoolX);
   assert.ok(Math.abs(eating - stoolX[2]) >= 1, "먹는 손님의 그릇에서 한 자리만큼 떨어진다");
-  assert.equal(ownerRestX([seated("served")], stoolX, eating), eating, "한번 자리를 잡으면 움직이지 않는다");
+  const thanks = ownerRestX([seated("finished")], stoolX);
+  assert.ok(Math.abs(thanks - stoolX[2]) <= 0.35, "다 먹은 손님 곁에 선다");
+  const beside = [seated("finished"), guest({ id: "n", stool: 3 }, { phase: "served" })];
+  assert.ok(Math.abs(ownerRestX(beside, stoolX) - stoolX[3]) >= 1, "옆 손님이 먹는 중이면 그 앞은 비워 둔다");
 
   const full = stoolX.map((_, stool) => guest({ id: "g" + stool, stool }, { phase: "served" }));
-  assert.ok(Number.isFinite(ownerRestX(full, stoolX, 0)), "자리가 꽉 차도 설 곳이 있다");
+  assert.ok(Number.isFinite(ownerRestX(full, stoolX)), "자리가 꽉 차도 설 곳이 있다");
 
-  const both = [guest({ id: "a", stool: 0 }, { phase: "menu" }), guest({ id: "b", stool: 5 }, { phase: "menu" })];
-  assert.ok(ownerRestX(both, stoolX, 1.2) > 0, "메뉴를 보는 손님이 여럿이면 가까운 쪽에 머문다");
-  assert.ok(ownerRestX(both, stoolX, -1.2) < 0);
+  const both = [guest({ id: "a", stool: 1 }, { phase: "menu" }), guest({ id: "b", stool: 5 }, { phase: "menu" })];
+  const spots = both.map((one) => ownerRestX([one], stoolX, 0, plaqueX));
+  assert.equal(
+    ownerRestX(both, stoolX, 0, plaqueX),
+    Math.abs(spots[0]) < Math.abs(spots[1]) ? spots[0] : spots[1],
+    "메뉴를 보는 손님이 여럿이면 가운데에서 가까운 쪽에 선다",
+  );
+  assert.equal(
+    ownerRestX(both, stoolX, 0, plaqueX),
+    ownerRestX([...both].reverse(), stoolX, 0, plaqueX),
+    "같은 방 상태면 손님 순서와 상관없이 같은 자리에 선다",
+  );
+  assert.equal(ownerRestX([guest({ stool: 5 }, { phase: "served" })], stoolX, 0.1), 0.1, "기준 자리는 owner_idle");
+});
+
+test("만드는 단계에 따라 안내 문장이 바뀐다", () => {
+  const me = seated("cooking");
+  assert.match(actionBar({ me }).detail, /면 삶는/);
+  assert.match(actionBar({ me, ownerStage: "cook" }).detail, /면 삶는/);
+  assert.match(actionBar({ me, ownerStage: "plate" }).status, /담고/);
+  for (const stage of ["carry", "serve", "set"]) {
+    const bar = actionBar({ me, ownerStage: stage });
+    assert.match(bar.status, /내오고/);
+    assert.doesNotMatch(bar.detail, /삶는/);
+  }
+});
+
+test("먹는 동작의 길이는 계약에서 온다", () => {
+  assert.equal(BITE_TIMING.eat.duration, 2.6);
+  assert.equal(BITE_TIMING.sip.duration, 3);
+  assert.equal(OWNER_CLIPS.serve, 2);
+  assert.equal(OWNER_CLIPS.serveTouch, 1);
 });

@@ -51,13 +51,11 @@ export function createAnimator(root, clips, { loops, label }) {
   }
 
   function endShot() {
-    const done = shot;
     shot = null;
     state.shot = null;
     const next = queue.shift();
     if (next) startShot(next);
-    else if (base) show(base, done?.out ?? 0.28);
-    done?.onDone?.();
+    else if (base) show(base, 0.28);
   }
 
   mixer.addEventListener("finished", (event) => {
@@ -71,9 +69,6 @@ export function createAnimator(root, clips, { loops, label }) {
   return {
     mixer,
     state,
-    duration(name) {
-      return actions.get(name)?.getClip().duration ?? 0;
-    },
     setBase(name, fade = 0.3) {
       if (base === name) return;
       base = name;
@@ -98,10 +93,6 @@ export function createAnimator(root, clips, { loops, label }) {
         queue.length = 0;
         startShot(entry);
       }
-    },
-    cancelShot() {
-      queue.length = 0;
-      if (shot) endShot();
     },
     setSpeed(scale) {
       if (shown && !shot) shown.setEffectiveTimeScale(scale);

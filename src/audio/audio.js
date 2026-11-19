@@ -4,13 +4,15 @@ import * as THREE from "three";
  * Recorded sound. Every file loads on its own, so a stalled download only
  * silences that one sound and never holds up eating or anything else.
  * `optional` files may be missing from public/audio without a warning.
+ * `slices` marks a recording of that many evenly spaced hits, played one hit
+ * at a time so their pace can follow the walk without changing their pitch.
  */
 const FILES = {
   rain: { file: "rain.mp3", loop: true },
   roof: { file: "roof.mp3", loop: true },
   boil: { file: "boil.mp3", loop: true },
   kettle: { file: "kettle.mp3", loop: true, optional: true },
-  steps: { file: "steps-wet.mp3", loop: true, optional: true },
+  steps: { file: "steps-wet.mp3", slices: 8, optional: true },
   welcome: { file: "owner-welcome.mp3" },
   ordered: { file: "owner-order.mp3", optional: true },
   enjoy: { file: "owner-serve.mp3", optional: true },
@@ -38,14 +40,14 @@ const FILES = {
 const AVAILABLE = new Set(typeof __AUDIO_FILES__ === "undefined" ? [] : __AUDIO_FILES__);
 for (const [key, spec] of Object.entries(FILES))
   if (spec.optional && !AVAILABLE.has(spec.file)) delete FILES[key];
-if (!AVAILABLE.has(FILES.welcome.file)) FILES.welcome.file = "welcome-ko.mp3";
 
 const MAX_VOICES = 10;
 const MASTER = 0.85;
 const forward = new THREE.Vector3();
 const position = new THREE.Vector3();
 
-export function createAudio({ base = "/" } = {}) {
+/** `onState` is called whenever the browser starts, suspends or interrupts the sound. */
+export function createAudio({ base = "/", onState } = {}) {
   let context;
   let master;
   let ambience;
@@ -62,6 +64,7 @@ export function createAudio({ base = "/" } = {}) {
       .map((key) => [key, 0]),
   );
   const shots = new Map();
+  const steps = { level: 0, rate: 1, next: 0, index: 0 };
   const abort = new AbortController();
   const root = base.replace(/\/$/, "");
 
@@ -75,6 +78,7 @@ export function createAudio({ base = "/" } = {}) {
     const AudioContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!AudioContext) return false;
     context = new AudioContext({ latencyHint: "interactive" });
+    context.onstatechange = () => onState?.();
     master = context.createGain();
     master.gain.value = muted ? 0 : MASTER;
     const limiter = context.createDynamicsCompressor();
@@ -105,7 +109,9 @@ export function createAudio({ base = "/" } = {}) {
   function load(key) {
     if (buffers.has(key) || pending.has(key)) return pending.get(key);
     const spec = FILES[key];
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]);
+    const signal = AbortSignal.any
+      ? AbortSignal.any([abort.signal, AbortSignal.timeout(15000)])
+      : abort.signal;
     const job = fetch(`${root}/audio/${spec.file}`, { signal })
       .then((response) => {
         if (!response.ok) throw new Error(`${spec.file}: HTTP ${response.status}`);
@@ -209,6 +215,35 @@ export function createAudio({ base = "/" } = {}) {
     return duration;
   }
 
+  /** Queues footsteps a little ahead of the clock, one slice of the recording per step. */
+  function walk() {
+    const buffer = buffers.get("steps");
+    if (!buffer || steps.level <= 0 || !unlocked || muted || context.state !== "running") {
+      steps.next = 0;
+      return;
+    }
+    const now = context.currentTime;
+    const slice = buffer.duration / FILES.steps.slices;
+    if (steps.next < now) steps.next = now + 0.03;
+    while (steps.next < now + 0.15) {
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = buffer;
+      gain.gain.setValueAtTime(0, steps.next);
+      gain.gain.linearRampToValueAtTime(steps.level, steps.next + 0.01);
+      gain.gain.setValueAtTime(steps.level, steps.next + slice - 0.04);
+      gain.gain.linearRampToValueAtTime(0, steps.next + slice);
+      source.connect(gain).connect(ambience);
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+      };
+      source.start(steps.next, steps.index * slice, slice);
+      steps.index = (steps.index + 1) % FILES.steps.slices;
+      steps.next += slice / steps.rate;
+    }
+  }
+
   function duck(level, seconds) {
     if (!unlocked || muted) return;
     fade(ambience.gain, level, 0.15);
@@ -225,7 +260,11 @@ export function createAudio({ base = "/" } = {}) {
       return muted;
     },
     get running() {
-      return unlocked && !muted;
+      return unlocked && !muted && context?.state === "running";
+    },
+    /** Stops the clock while the page is hidden. `unlock()` starts it again. */
+    suspend() {
+      if (context?.state === "running") return context.suspend();
     },
     get loaded() {
       return [...buffers.keys()];
@@ -246,8 +285,11 @@ export function createAudio({ base = "/" } = {}) {
       if (master) fade(master.gain, MASTER, 0.08);
       return unlock();
     },
-    /** Loop levels from present/tables.js `ambience()`. */
+    /** Loop levels from present/tables.js `ambience()`, with the pace of the footsteps. */
     setAmbience(next) {
+      steps.level = Math.max(0, next.steps ?? 0);
+      steps.rate = next.stepRate || 1;
+      if (context) walk();
       for (const key of Object.keys(levels)) {
         const value = Math.max(0, next[key] ?? 0);
         if (Math.abs(value - levels[key]) < 0.004) continue;
@@ -298,19 +340,19 @@ export function createAudio({ base = "/" } = {}) {
       const slurp = sip && buffers.has("sip") ? "sip" : variants[index];
       const length = play(slurp, {
         at,
-        delay: timing.slurp,
+        delay: timing.slurpSound,
         volume: (sip ? 0.7 : 0.95) * gain,
         rate: (sip ? 0.86 : 0.94) + Math.random() * 0.12,
         priority: own ? 3 : 2,
       });
       play(pick("swallowA", "swallowB"), {
         at,
-        delay: Math.max(timing.swallow, timing.slurp + length * 0.8),
+        delay: Math.max(timing.swallow, timing.slurpSound + length * 0.8),
         volume: 0.52 * gain,
         rate: 0.96 + Math.random() * 0.08,
         priority: own ? 3 : 1,
       });
-      if (own && length) duck(0.5, timing.slurp + length + 0.6);
+      if (own && length) duck(0.5, timing.slurpSound + length + 0.6);
       return length > 0;
     },
     async dispose() {

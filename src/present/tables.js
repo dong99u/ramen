@@ -5,7 +5,10 @@
 // Guest  { id, name, look:{body,scarf}, x, z, yaw, moving, stool, visit:{phase,dish,remaining} }
 // Owner  { mode, guestId, dish, until }
 // Event  { kind, id, ... }
+import contract from "../../shared/contract.json" with { type: "json" };
 import { dishById, fullBowl } from "../../shared/dishes.js";
+
+const clips = contract.clips;
 
 export const SEATED = (guest) => guest.stool !== null && guest.stool !== undefined;
 
@@ -25,10 +28,15 @@ export const GUEST_EVENT_CLIP = {
   said: () => ({ clip: "wave", layer: true }),
 };
 
-/** Seconds into the eat or sip clip at which things happen, from contract.clips notes. */
+/**
+ * Seconds into the eat or sip clip at which things happen. The lengths are the
+ * contract's, which tools/check-assets.mjs holds the GLB clips to; the moments
+ * inside a clip come from the contract's notes. `slurpSound` is when the slurp
+ * recording starts.
+ */
 export const BITE_TIMING = {
-  eat: { duration: 2.6, dip: 0.5, mouth: 1.2, bowlChanges: 0.85, slurp: 1.1, swallow: 2.05 },
-  sip: { duration: 3.0, dip: 0.6, mouth: 1.1, bowlChanges: 1.6, slurp: 1.15, swallow: 2.3 },
+  eat: { duration: clips.guest.eat.duration, dip: 0.5, mouth: 1.2, bowlChanges: 0.85, slurpSound: 1.4, swallow: 2.05 },
+  sip: { duration: clips.guest.sip.duration, dip: 0.6, mouth: 1.1, bowlChanges: 1.6, slurpSound: 1.15, swallow: 2.3 },
 };
 
 export const CAMERA_BY_PHASE = {
@@ -48,8 +56,12 @@ export function cameraMode({ started, me, glance, eating = false }) {
   return CAMERA_BY_PHASE[me.visit.phase] ?? "seat";
 }
 
-/** Clip lengths the owner timeline is built on, from contract.clips.owner. */
-export const OWNER_CLIPS = { plate: 1.6, serve: 2.0, serveTouch: 1.0 };
+/** Clip lengths the owner timeline is built on. The bowl touches the counter half way through serve. */
+export const OWNER_CLIPS = {
+  plate: 1.6,
+  serve: clips.owner.serve.duration,
+  serveTouch: clips.owner.serve.duration / 2,
+};
 
 /**
  * What the owner is doing with the order he is working on, from the snapshot's
@@ -94,30 +106,53 @@ export const OWNER_MODE = {
 
 /**
  * Where along the counter the owner rests when no order is in his hands.
- * He stands off to the side of a guest who is reading the menu, far enough
- * that his head is clear of all five plaques from that guest's stool, and he
- * keeps a stool's width away from anyone with a bowl so his hands stay out of
- * their close-up. `current` is where he rests now; he only moves when he must.
+ * It depends on the guests in the snapshot and nothing else, so every client
+ * stands him in the same place. `home` is owner_idle's x and `plaqueX` the x
+ * of each dish's plaque on the back wall.
+ *
+ * For a guest reading the menu he stands beside that guest's line of sight to
+ * the plaque in hand, always on the same side of it, so the plaque is never
+ * behind his head and he, the plaque and the sample bowl fit a phone held
+ * upright. `sight` is how far along that line his head is; he keeps `beside`
+ * metres off it and never goes more than `reach` from the stool.
+ * For a guest who has finished he stands a step toward home from their stool.
+ * He keeps a stool's width away from anyone eating, so his hands stay out of
+ * their close-up. With several guests to attend he takes the one nearest home.
  */
-const MENU_SIDESTEP = [0.18, -0.18, -0.53, 0.53, 0.18, -0.18];
+const MENU_STAND = { sight: 0.48, beside: 0.28, reach: 0.55 };
+const FINISHED_STEP = 0.3;
 const REST_SLOTS = [0, -0.7, 0.7, -1.4, 1.4];
 const REST_CLEARANCE = 1;
 
-export function ownerRestX(guests, stoolX, current) {
-  const seated = guests.filter(SEATED);
+export function ownerRestX(guests, stoolX, home = 0, plaqueX = {}) {
+  const seated = guests.filter(SEATED).sort((a, b) => a.stool - b.stool);
+  const nearestHome = (spots) =>
+    spots.reduce((best, x) => (Math.abs(x - home) < Math.abs(best - home) ? x : best));
   const reading = seated.filter((guest) => guest.visit.phase === "menu");
-  if (reading.length) {
-    const spots = reading.map((guest) => stoolX[guest.stool] + MENU_SIDESTEP[guest.stool]);
-    return spots.reduce((best, x) => (Math.abs(x - current) < Math.abs(best - current) ? x : best));
-  }
-  if (!seated.length) return 0;
-  const busy = seated.map((guest) => stoolX[guest.stool]);
-  const room = (x) => Math.min(Infinity, ...busy.map((taken) => Math.abs(taken - x)));
-  if (room(current) >= REST_CLEARANCE) return current;
-  let best = REST_SLOTS[0];
+  if (reading.length)
+    return nearestHome(
+      reading.map((guest) => {
+        const stool = stoolX[guest.stool];
+        const side = guest.stool < stoolX.length / 2 ? -1 : 1;
+        const plaque = plaqueX[guest.visit.dish] ?? home;
+        const step = (plaque - stool) * MENU_STAND.sight + side * MENU_STAND.beside;
+        return stool + Math.max(-MENU_STAND.reach, Math.min(MENU_STAND.reach, step));
+      }),
+    );
+  if (!seated.length) return home;
+  const eating = seated
+    .filter((guest) => guest.visit.phase !== "finished")
+    .map((guest) => stoolX[guest.stool]);
+  const room = (x) => Math.min(Infinity, ...eating.map((taken) => Math.abs(taken - x)));
+  const thanked = seated
+    .filter((guest) => guest.visit.phase === "finished")
+    .map((guest) => stoolX[guest.stool] + Math.sign(home - stoolX[guest.stool] || 1) * FINISHED_STEP)
+    .filter((x) => room(x) >= REST_CLEARANCE);
+  if (thanked.length) return nearestHome(thanked);
+  let best = home + REST_SLOTS[0];
   for (const slot of REST_SLOTS) {
-    if (room(slot) >= REST_CLEARANCE) return slot;
-    if (room(slot) > room(best)) best = slot;
+    if (room(home + slot) >= REST_CLEARANCE) return home + slot;
+    if (room(home + slot) > room(best)) best = home + slot;
   }
   return best;
 }
@@ -160,7 +195,7 @@ export const OWNER_VOICE = {
  * cover 0..1 under the canopy, cooking 0..1, distances in metres, walking true
  * while the listener's own avatar is walking.
  */
-export function ambience({ cover, cooking, stoveDistance, kettleDistance, walking }) {
+export function ambience({ cover, cooking, stoveDistance, kettleDistance, walking, stride = 1 }) {
   const near = (distance, spread) => 1 / (1 + (distance * distance) / spread);
   return {
     rain: 0.64 - 0.54 * cover,
@@ -168,6 +203,7 @@ export function ambience({ cover, cooking, stoveDistance, kettleDistance, walkin
     boil: (0.05 + 0.5 * cooking) * near(stoveDistance, 6),
     kettle: 0.2 * near(kettleDistance, 2.5),
     steps: walking ? 0.5 - 0.15 * cover : 0,
+    stepRate: stride,
   };
 }
 
@@ -178,7 +214,8 @@ const key = (label, hint) => ({ label, hint });
 
 /**
  * The contextual action bar. Returns { status, detail, actions[] }.
- * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead }
+ * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
+ *         ownerStage }  ownerStage is set only while the owner works on this guest's order.
  */
 export function actionBar(view) {
   const { me } = view;
@@ -229,15 +266,21 @@ export function actionBar(view) {
         { id: "stand", ...key("일어서기", "X") },
       ],
     };
-  if (phase === "cooking")
+  if (phase === "cooking") {
+    const name = dish?.name ?? "라멘";
+    if (view.ownerStage === "plate")
+      return { status: `사장님이 ${name}을 그릇에 담고 있어요.`, detail: "거의 다 됐어요.", actions: glance };
+    if (["carry", "serve", "set"].includes(view.ownerStage))
+      return { status: `사장님이 ${name}을 내오고 있어요.`, detail: "뜨거우니 조심하세요.", actions: glance };
     return {
       status:
         view.queueAhead > 0
           ? `앞 손님 ${view.queueAhead}명의 라멘을 만들고 있어요.`
-          : `사장님이 ${dish?.name ?? "라멘"}을 만들고 있어요.`,
+          : `사장님이 ${name}을 만들고 있어요.`,
       detail: "면 삶는 소리가 들려요.",
       actions: glance,
     };
+  }
   if (phase === "served")
     return {
       status: dish?.name ?? "라멘",
@@ -318,6 +361,8 @@ export function announce(event, { myId, names }) {
       return event.text ? `${mine ? "나" : (names.get(event.id) ?? "손님")}: ${event.text}` : null;
     case "refused":
       return mine ? (REFUSAL[event.reason] ?? null) : null;
+    case "moved":
+      return mine ? "자리가 꽉 차서 옆 포장마차로 안내했어요." : null;
     default:
       return null;
   }

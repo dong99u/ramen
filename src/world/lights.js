@@ -66,6 +66,12 @@ export function matchFlickerChannels(anchors, root) {
  * `flicker` is the material library's table of eight slowly wavering levels
  * around 1. It is the one source of flicker: glowing surfaces read it in their
  * shaders and each light here reads the channel of its own lamp.
+ *
+ * The cart's key spot is lit on every tier, so the cart is the warm thing at
+ * the end of the alley however few lamps the tier affords; only its shadow is
+ * a tier setting. One more point light walks with the guest as a fill in the
+ * alley and, at the counter, sits behind the guest's bowl so the broth has a
+ * lamp to mirror.
  */
 export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   const flickerValue = (anchor) =>
@@ -74,60 +80,89 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   group.name = "light-rig";
   scene.add(group);
 
-  let shadowAnchor = null;
+  const shadowAnchor =
+    anchors
+      .filter((anchor) => anchor.shadow)
+      .sort(
+        (a, b) =>
+          Math.hypot(a.position.x, a.position.z) -
+          Math.hypot(b.position.x, b.position.z),
+      )[0] ?? null;
   let spot = null;
-  if (settings.shadows) {
-    shadowAnchor =
-      anchors
-        .filter((anchor) => anchor.shadow)
-        .sort(
-          (a, b) =>
-            Math.hypot(a.position.x, a.position.z) -
-            Math.hypot(b.position.x, b.position.z),
-        )[0] ?? null;
-    if (shadowAnchor) {
-      spot = new THREE.SpotLight(
-        shadowAnchor.color,
-        shadowAnchor.intensity * GAIN * LIGHTS.key,
-        shadowAnchor.range * 1.4,
-        1.12,
-        0.85,
-        2,
-      );
-      spot.position.copy(shadowAnchor.position);
-      spot.target.position.set(
-        shadowAnchor.position.x * 0.35,
-        0,
-        shadowAnchor.position.z + 0.75,
-      );
-      spot.castShadow = true;
-      spot.shadow.mapSize.set(settings.shadowSize, settings.shadowSize);
-      spot.shadow.camera.near = 0.25;
-      spot.shadow.camera.far = 9;
-      spot.shadow.bias = -0.0006;
-      spot.shadow.normalBias = 0.018;
-      spot.shadow.radius = 5;
-      group.add(spot, spot.target);
-    }
+  if (shadowAnchor) {
+    spot = new THREE.SpotLight(
+      shadowAnchor.color,
+      shadowAnchor.intensity * GAIN * LIGHTS.key,
+      shadowAnchor.range * 1.4,
+      1.12,
+      0.85,
+      2,
+    );
+    spot.position.copy(shadowAnchor.position);
+    spot.target.position.set(
+      shadowAnchor.position.x * 0.35,
+      0,
+      shadowAnchor.position.z + 0.75,
+    );
+    spot.shadow.camera.near = 0.25;
+    spot.shadow.camera.far = 9;
+    spot.shadow.bias = -0.0006;
+    spot.shadow.normalBias = 0.018;
+    spot.shadow.radius = 5;
+    group.add(spot, spot.target);
   }
 
   const pooled = anchors.filter((anchor) => anchor !== shadowAnchor);
-  const slots = [];
-  const count = Math.min(settings.lights, pooled.length);
-  for (let i = 0; i < count; i++) {
+  const pool = [];
+  for (let i = 0; i < Math.min(LIGHTS.poolSize, pooled.length); i++) {
     const light = new THREE.PointLight(0xffffff, 0, 6, 2);
     group.add(light);
-    slots.push({ light, anchor: null, next: null, level: 0 });
+    pool.push({ light, anchor: null, next: null, level: 0 });
   }
+  let slots = pool;
 
   const fill = new THREE.PointLight(LIGHTS.avatarFill.color, 0, LIGHTS.avatarFill.range, 2);
   group.add(fill);
-  let fillLevel = settings.avatarFill ?? 0;
+  const fillColor = new THREE.Color(LIGHTS.avatarFill.color);
+  const glintColor = new THREE.Color(LIGHTS.bowlGlint.color);
+  let fillLevel = 0;
+  let glint = 0;
 
   const focus = new THREE.Vector3();
   let rankTimer = 0;
-  let shadowEvery = settings.shadowEvery ?? 1;
+  let shadowEvery = 1;
   let shadowTick = 0;
+
+  /**
+   * What decides which shader programs the scene needs under tier settings
+   * `next`: how many lamps are in the scene and whether the key casts a shadow.
+   */
+  function shape(next) {
+    pool.forEach((slot, i) => {
+      slot.light.visible = i < next.lights;
+    });
+    if (spot) spot.castShadow = Boolean(next.shadows);
+  }
+
+  /** Tier settings: how many pooled lamps are lit, the shadow, the alley fill. */
+  function applySettings(next) {
+    shape(next);
+    slots = pool.slice(0, next.lights);
+    for (const slot of pool.slice(next.lights)) {
+      slot.anchor = slot.next = null;
+      slot.level = 0;
+    }
+    fillLevel = next.avatarFill ?? 0;
+    rankTimer = 0;
+    if (!spot) return;
+    shadowEvery = next.shadowEvery ?? 1;
+    if (next.shadows && spot.shadow.mapSize.x !== next.shadowSize) {
+      spot.shadow.mapSize.set(next.shadowSize, next.shadowSize);
+      spot.shadow.map?.dispose();
+      spot.shadow.map = null;
+    }
+  }
+  applySettings(settings);
 
   function score(anchor) {
     const distance = anchor.position.distanceTo(focus);
@@ -152,10 +187,20 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
     }
   }
 
-  function update(dt, t, focusPoint, cover = 0) {
+  /** `bowl` is the guest's own bowl position while the camera is on it, else null. */
+  function update(dt, t, focusPoint, cover = 0, bowl = null) {
     focus.copy(focusPoint);
-    fill.position.set(focus.x + 0.5, 2.3, focus.z + 1.5);
-    fill.intensity = LIGHTS.avatarFill.intensity * fillLevel * (1 - cover);
+    glint = THREE.MathUtils.clamp(glint + (bowl ? dt : -dt) * 2.5, 0, 1);
+    if (bowl) {
+      const [x, y, z] = LIGHTS.bowlGlint.offset;
+      fill.position.set(bowl.x + x, bowl.y + y, bowl.z + z);
+    } else if (glint === 0) fill.position.set(focus.x + 0.5, 2.3, focus.z + 1.5);
+    const lit = glint > 0;
+    fill.color.copy(lit ? glintColor : fillColor);
+    fill.distance = lit ? LIGHTS.bowlGlint.range : LIGHTS.avatarFill.range;
+    fill.intensity = lit
+      ? LIGHTS.bowlGlint.intensity * glint
+      : LIGHTS.avatarFill.intensity * fillLevel * (1 - cover);
     rankTimer -= dt;
     if (rankTimer <= 0) {
       rankTimer = 0.4;
@@ -188,18 +233,8 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   return {
     update,
     anchors,
-    /** Live quality change: shadows on or off, map size. The pool size stays as built. */
-    applySettings(next) {
-      fillLevel = next.avatarFill ?? 0;
-      if (!spot) return;
-      shadowEvery = next.shadowEvery ?? 1;
-      spot.castShadow = Boolean(next.shadows);
-      if (next.shadows && spot.shadow.mapSize.x !== next.shadowSize) {
-        spot.shadow.mapSize.set(next.shadowSize, next.shadowSize);
-        spot.shadow.map?.dispose();
-        spot.shadow.map = null;
-      }
-    },
+    shape,
+    applySettings,
     /** Every practical light as { position, color, intensity, range } for particle shading. */
     descriptors: anchors.map((anchor) => ({
       position: anchor.position,
@@ -210,13 +245,10 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
     get active() {
       return slots.filter((slot) => slot.anchor).map((slot) => slot.anchor.name);
     },
-    get shadowLight() {
-      return spot;
-    },
     dispose() {
       spot?.shadow.map?.dispose();
       spot?.dispose();
-      for (const slot of slots) slot.light.dispose();
+      for (const slot of pool) slot.light.dispose();
       fill.dispose();
       scene.remove(group);
     },

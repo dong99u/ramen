@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import contract from "../../shared/contract.json";
 
 const TIERS = {
   low: { strands: 6, radial: 4 },
@@ -7,17 +8,35 @@ const TIERS = {
 };
 
 /**
- * Radius of a lifted strand in metres. The nest in ramen.glb is about 2 mm
+ * Radius of a lifted strand in metres. The nest in ramen.glb is about 3 mm
  * thick; a neighbour's strands are drawn a little fatter so they survive the
  * distance.
  */
-const STRAND_RADIUS = { camera: 0.0012, hand: 0.0017 };
+const STRAND_RADIUS = { camera: 0.0015, hand: 0.0019 };
 
 const NODES = 9;
 const SUB = 2;
 const SAMPLES = (NODES - 1) * SUB + 1;
 const DRIPS = 18;
-const EAT = { dip: 0.5, pinch: 0.62, mouth: 1.2, slurp: 2.0, end: 2.6 };
+const EAT = { dip: 0.5, pinch: 0.62, show: 1.06, mouth: 1.46, slurp: 2.0, end: 2.6 };
+/**
+ * First person. The lifted mouthful is shown over the bowl, a little toward
+ * the lens and `height` above the broth, so its strands hang back into the
+ * soup; `strands` shortens them to that height. Then it goes to a mouth low in
+ * the picture, at `near` of the distance to the lens. The resting hand lies on
+ * the counter to the right, in metres ahead of the lens, to its side and above
+ * the counter top.
+ */
+const SHOW = { toLens: 0.05, height: 0.078, strands: 0.5 };
+const MOUTH = { across: 0, up: -0.62, near: 0.7 };
+const REST = { hand: [0.12, 1, 0.09], tip: [0.24, 0.7, 0.035], side: 0.34, reach: [0.12, 0.2] };
+const FLATTEST = Math.sin(0.2);
+const RIM_CLEARANCE = 0.012;
+const COUNTER = contract.world.counterTop;
+const CARRIED_SCALE = 0.66;
+const TETHERED = 4;
+const STICK_TOP = 0.075;
+const STICK_SPREAD = 0.003;
 const SIP = { raise: 0.95, lower: 2.1, end: 3 };
 
 const _a = new THREE.Vector3();
@@ -39,6 +58,11 @@ const _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _scale = new THREE.Vector3();
+const _forward = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _ahead = new THREE.Vector3();
+const _aside = new THREE.Vector3();
+const _unitY = new THREE.Vector3(0, 1, 0);
 
 function smooth(edge0, edge1, x) {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -120,20 +144,47 @@ export function createNoodleLift({
       const gap = apart.length();
       if (gap < 1e-4) apart.set(1, 0, 0);
       apart.normalize();
+      const reach = tipReach + STICK_TOP;
       parts.slice(0, 2).forEach((part, index) => {
+        const side = apart.clone().multiplyScalar(index === 0 ? 1 : -1);
         const pivot = new THREE.Group();
         pivot.name = `${part.name}_pivot`;
+        pivot.position.set(0, 0, STICK_TOP).addScaledVector(side, STICK_SPREAD);
         sticks.add(pivot);
         pivot.add(part);
-        const side = apart.clone().multiplyScalar(index === 0 ? 1 : -1);
+        part.position.z -= STICK_TOP;
         pivots.push({
           pivot,
           axis: new THREE.Vector3(0, 0, -1).cross(side).normalize(),
-          close: Math.min(0.09, Math.atan(Math.max(0, gap * 0.5 - 0.0016) / tipReach)),
+          close: Math.min(0.09, Math.atan(Math.max(0, gap * 0.5 + STICK_SPREAD - 0.0016) / reach)),
         });
       });
     }
   }
+
+  const ownHand = ramen.getObjectByName("hand_chopsticks")?.clone(true) ?? null;
+  if (ownHand) {
+    ownHand.position.set(0, 0, 0);
+    ownHand.quaternion.identity();
+    ownHand.visible = false;
+    sticks.add(ownHand);
+  }
+  const bowlHands = new THREE.Group();
+  bowlHands.name = "bowl_hands";
+  bowlHands.visible = false;
+  root.add(bowlHands);
+  const holds = [];
+  const sourceHold = ramen.getObjectByName("hand_bowl");
+  if (sourceHold)
+    for (const side of [1, -1]) {
+      const mirror = new THREE.Group();
+      mirror.scale.x = side;
+      const hold = sourceHold.clone(true);
+      hold.quaternion.setFromRotationMatrix(_m.makeBasis(_x.set(0, -1, 0), _y.set(1, 0, 0), _z.set(0, 0, 1)));
+      mirror.add(hold);
+      bowlHands.add(mirror);
+      holds.push(hold);
+    }
 
   const clump = sourceClump.clone(true);
   clump.position.set(0, 0, 0);
@@ -167,7 +218,28 @@ export function createNoodleLift({
         const d = b + radial;
         indices.push(a, b, c, b, d, c);
       }
+  const tone = new THREE.Vector2(0.5, 0.5);
+  {
+    let seen = 0;
+    sourceClump.traverse((node) => {
+      const uv = node.isMesh ? node.geometry.getAttribute("uv") : null;
+      if (!uv) return;
+      for (let i = 0; i < uv.count; i += 7) {
+        tone.y = (tone.y * seen + uv.getY(i)) / (seen + 1);
+        seen += 1;
+      }
+    });
+  }
+  const uvs = new Float32Array(vertexCount * 2);
+  for (let s = 0; s < count; s++)
+    for (let k = 0; k < SAMPLES; k++)
+      for (let j = 0; j < radial; j++) {
+        const o = ((s * SAMPLES + k) * radial + j) * 2;
+        uvs[o] = s * 0.37 + (k / (SAMPLES - 1)) * 1.3;
+        uvs[o + 1] = tone.y;
+      }
   const strandGeometry = new THREE.BufferGeometry();
+  strandGeometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   const positionAttribute = new THREE.BufferAttribute(positions, 3);
   const normalAttribute = new THREE.BufferAttribute(normals, 3);
   positionAttribute.setUsage(THREE.DynamicDrawUsage);
@@ -222,6 +294,7 @@ export function createNoodleLift({
     root: new THREE.Vector3(),
     pin: new THREE.Vector3(),
     released: false,
+    tether: 0.03,
     slurpAt: 0,
     slurpFor: 0.4,
     scale: 1,
@@ -244,12 +317,45 @@ export function createNoodleLift({
   const lastTip = new THREE.Vector3();
   const orientation = new THREE.Quaternion();
   let surfaceY = 0;
+  /** The bowl being eaten from, as centre x, centre z and inner radius: strands inside it lie on the broth. */
+  const well = new THREE.Vector3();
+  /** Its rim as centre x, height, centre z and outer radius, so the sticks reach in over it. */
+  const rim = new THREE.Vector4();
+  let pieces = [];
+
+  function bowlOf(play) {
+    return play.bowl?.grab ? play.bowl : (play.from?.userData?.bowl ?? null);
+  }
+
+  /** A world point from where it sits in the picture: -1..1 across and up, and metres from the lens. */
+  function inView(out, across, up, depth) {
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * depth;
+    return out.set(across * half * camera.aspect, up * half, -depth).applyMatrix4(camera.matrixWorld);
+  }
+
+  function onCounter(out, [ahead, aside, above], side) {
+    return out
+      .copy(_c)
+      .addScaledVector(_ahead, ahead)
+      .addScaledVector(_aside, aside * side)
+      .setY(COUNTER + above);
+  }
 
   function restPose(tip, hand) {
     if (mode === "camera") {
       camera.updateWorldMatrix(true, false);
-      hand.set(0.21, -0.2, -0.2).applyMatrix4(camera.matrixWorld);
-      tip.set(0.075, -0.125, -0.4).applyMatrix4(camera.matrixWorld);
+      camera.getWorldPosition(_c);
+      camera.getWorldDirection(_ahead).setY(0);
+      if (_ahead.lengthSq() < 1e-6) _ahead.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(_q)).setY(0);
+      _ahead.normalize();
+      _aside.crossVectors(_ahead, _unitY);
+      const side = THREE.MathUtils.clamp(
+        Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * camera.aspect * REST.side,
+        REST.reach[0],
+        REST.reach[1],
+      );
+      onCounter(hand, REST.hand, side);
+      onCounter(tip, REST.tip, side);
       return;
     }
     holder.updateWorldMatrix(true, false);
@@ -259,14 +365,15 @@ export function createNoodleLift({
 
   function startStrands(from) {
     strandsOn = true;
-    const reach = mode === "camera" ? 1.25 : 1;
+    const reach = mode === "camera" ? SHOW.strands : 1;
     for (let s = 0; s < count; s++) {
       const strand = strands[s];
       strand.length = (0.075 + random() * 0.085) * reach;
+      strand.tether = s < TETHERED ? strand.length : 0.03 + random() * 0.02;
       strand.root.set((random() - 0.5) * 0.012, (random() - 0.5) * 0.008, (random() - 0.5) * 0.012);
       const angle = random() * 6.283;
       const r = Math.sqrt(random()) * 0.028;
-      strand.pin.set(from.x + Math.cos(angle) * r, from.y - 0.004, from.z + Math.sin(angle) * r);
+      strand.pin.set(from.x + Math.cos(angle) * r, surfaceY - 0.004, from.z + Math.sin(angle) * r);
       strand.released = false;
       strand.scale = 1;
       strand.slurpAt = random() * 0.34;
@@ -320,10 +427,7 @@ export function createNoodleLift({
         p[0] = _a.x;
         p[1] = _a.y;
         p[2] = _a.z;
-        if (!strand.released) {
-          const reach = _a.distanceTo(strand.pin);
-          if (reach > strand.length * 0.98) strand.released = true;
-        }
+        if (!strand.released && _a.distanceTo(strand.pin) > strand.tether * 0.98) strand.released = true;
         const whip = slurpTime >= 0 ? strand.scale * (1 - strand.scale) * 60 : 0;
         for (let i = 1; i < NODES; i++) {
           const o = i * 3;
@@ -337,7 +441,8 @@ export function createNoodleLift({
           p[o] += vx + wave * h * h;
           p[o + 1] += vy - 9.8 * h * h;
           p[o + 2] += vz + Math.cos(clock * 27 + strand.phase + i) * whip * (i / NODES) * h * h;
-          if (!strand.released && p[o + 1] < surfaceY - 0.004) {
+          const inBowl = well.z > 0 ? Math.hypot(p[o] - well.x, p[o + 2] - well.y) < well.z : !strand.released;
+          if (inBowl && p[o + 1] < surfaceY - 0.004) {
             p[o + 1] = surfaceY - 0.004;
             prev[o] = p[o] + (prev[o] - p[o]) * 0.4;
             prev[o + 2] = p[o + 2] + (prev[o + 2] - p[o + 2]) * 0.4;
@@ -440,6 +545,9 @@ export function createNoodleLift({
         _x.crossVectors(_y, _z);
         const end = k / (SAMPLES - 1);
         const radius = thickness * (1 - 0.35 * smooth(0.8, 1, end)) * smooth(0.03, 0.3, strand.scale);
+        const wave = thickness * 1.5 * smooth(0, 0.2, end) * strand.scale;
+        const kink = Math.sin(k * 1.15 + strand.phase) * wave;
+        const curl = Math.cos(k * 0.83 + strand.phase * 1.7) * wave;
         for (let j = 0; j < radial; j++) {
           const angle = (j / radial) * 6.283185;
           const ca = Math.cos(angle);
@@ -447,9 +555,9 @@ export function createNoodleLift({
           const nx = _x.x * ca + _y.x * sa;
           const ny = _x.y * ca + _y.y * sa;
           const nz = _x.z * ca + _y.z * sa;
-          positions[cursor] = cx + nx * radius;
-          positions[cursor + 1] = cy + ny * radius;
-          positions[cursor + 2] = cz + nz * radius;
+          positions[cursor] = cx + _x.x * kink + _y.x * curl + nx * radius;
+          positions[cursor + 1] = cy + _x.y * kink + _y.y * curl + ny * radius;
+          positions[cursor + 2] = cz + _x.z * kink + _y.z * curl + nz * radius;
           normals[cursor] = nx;
           normals[cursor + 1] = ny;
           normals[cursor + 2] = nz;
@@ -486,7 +594,7 @@ export function createNoodleLift({
 
   function setPinch(amount) {
     for (const item of pivots) {
-      const angle = 0.035 * (1 - amount) - item.close * amount;
+      const angle = 0.008 * (1 - amount) - item.close * amount;
       item.pivot.quaternion.setFromAxisAngle(item.axis, angle);
     }
   }
@@ -505,14 +613,62 @@ export function createNoodleLift({
     };
   }
 
+  function pickUp(play) {
+    const nodes = bowlOf(play)?.grab() ?? [];
+    pieces = nodes.map((node, index) => {
+      root.attach(node);
+      _box.setFromObject(node);
+      const item = {
+        node,
+        position: node.position.clone(),
+        quaternion: node.quaternion.clone(),
+        scale: node.scale.clone(),
+        offset: new THREE.Vector3(),
+      };
+      _box.getCenter(_a);
+      const tall = _box.max.y - _box.min.y;
+      item.offset.copy(node.position).sub(_a);
+      item.offset.y -= tall * 0.35 + index * 0.012;
+      item.offset.x += index * 0.014;
+      return item;
+    });
+  }
+
+  function carry(time, size) {
+    if (pieces.length === 0) return;
+    const gather = smooth(EAT.pinch - 0.04, EAT.pinch + 0.2, time);
+    const raised = smooth(EAT.pinch + 0.05, EAT.show, time);
+    const turn = mode === "camera" ? 0.8 * raised : 0;
+    const shrink = size * (mode === "camera" ? 1 - (1 - CARRIED_SCALE) * raised : 1);
+    _q.setFromAxisAngle(_right, turn);
+    for (const item of pieces) {
+      _a.copy(item.offset).multiplyScalar(shrink).applyQuaternion(_q).add(tipWorld);
+      if (mode === "camera") _a.addScaledVector(_forward, -0.016 * raised);
+      item.node.position.lerpVectors(item.position, _a, gather);
+      item.node.quaternion.copy(_q).multiply(item.quaternion);
+      item.node.scale.copy(item.scale).multiplyScalar(shrink);
+      item.node.visible = size > 0.02;
+    }
+  }
+
+  function putBack(play) {
+    if (pieces.length === 0) return;
+    const nodes = pieces.map((item) => item.node);
+    pieces = [];
+    bowlOf(play).release(nodes);
+  }
+
   function finish() {
     if (!active) return;
     const done = active;
     active = null;
+    putBack(done);
     if (done.carried) {
       done.carried.object.position.copy(done.carried.position);
       done.carried.object.quaternion.copy(done.carried.quaternion);
     }
+    bowlHands.visible = false;
+    rim.set(0, 0, 0, 0);
     wisp?.setActive(false);
     done.resolve();
   }
@@ -537,12 +693,19 @@ export function createNoodleLift({
       active.time += dt;
       const k = active.duration / (active.sip ? SIP.end : EAT.end);
       const time = active.time / k;
-      worldOf(active.from, _from);
+      if (!active.grabbed) worldOf(active.from, active.origin);
+      _from.copy(active.origin);
       let hasMouth = worldOf(active.to, _to) !== null;
       if (mode === "camera") {
         camera.updateWorldMatrix(true, false);
-        if (!hasMouth) _to.set(0, -0.105, -0.15).applyMatrix4(camera.matrixWorld);
-        _show.set(0.01, -0.012, -0.29).applyMatrix4(camera.matrixWorld);
+        camera.getWorldPosition(_c);
+        const shownOver = bowlOf(active);
+        if (shownOver) shownOver.object.getWorldPosition(_show);
+        else _show.copy(_from);
+        _d.copy(_c).sub(_show).setY(0);
+        if (_d.lengthSq() > 1e-8) _show.addScaledVector(_d.normalize(), SHOW.toLens);
+        _show.y = (shownOver?.surfaceY ?? _from.y) + SHOW.height;
+        if (!hasMouth) inView(_to, MOUTH.across, MOUTH.up, _c.distanceTo(_show) * MOUTH.near);
         hasMouth = true;
       } else {
         if (!hasMouth) _to.copy(_from).add(_a.set(0, 0.3, 0.2));
@@ -572,12 +735,25 @@ export function createNoodleLift({
           _d.copy(_to).sub(_c);
           carried.object.position.lerpVectors(carried.position, _d, raise);
           carried.object.quaternion.copy(_q).multiply(carried.quaternion);
+          bowlHands.visible = mode === "camera" && holds.length > 0 && raise > 0.02;
+          if (bowlHands.visible) {
+            bowlHands.position.copy(carried.object.position);
+            bowlHands.quaternion.copy(carried.object.quaternion);
+            const away = (1 - smooth(0, 0.6, raise)) * 0.1;
+            for (const hold of holds) hold.position.set(carried.radius + 0.004 + away, carried.height * 0.62, -0.02);
+          }
         }
         if (active.time >= active.duration) finish();
       } else {
-        surfaceY = _from.y;
+        const eatenFrom = bowlOf(active);
+        surfaceY = eatenFrom?.surfaceY ?? _from.y;
+        if (eatenFrom) {
+          eatenFrom.object.getWorldPosition(_c);
+          well.set(_c.x, _c.z, eatenFrom.shape.surfaceR);
+          rim.set(_c.x, _c.y + eatenFrom.shape.rimY, _c.z, eatenFrom.shape.outer);
+        } else well.set(0, 0, 0);
         const dip = smooth(0, EAT.dip, time);
-        const lift = smooth(EAT.pinch, EAT.mouth, time);
+        const lift = smooth(EAT.pinch, EAT.show, time);
         const back = smooth(EAT.slurp, EAT.end, time);
         _a.copy(_from);
         _a.y -= 0.007;
@@ -588,8 +764,8 @@ export function createNoodleLift({
           _tip.z += Math.cos(time * 22) * 0.004 * stir;
         }
         if (lift > 0) {
-          _b.lerpVectors(_from, _show, 0.22);
-          _b.y = _from.y + Math.max(0.1, (_show.y - _from.y) * 0.75);
+          _b.lerpVectors(_from, _show, 0.3);
+          _b.y = _from.y + Math.max(0.07, (_show.y - _from.y) * 0.75);
           const u = lift;
           const v = 1 - u;
           _tip.set(
@@ -597,7 +773,7 @@ export function createNoodleLift({
             v * v * _a.y + 2 * v * u * _b.y + u * u * _show.y,
             v * v * _a.z + 2 * v * u * _b.z + u * u * _show.z,
           );
-          _tip.lerp(_to, smooth(EAT.mouth + 0.22, EAT.slurp - 0.05, time));
+          _tip.lerp(_to, smooth(EAT.mouth, EAT.slurp - 0.08, time));
         }
         if (back > 0) _tip.lerp(_restTip, back);
         wantPinch = smooth(EAT.dip - 0.06, EAT.pinch - 0.02, time) * (1 - smooth(EAT.slurp - 0.1, EAT.slurp + 0.15, time));
@@ -607,14 +783,15 @@ export function createNoodleLift({
           tipWorld.copy(_tip);
           lastTip.copy(_tip);
           startStrands(_from);
+          pickUp(active);
+          bowlOf(active)?.disturb(1, _from);
           wisp?.setActive(true);
           wisp?.setRate(1);
         }
         if (active.grabbed) {
-          if (time >= EAT.mouth - 0.05) slurpTime = (time - (EAT.mouth - 0.05)) * k;
-          clumpSize = 1 - smooth(EAT.mouth + 0.15, EAT.slurp - 0.15, time);
-          if (time > EAT.pinch + (EAT.mouth - EAT.pinch) * 0.7)
-            for (const strand of strands) strand.released = true;
+          if (time >= EAT.mouth) slurpTime = (time - EAT.mouth) * k;
+          clumpSize = 1 - smooth(EAT.mouth + 0.12, EAT.slurp - 0.08, time);
+          if (_tip.y - surfaceY > 0.075) for (const strand of strands) strand.released = true;
           wisp?.setRate(clumpSize);
         }
         if (active.time >= active.duration) {
@@ -629,12 +806,30 @@ export function createNoodleLift({
     setPinch(pinch);
 
     if (mode === "camera") {
-      _a.copy(_hand).sub(_tip);
+      _a.copy(_hand).sub(_tip).normalize();
+      const flat = Math.hypot(_a.x, _a.z);
+      let steep = FLATTEST;
+      if (active && !active.sip && rim.w > 0 && flat > 1e-5) {
+        const px = _tip.x - rim.x;
+        const pz = _tip.z - rim.z;
+        const along = (px * _a.x + pz * _a.z) / flat;
+        const inside = rim.w * rim.w - (px * px + pz * pz);
+        if (inside > 0) {
+          const slope = (rim.y + RIM_CLEARANCE - _tip.y) / (Math.sqrt(along * along + inside) - along);
+          if (slope > 0) steep = Math.max(steep, Math.min(0.93, slope / Math.hypot(1, slope)));
+        }
+      }
+      if (_a.y < steep) {
+        const k = flat > 1e-5 ? Math.sqrt(1 - steep * steep) / flat : 0;
+        _a.set(_a.x * k, steep, _a.z * k).normalize();
+      }
       camera.getWorldQuaternion(_q2);
-      _b.set(0.25, 1, 0).normalize().applyQuaternion(_q2);
-      basis(orientation, _a, _b);
-      _grip.copy(_tip).addScaledVector(_a.normalize(), tipReach);
+      _right.set(1, 0, 0).applyQuaternion(_q2);
+      _forward.set(0, 0.35, 1).normalize().applyQuaternion(_q2);
+      basis(orientation, _a, _forward);
+      _grip.copy(_tip).addScaledVector(_a, tipReach);
     } else {
+      _right.set(1, 0, 0);
       holder.matrixWorld.decompose(_grip, _q2, _scale);
       orientation.copy(_q2);
       if (weight > 0) {
@@ -664,6 +859,7 @@ export function createNoodleLift({
       clump.scale.copy(clumpScale).multiplyScalar(clumpSize);
       steamAnchor.position.copy(tipWorld);
     }
+    if (active && !active.sip) carry(active.time / (active.duration / EAT.end), clumpSize);
     if (strandsOn && dt > 0) simulate(dt, slurpTime);
     writeStrands();
     updateDrips(dt);
@@ -673,6 +869,7 @@ export function createNoodleLift({
     mode = nextMode;
     holder = nextHolder;
     thickness = nextMode === "camera" ? STRAND_RADIUS.camera : STRAND_RADIUS.hand;
+    if (ownHand) ownHand.visible = nextMode === "camera";
     root.visible = true;
   }
 
@@ -703,9 +900,11 @@ export function createNoodleLift({
         active = {
           from,
           to,
+          bowl,
           sip: Boolean(sip),
           duration: duration ?? (sip ? SIP.end : EAT.end),
           time: 0,
+          origin: new THREE.Vector3(),
           grabbed: false,
           carried: sip ? findBowl({ bowl }) : null,
           resolve,

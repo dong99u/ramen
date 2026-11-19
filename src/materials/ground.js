@@ -14,7 +14,6 @@ vec2 bmRings( vec2 p ) {
   #endif
   return r;
 }
-#if BM_Q > 0
 vec3 bmPlanarTap( vec3 wpos, vec3 wv, vec3 wn, float lod ) {
   vec3 wr = reflect( wv, wn );
   wr.y = abs( wr.y ) + 0.02;
@@ -31,17 +30,17 @@ vec3 bmPlanar( vec3 wpos, vec3 wn, float rough ) {
          + bmPlanarTap( wpos, wv, normalize( wn - spread * 0.5 ), lod ) * 0.22
          + bmPlanarTap( wpos, wv, normalize( wn + spread ), lod + 0.5 ) * 0.14
          + bmPlanarTap( wpos, wv, normalize( wn - spread ), lod + 0.5 ) * 0.14;
-  #else
+  #elif BM_Q > 0
     return bmPlanarTap( wpos, wv, wn, lod ) * 0.5
          + bmPlanarTap( wpos, wv, normalize( wn + spread * 0.7 ), lod + 0.5 ) * 0.25
          + bmPlanarTap( wpos, wv, normalize( wn - spread * 0.7 ), lod + 0.5 ) * 0.25;
+  #else
+    return bmPlanarTap( wpos, wv, wn, lod + 0.8 );
   #endif
 }
-#endif
 `;
 
 const MIRROR = /* glsl */ `
-#if BM_Q > 0
   if ( bmReflA.x > 0.5 ) {
     vec3 bmWN = inverseTransformDirection( normal, viewMatrix );
     float bmNVg = clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 );
@@ -50,7 +49,6 @@ const MIRROR = /* glsl */ `
     float bmMirror = bmFr * bmMirrorK * ( 1.0 - material.roughness * 0.7 ) * bmReflA.y;
     outgoingLight += bmRc * bmMirror - reflectedLight.indirectSpecular * bmMirrorK * 0.7;
   }
-#endif
 `;
 
 const GROUND = defineSurface("wet-ground", {
@@ -111,13 +109,10 @@ BmGround bmGround( vec2 p ) {
 BmGround bmG = bmGround( vBmWPos.xz );
 diffuseColor.rgb *= bmG.tone;
 diffuseColor.rgb = bmSat( diffuseColor.rgb, 1.0 + bmG.damp * 0.25 )
-                 * mix( 1.0, uGroundB.w, bmG.damp * ( 0.7 + 0.3 * bmG.sheen ) ) * mix( 1.0, BM_Q > 0 ? 0.5 : 0.6, bmG.water );
-#if BM_Q == 0
-  diffuseColor.rgb *= vec3( 0.7, 0.76, 0.86 );
-#endif
+                 * mix( 1.0, uGroundB.w, bmG.damp * ( 0.7 + 0.3 * bmG.sheen ) ) * mix( 1.0, 0.5, bmG.water );
 `,
   surface: /* glsl */ `
-roughnessFactor = mix( mix( roughnessFactor, 0.2 + bmG.sheen * 0.3, bmG.damp * 0.9 ), BM_Q > 0 ? 0.045 : 0.17, bmG.water );
+roughnessFactor = mix( mix( roughnessFactor, 0.2 + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
 metalnessFactor = 0.0;
 `,
   normal: /* glsl */ `
@@ -147,7 +142,7 @@ float bmShore = 1.0 - smoothstep( bmFill - 0.2, bmFill, bmPr + ( bmPn.g - 0.5 ) 
 diffuseColor.rgb *= uPuddleB.y;
 `,
   surface: /* glsl */ `
-roughnessFactor = BM_Q > 0 ? 0.045 : 0.17;
+roughnessFactor = 0.045;
 metalnessFactor = 0.0;
 `,
   normal: /* glsl */ `
@@ -223,7 +218,6 @@ const ground = {
     });
     material.metalness = 0;
     material.roughness = Math.max(material.roughness, 0.82);
-    material.surfaceUniforms.bmEnv.value.set(ctx.q === 0 ? 0.45 : 1, 1);
     ctx.reflectors.add(material);
     return material;
   },
@@ -257,7 +251,7 @@ const puddle = {
     }
     const material = makeSurface(ctx, source, PUDDLE, {
       uPuddle: { value: new Vector4(cx, cz, 1 / hx, 1 / hz) },
-      uPuddleB: { value: new Vector4(ctx.q === 0 ? 0.22 : 0.5, ctx.q === 0 ? 0.7 : 0.3, 1.2, local ? 0.45 : 0) },
+      uPuddleB: { value: new Vector4(0.5, 0.3, 1.2, local ? 0.45 : 0) },
     });
     if (!local) material.surfaceUniforms.uPuddle.value.set(0, 0, 0, 0);
     material.metalness = 0;
@@ -267,7 +261,6 @@ const puddle = {
     material.polygonOffset = true;
     material.polygonOffsetFactor = -2;
     material.polygonOffsetUnits = -2;
-    material.surfaceUniforms.bmEnv.value.set(ctx.q === 0 ? 2.4 : 1, 1);
     ctx.reflectors.add(material);
     if (mesh) {
       mesh.castShadow = false;

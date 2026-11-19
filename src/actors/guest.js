@@ -1,12 +1,11 @@
 import * as THREE from "three";
-import { contract, fullBowl } from "../config.js";
+import { AVATAR, contract, fullBowl } from "../config.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
 import { aimHead, createRig, releaseHead } from "./rig.js";
 
 const SEAT_BLEND_SECONDS = 0.75;
 const seatPosition = new THREE.Vector3();
-const scratch = new THREE.Vector3();
 
 function angleLerp(a, b, k) {
   const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -19,7 +18,7 @@ function angleLerp(a, b, k) {
  *
  * sync(guest, pose, dt, t, env) every frame:
  *   pose { x, z, yaw, moving }  live street pose (own prediction or net sample)
- *   env  { cover, firstPerson, lookTarget, mouthTarget }
+ *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift }
  * onEvent(event, env) for events that name this guest.
  */
 export function createGuestActor({ guest, model, ctx }) {
@@ -49,6 +48,7 @@ export function createGuestActor({ guest, model, ctx }) {
   let liftOnCamera = false;
   let bite = null;
   let speed = 0;
+  let stride = 0;
   let firstPerson = false;
   let mouthOpen = 0;
   let smile = 0;
@@ -84,8 +84,9 @@ export function createGuestActor({ guest, model, ctx }) {
     id: guest.id,
     rig,
     animator,
-    get lift() {
-      return lift;
+    /** Rate the walk clip plays at, 0 while standing or seated. */
+    get stride() {
+      return stride;
     },
     get seatBlend() {
       return seat;
@@ -116,14 +117,10 @@ export function createGuestActor({ guest, model, ctx }) {
     /** 0..1 while the bowl is at the lips during a sip, for the close-up camera. */
     sipLift() {
       if (!bite?.sip) return 0;
-      const rise = THREE.MathUtils.smoothstep(bite.time, 0.15, 0.95);
-      const fall = THREE.MathUtils.smoothstep(bite.time, 2.05, 2.85);
+      const { dip, mouth, swallow, duration } = bite.timing;
+      const rise = THREE.MathUtils.smoothstep(bite.time, dip * 0.25, mouth - 0.15);
+      const fall = THREE.MathUtils.smoothstep(bite.time, swallow - 0.25, duration - 0.15);
       return rise * (1 - fall);
-    },
-    handsMidpoint(out) {
-      rig.sockets.socket_hand_L.getWorldPosition(out);
-      rig.sockets.socket_hand_R.getWorldPosition(scratch);
-      return out.add(scratch).multiplyScalar(0.5);
     },
     headPosition(out) {
       return rig.bones.Head.getWorldPosition(out);
@@ -161,8 +158,11 @@ export function createGuestActor({ guest, model, ctx }) {
       }
 
       animator.setBase(guestBaseClip(guestNow, pose, env.cover));
-      if (animator.state.base === "walk")
-        animator.setSpeed(THREE.MathUtils.clamp(speed / 1.25, 0.5, 1.8));
+      stride =
+        animator.state.base === "walk"
+          ? THREE.MathUtils.clamp(speed / AVATAR.strideSpeed, 0.5, 1.8)
+          : 0;
+      if (stride) animator.setSpeed(stride);
 
       releaseHead(rig, look);
       animator.update(dt);
@@ -203,6 +203,7 @@ export function createGuestActor({ guest, model, ctx }) {
       }
       lift?.setHeld?.(guestNow.visit.phase === "served" || bite !== null);
       lift?.update(dt, t);
+      if (lift && env.hideLift && !bite) lift.object.visible = false;
 
       if (env.firstPerson !== firstPerson) {
         firstPerson = Boolean(env.firstPerson);

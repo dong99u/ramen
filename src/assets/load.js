@@ -5,6 +5,19 @@ import { contract } from "../config.js";
 const GLB_MAGIC = 0x46546c67;
 const GUESS_BYTES = 4_000_000;
 
+/* global __MODEL_FILES__ */
+const SHIPPED = new Set(typeof __MODEL_FILES__ === "undefined" ? [] : __MODEL_FILES__);
+
+/**
+ * The file a model is read from on a tier. The low tier takes the lighter
+ * `<name>_low.glb` beside a model when the build shipped one.
+ */
+export function modelPath(name, tier) {
+  const path = contract.models[name];
+  const light = path.replace(/\.glb$/, "_low.glb");
+  return tier === "low" && SHIPPED.has(light.split("/").pop()) ? light : path;
+}
+
 async function download(url, report) {
   const response = await fetch(url);
   if (!response.ok) return null;
@@ -39,13 +52,32 @@ async function download(url, report) {
   return bytes.buffer;
 }
 
+const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"];
+
+/** Frees the GPU side of a loaded model that nothing draws any more. */
+export function disposeModel(model) {
+  model.scene.traverse((node) => {
+    node.geometry?.dispose();
+    for (const material of [node.material].flat()) {
+      if (!material) continue;
+      for (const slot of TEXTURE_SLOTS) material[slot]?.dispose();
+      material.dispose();
+    }
+  });
+}
+
 /**
- * Loads every GLB named in contract.models. `onProgress` gets
- * { fraction 0..1, loadedBytes, totalBytes, stage } from real byte counts.
- * A missing or broken file is an error that names the file.
+ * Loads the GLBs named in contract.models as they ship for `tier`.
+ * `onProgress` gets { fraction 0..1, loadedBytes, totalBytes, stage } from real
+ * byte counts. A missing or broken file is an error that names the file.
+ * `have` is an earlier result: a model already read from the same file is kept.
  */
-export async function loadModels({ onProgress = () => {}, base = "/" } = {}) {
-  const names = Object.keys(contract.models);
+export async function loadModels({ onProgress = () => {}, base = "/", tier = "high", have = {} } = {}) {
+  const paths = Object.fromEntries(
+    Object.keys(contract.models).map((name) => [name, modelPath(name, tier)]),
+  );
+  const names = Object.keys(paths).filter((name) => have[name]?.path !== paths[name]);
+  if (!names.length) return have;
   const bytes = Object.fromEntries(names.map((name) => [name, [0, 0]]));
   let parsed = 0;
   function emit(stage) {
@@ -70,7 +102,7 @@ export async function loadModels({ onProgress = () => {}, base = "/" } = {}) {
   const root = base.replace(/\/$/, "");
   const buffers = await Promise.all(
     names.map((name) =>
-      download(root + contract.models[name], (loaded, total) => {
+      download(root + paths[name], (loaded, total) => {
         bytes[name] = [loaded, total];
         emit("download");
       }).catch(() => null),
@@ -81,14 +113,14 @@ export async function loadModels({ onProgress = () => {}, base = "/" } = {}) {
   if (missing.length)
     throw new Error(
       "필수 3D 모델을 불러오지 못했습니다: " +
-        missing.map((name) => contract.models[name]).join(", "),
+        missing.map((name) => paths[name]).join(", "),
     );
 
-  const models = {};
+  const models = { ...have };
   for (let i = 0; i < names.length; i++) {
     const name = names[i];
     const gltf = await loader.parseAsync(buffers[i], root + "/models/");
-    models[name] = { scene: gltf.scene, animations: gltf.animations };
+    models[name] = { scene: gltf.scene, animations: gltf.animations, path: paths[name] };
     parsed++;
     emit("parse");
     await new Promise((resolve) => setTimeout(resolve, 0));

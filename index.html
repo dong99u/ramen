@@ -22,7 +22,7 @@
     <title>밤비 라멘 · 비 오는 겨울밤 포장마차</title>
   </head>
   <body>
-    <div id="game" data-stage="loading">
+    <div id="game">
       <canvas
         id="world"
         tabindex="-1"
@@ -73,11 +73,11 @@
       </section>
 
       <form id="start" hidden autocomplete="off">
-        <h1>비 오는 겨울밤,<br />라멘 한 그릇</h1>
+        <h1>비 오는 겨울밤, <br />라멘 한 그릇</h1>
         <p>골목 끝 포장마차까지 걸어가 자리에 앉아 보세요.</p>
         <label class="field">
           <span>닉네임</span>
-          <input id="name" name="name" maxlength="10" placeholder="손님" enterkeyhint="go" />
+          <input id="name" name="name" placeholder="손님" enterkeyhint="go" />
         </label>
         <fieldset class="field">
           <legend>내 모습</legend>
@@ -107,6 +107,7 @@
       </section>
 
       <div id="toast" role="status"></div>
+      <div id="notice" role="alert" hidden></div>
       <div id="announce" class="sr-only" aria-live="polite"></div>
       <div id="error" role="alert" hidden></div>
     </div>
