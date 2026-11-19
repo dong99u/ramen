@@ -1,101 +1,403 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { createRoom, reduce, snapshot } from "./shared/room-core.js";
+import {
+  closeCodes,
+  createClockGap,
+  inputFor,
+  limits,
+  parseClientMessage,
+  parseRoomCode,
+  poseTime,
+  roomPath,
+  tickHz,
+  toClient,
+} from "./shared/protocol.js";
 
-const phases = new Set(["street", "menu", "cooking", "served", "finished"]);
-const coats = ["#937566", "#748995", "#9b8775", "#798375", "#a07570"];
-export const phrases = ["안녕하세요!", "맛있게 드세요!", "따뜻하네요."];
+export { phrases } from "./shared/protocol.js";
 
-export function attachRoom(server) {
-  const room = new WebSocketServer({ noServer: true, maxPayload: 1024 });
-  const visitors = new Map();
-  let seat = 0;
-  function send(socket, data) {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+export const defaultOptions = Object.freeze({
+  rules: undefined,
+  now: Date.now,
+  graceMs: 20000,
+  helloMs: 8000,
+  heartbeatMs: 15000,
+  maxSockets: 300,
+  maxSocketsPerAddress: 24,
+  missedEvents: 120,
+  messagesPerSecond: 40,
+  messageBurst: 60,
+  badMessageCost: 4,
+  strikes: 150,
+  staleBytes: 64 * 1024,
+  backlogBytes: 512 * 1024,
+});
+
+const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+const randomText = (length) =>
+  Array.from(randomBytes(length), (byte) => alphabet[byte % alphabet.length]).join("");
+
+const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
+
+function addressOf(request) {
+  const direct = (request.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+  if (!localAddress.test(direct)) return direct;
+  const forwarded =
+    request.headers["cf-connecting-ip"] ??
+    String(request.headers["x-forwarded-for"] ?? "").split(",")[0];
+  return String(forwarded).trim() || direct;
+}
+
+function refuseUpgrade(socket, status, reason) {
+  socket.end(
+    `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  );
+}
+
+const attached = Symbol.for("bambi-ramen.room");
+
+export function attachRoom(server, options = {}) {
+  if (server[attached]) return server[attached];
+  const config = { ...defaultOptions, ...options };
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: limits.messageBytes,
+    perMessageDeflate: false,
+  });
+  const halls = new Map();
+  const seats = new Map();
+  const guestIds = new Set();
+  const conns = new Set();
+  const perAddress = new Map();
+
+  function send(conn, text, droppable = false) {
+    const socket = conn?.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (droppable && socket.bufferedAmount > config.staleBytes) {
+      conn.stale = true;
+      return;
+    }
+    if (socket.bufferedAmount > config.backlogBytes) return socket.terminate();
+    socket.send(text);
   }
-  function broadcast(data) {
-    for (const socket of visitors.keys()) send(socket, data);
-  }
-  const snapshot = () =>
-    broadcast({ type: "visitors", guests: [...visitors.values()] });
-  const onUpgrade = (request, socket, head) => {
-    if (request.url?.split("?")[0] !== "/room") return;
-    room.handleUpgrade(request, socket, head, (ws) =>
-      room.emit("connection", ws),
-    );
-  };
-  server.on("upgrade", onUpgrade);
-  room.on("connection", (socket) => {
-    const guest = {
-      id: randomUUID(),
-      name: "손님 " + ++seat,
-      color: coats[(seat - 1) % coats.length],
-      x: ((seat - 1) % 3) * 0.75 - 0.75,
-      z: seat % 2 ? 7 : 5.6,
-      stool: seat - 1,
-      phase: "street",
+
+  const tell = (conn, message) => send(conn, JSON.stringify(message));
+
+  function openHall(code, open) {
+    const hall = {
+      code,
+      open,
+      core: createRoom({ code, rules: config.rules }),
+      seats: new Map(),
+      sentRev: 0,
     };
-    visitors.set(socket, guest);
-    send(socket, {
-      type: "welcome",
-      id: guest.id,
-      spawn: { x: guest.x, z: guest.z },
+    halls.set(code, hall);
+    return hall;
+  }
+
+  const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
+
+  function freshCode() {
+    for (;;) {
+      const code = "yatai-" + randomText(4);
+      if (!halls.has(code)) return code;
+    }
+  }
+
+  function overflowCode(code, n) {
+    const suffix = "-" + n;
+    return code.slice(0, limits.roomCodeLength - suffix.length) + suffix;
+  }
+
+  function pickHall(code) {
+    if (code === null) {
+      for (const hall of halls.values()) if (hall.open && hasRoom(hall)) return hall;
+      return openHall(freshCode(), true);
+    }
+    const open = halls.get(code)?.open ?? false;
+    for (let n = 1; ; n += 1) {
+      const name = n === 1 ? code : overflowCode(code, n);
+      const hall = halls.get(name) ?? openHall(name, open);
+      if (hasRoom(hall)) return hall;
+    }
+  }
+
+  function publishState(hall) {
+    const fresh = hall.core.rev !== hall.sentRev;
+    if (!fresh && ![...hall.seats.values()].some((seat) => seat.conn?.stale))
+      return;
+    hall.sentRev = hall.core.rev;
+    const text = JSON.stringify(toClient.state(snapshot(hall.core)));
+    for (const { conn } of hall.seats.values()) {
+      if (!conn || !(fresh || conn.stale)) continue;
+      conn.stale = false;
+      send(conn, text, true);
+    }
+  }
+
+  function deliver(seat, text) {
+    if (!seat) return;
+    if (seat.conn) return send(seat.conn, text);
+    seat.missed.push(text);
+    if (seat.missed.length > config.missedEvents) seat.missed.shift();
+  }
+
+  function publishEvents(hall, events) {
+    for (const event of events) {
+      const text = JSON.stringify(toClient.event(event));
+      if (event.only) deliver(hall.seats.get(event.only), text);
+      else for (const seat of hall.seats.values()) deliver(seat, text);
+    }
+  }
+
+  function feed(hall, input) {
+    const events = reduce(hall.core, input, config.now());
+    if (events.length === 0) return;
+    publishState(hall);
+    publishEvents(hall, events);
+  }
+
+  function welcome(seat, detail) {
+    tell(
+      seat.conn,
+      toClient.welcome({
+        id: seat.id,
+        room: seat.hall.code,
+        rules: seat.hall.core.rules,
+        state: snapshot(seat.hall.core),
+        ...detail,
+      }),
+    );
+  }
+
+  function detach(seat) {
+    clearTimeout(seat.graceTimer);
+    const previous = seat.conn;
+    seat.conn = null;
+    if (!previous) return;
+    previous.seat = null;
+    previous.socket.close(closeCodes.replaced, "replaced");
+  }
+
+  function retire(seat) {
+    detach(seat);
+    seats.delete(seat.token);
+    guestIds.delete(seat.id);
+    seat.hall.seats.delete(seat.id);
+    feed(seat.hall, { type: "leave", id: seat.id });
+  }
+
+  function drop(seat) {
+    retire(seat);
+    if (seat.hall.core.guests.size === 0) halls.delete(seat.hall.code);
+  }
+
+  function resume(conn, seat) {
+    detach(seat);
+    seat.conn = conn;
+    conn.seat = seat;
+    welcome(seat, { resumed: true, moved: false });
+    for (const text of seat.missed.splice(0)) send(conn, text);
+  }
+
+  function enter(conn, msg) {
+    clearTimeout(conn.helloTimer);
+    const known = seats.get(msg.token);
+    if (known && !msg.adopt) return resume(conn, known);
+    const hall = known?.hall ?? pickHall(conn.code);
+    if (known) retire(known);
+    const id = msg.id && !guestIds.has(msg.id) ? msg.id : randomText(10);
+    const seat = { token: msg.token, id, hall, conn, graceTimer: null, missed: [] };
+    const events = reduce(hall.core, inputFor.hello(msg, id), config.now());
+    publishState(hall);
+    seats.set(seat.token, seat);
+    guestIds.add(id);
+    hall.seats.set(id, seat);
+    conn.seat = seat;
+    welcome(seat, {
+      resumed: false,
+      moved: conn.code !== null && conn.code !== hall.code,
     });
-    snapshot();
-    let lastGreeting = 0;
-    let alive = true;
+    publishEvents(hall, events);
+  }
+
+  const relay = (conn, msg) =>
+    feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
+
+  const seated = {
+    hello: (conn) => tell(conn, toClient.error("already-here")),
+    move(conn, msg) {
+      const at = poseTime(msg, config.now(), conn.gapOf);
+      feed(conn.seat.hall, inputFor.move(msg, conn.seat.id, at));
+    },
+    act: relay,
+    say: relay,
+    bye(conn) {
+      const { seat } = conn;
+      conn.seat = null;
+      seat.conn = null;
+      drop(seat);
+      conn.socket.close(closeCodes.bye, "bye");
+    },
+  };
+
+  function allow(conn) {
+    const t = performance.now();
+    conn.tokens = Math.min(
+      config.messageBurst,
+      conn.tokens + ((t - conn.stamp) * config.messagesPerSecond) / 1000,
+    );
+    conn.stamp = t;
+    if (conn.tokens >= 1) {
+      conn.tokens -= 1;
+      return true;
+    }
+    conn.strikes += 1;
+    if (conn.strikes === 1) tell(conn, toClient.error("slow-down"));
+    if (conn.strikes > config.strikes)
+      conn.socket.close(closeCodes.flood, "flood");
+    return false;
+  }
+
+  function receive(conn, raw) {
+    conn.alive = true;
+    if (!allow(conn)) return;
+    const parsed = parseClientMessage(raw);
+    if (!parsed.ok) {
+      conn.tokens -= config.badMessageCost;
+      return tell(conn, toClient.error(parsed.code));
+    }
+    const { msg } = parsed;
+    if (msg.type === "ping")
+      return tell(conn, toClient.pong(msg.t, config.now()));
+    if (conn.seat) return seated[msg.type](conn, msg);
+    if (msg.type === "hello") return enter(conn, msg);
+    tell(conn, toClient.error("hello-first"));
+  }
+
+  function depart(conn) {
+    clearTimeout(conn.helloTimer);
+    conns.delete(conn);
+    perAddress.set(conn.address, perAddress.get(conn.address) - 1);
+    if (perAddress.get(conn.address) <= 0) perAddress.delete(conn.address);
+    const { seat } = conn;
+    if (!seat || seat.conn !== conn) return;
+    seat.conn = null;
+    if (config.graceMs <= 0) return drop(seat);
+    const guest = seat.hall.core.guests.get(seat.id);
+    if (guest.moving)
+      feed(seat.hall, {
+        type: "move",
+        id: seat.id,
+        x: guest.x,
+        z: guest.z,
+        yaw: guest.yaw,
+        moving: false,
+      });
+    seat.graceTimer = setTimeout(drop, config.graceMs, seat);
+    seat.graceTimer.unref();
+  }
+
+  function accept(socket, code, address) {
+    perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
+    const conn = {
+      socket,
+      code,
+      address,
+      seat: null,
+      alive: true,
+      stale: false,
+      gapOf: createClockGap(),
+      tokens: config.messageBurst,
+      stamp: performance.now(),
+      strikes: 0,
+      helloTimer: setTimeout(
+        () => socket.close(closeCodes.helloTimeout, "hello"),
+        config.helloMs,
+      ),
+    };
+    conn.helloTimer.unref();
+    conns.add(conn);
     socket.on("pong", () => {
-      alive = true;
+      conn.alive = true;
     });
-    const pulse = setInterval(() => {
-      if (!alive) return socket.terminate();
-      alive = false;
-      socket.ping();
-    }, 30000);
-    pulse.unref();
-    socket.on("message", (raw) => {
-      let msg;
-      try {
-        msg = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-      if (!msg || typeof msg !== "object") return;
-      if (
-        msg.type === "visit" &&
-        phases.has(msg.phase) &&
-        Number.isFinite(msg.x) &&
-        Number.isFinite(msg.z)
-      ) {
-        guest.phase = msg.phase;
-        guest.x = Math.max(-100, Math.min(100, msg.x));
-        guest.z = Math.max(-100, Math.min(100, msg.z));
-        snapshot();
-      }
-      if (
-        msg.type === "greet" &&
-        Number.isInteger(msg.phrase) &&
-        phrases[msg.phrase] &&
-        Date.now() - lastGreeting > 1200
-      ) {
-        lastGreeting = Date.now();
-        broadcast({
-          type: "greeting",
-          id: guest.id,
-          name: guest.name,
-          phrase: phrases[msg.phrase],
-        });
-      }
-    });
+    socket.on("message", (raw) => receive(conn, raw));
     socket.on("error", () => socket.terminate());
-    socket.on("close", () => {
-      clearInterval(pulse);
-      visitors.delete(socket);
-      snapshot();
-    });
-  });
-  server.on("close", () => {
+    socket.on("close", () => depart(conn));
+  }
+
+  function onUpgrade(request, socket, head) {
+    let url;
+    try {
+      url = new URL(request.url ?? "/", "http://room.invalid");
+    } catch {
+      return socket.destroy();
+    }
+    if (url.pathname !== roomPath) {
+      if (server.listenerCount("upgrade") === 1) socket.destroy();
+      return;
+    }
+    const wanted = url.searchParams.get("room") || null;
+    const code = wanted === null ? null : parseRoomCode(wanted);
+    if (wanted !== null && code === null)
+      return refuseUpgrade(socket, 400, "Bad Request");
+    const address = addressOf(request);
+    if (
+      conns.size >= config.maxSockets ||
+      (perAddress.get(address) ?? 0) >= config.maxSocketsPerAddress
+    )
+      return refuseUpgrade(socket, 503, "Service Unavailable");
+    wss.handleUpgrade(request, socket, head, (ws) => accept(ws, code, address));
+  }
+
+  const ticker = setInterval(() => {
+    for (const hall of halls.values()) {
+      const events = reduce(hall.core, { type: "tick" }, config.now());
+      publishState(hall);
+      publishEvents(hall, events);
+    }
+  }, 1000 / tickHz);
+  ticker.unref();
+
+  const pulse = setInterval(() => {
+    for (const conn of conns) {
+      if (!conn.alive) {
+        conn.socket.terminate();
+        continue;
+      }
+      conn.alive = false;
+      conn.socket.ping();
+    }
+  }, config.heartbeatMs);
+  pulse.unref();
+
+  let closed = false;
+  function shutdown() {
+    if (closed) return;
+    closed = true;
+    delete server[attached];
+    clearInterval(ticker);
+    clearInterval(pulse);
     server.off("upgrade", onUpgrade);
-    room.close();
+    for (const seat of seats.values()) clearTimeout(seat.graceTimer);
+    for (const conn of conns) {
+      clearTimeout(conn.helloTimer);
+      conn.seat = null;
+      conn.socket.close(closeCodes.goingAway, "closing");
+    }
+    wss.close();
+  }
+
+  server.on("upgrade", onUpgrade);
+  server.on("close", shutdown);
+
+  server[attached] = wss;
+  return Object.assign(wss, {
+    shutdown,
+    stats: () => ({
+      rooms: halls.size,
+      guests: seats.size,
+      sockets: conns.size,
+    }),
   });
-  return room;
 }

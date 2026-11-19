@@ -1,0 +1,324 @@
+import contract from "./contract.json" with { type: "json" };
+import { dishIds } from "./dishes.js";
+import { guestActions, phrases } from "./room-core.js";
+import { readVisit } from "./visit.js";
+
+export { phrases, guestActions };
+
+export const protocolVersion = 1;
+export const tickHz = 12;
+export const roomPath = "/room";
+export const defaultName = "손님";
+
+export const limits = Object.freeze({
+  messageBytes: 1024,
+  nameLength: 12,
+  rawNameLength: 96,
+  graphemeUnits: 12,
+  coordinate: 500,
+  roomCodeLength: 24,
+});
+
+export const closeCodes = Object.freeze({
+  goingAway: 1001,
+  flood: 1008,
+  tooBig: 1009,
+  busy: 1013,
+  helloTimeout: 4000,
+  replaced: 4001,
+  bye: 4002,
+});
+
+const { body: bodies, scarf: scarves } = contract.guestLooks;
+const stoolCount = contract.world.stoolCount;
+const roomCodePattern = new RegExp(`^[a-z0-9-]{1,${limits.roomCodeLength}}$`);
+const tokenPattern = /^[A-Za-z0-9_-]{16,64}$/;
+const idPattern = /^[a-z0-9]{8,16}$/;
+
+const ok = (msg) => ({ ok: true, msg });
+const bad = (code) => ({ ok: false, code });
+const isRecord = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isCoordinate = (value) =>
+  Number.isFinite(value) && Math.abs(value) <= limits.coordinate;
+const isStool = (value) =>
+  Number.isInteger(value) && value >= 0 && value < stoolCount;
+const wrapYaw = (yaw) => Math.atan2(Math.sin(yaw), Math.cos(yaw));
+
+export function parseRoomCode(value) {
+  if (typeof value !== "string") return null;
+  const code = value.trim().toLowerCase();
+  return roomCodePattern.test(code) ? code : null;
+}
+
+const segmenter =
+  typeof Intl !== "undefined" && Intl.Segmenter
+    ? new Intl.Segmenter("ko", { granularity: "grapheme" })
+    : null;
+const graphemes = (text) =>
+  segmenter
+    ? Array.from(segmenter.segment(text), (part) => part.segment)
+    : Array.from(text);
+
+export function cleanName(value) {
+  const text = value
+    .normalize("NFC")
+    .replace(/[\s\p{Z}]+/gu, " ")
+    .replace(/[\p{Cc}\p{Cs}\p{Co}\p{Cn}]/gu, "")
+    .replace(/(?!\u200d)\p{Cf}/gu, "")
+    .replace(/ +/g, " ")
+    .trim();
+  const visible = graphemes(text)
+    .filter((part) => part.length <= limits.graphemeUnits)
+    .slice(0, limits.nameLength)
+    .join("")
+    .trim();
+  return visible || defaultName;
+}
+
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1)
+    h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+export function cleanLook(value, seed) {
+  const h = hash(seed);
+  return {
+    body: bodies.includes(value?.body) ? value.body : bodies[h % bodies.length],
+    scarf: scarves.includes(value?.scarf)
+      ? value.scarf
+      : scarves[(h >>> 8) % scarves.length],
+  };
+}
+
+function parseSpot(value) {
+  if (!isRecord(value)) return null;
+  if (!isCoordinate(value.x) || !isCoordinate(value.z)) return null;
+  if (!Number.isFinite(value.yaw)) return null;
+  return { x: value.x, z: value.z, yaw: wrapYaw(value.yaw) };
+}
+
+function parseCarry(value) {
+  if (!isRecord(value)) return null;
+  const visit = readVisit(value.visit);
+  if (!visit) return null;
+  if (value.stool !== null && value.stool !== undefined && !isStool(value.stool))
+    return null;
+  return { stool: value.stool ?? null, visit };
+}
+
+const parsers = {
+  hello(raw) {
+    if (raw.v !== undefined && raw.v !== protocolVersion) return bad("version");
+    if (typeof raw.token !== "string" || !tokenPattern.test(raw.token))
+      return bad("token");
+    if (raw.name !== undefined && typeof raw.name !== "string")
+      return bad("name");
+    if ((raw.name?.length ?? 0) > limits.rawNameLength) return bad("name");
+    if (raw.look !== undefined && !isRecord(raw.look)) return bad("look");
+    if (raw.id !== undefined && !(typeof raw.id === "string" && idPattern.test(raw.id)))
+      return bad("id");
+    const at = raw.at === undefined ? null : parseSpot(raw.at);
+    if (raw.at !== undefined && !at) return bad("at");
+    const carry = raw.carry === undefined ? null : parseCarry(raw.carry);
+    if (raw.carry !== undefined && !carry) return bad("carry");
+    if (raw.adopt !== undefined && typeof raw.adopt !== "boolean")
+      return bad("adopt");
+    return ok({
+      type: "hello",
+      token: raw.token,
+      id: raw.id ?? null,
+      name: cleanName(raw.name ?? ""),
+      look: cleanLook(raw.look, raw.token),
+      at,
+      carry,
+      adopt: raw.adopt === true,
+    });
+  },
+
+  move(raw) {
+    if (!isCoordinate(raw.x) || !isCoordinate(raw.z)) return bad("position");
+    if (!Number.isFinite(raw.yaw)) return bad("yaw");
+    if (typeof raw.moving !== "boolean") return bad("moving");
+    if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("time");
+    return ok({
+      type: "move",
+      x: raw.x,
+      z: raw.z,
+      yaw: wrapYaw(raw.yaw),
+      moving: raw.moving,
+      t: raw.t ?? null,
+    });
+  },
+
+  act(raw) {
+    if (!guestActions.includes(raw.action)) return bad("action");
+    const msg = { type: "act", action: raw.action };
+    if (raw.action === "sit") {
+      if (raw.stool !== undefined && raw.stool !== null && !isStool(raw.stool))
+        return bad("stool");
+      msg.stool = raw.stool ?? null;
+    }
+    if (raw.action === "choose") {
+      if (!dishIds.includes(raw.dish)) return bad("dish");
+      msg.dish = raw.dish;
+    }
+    return ok(msg);
+  },
+
+  say(raw) {
+    if (!Number.isInteger(raw.phrase) || !(raw.phrase in phrases))
+      return bad("phrase");
+    return ok({ type: "say", phrase: raw.phrase });
+  },
+
+  ping(raw) {
+    if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("ping");
+    return ok({ type: "ping", t: raw.t ?? 0 });
+  },
+
+  bye() {
+    return ok({ type: "bye" });
+  },
+};
+
+export function readClientMessage(value) {
+  if (!isRecord(value)) return bad("shape");
+  if (typeof value.type !== "string" || !Object.hasOwn(parsers, value.type))
+    return bad("type");
+  return parsers[value.type](value);
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+function toBytes(raw) {
+  if (typeof raw === "string") return encoder.encode(raw);
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  return ArrayBuffer.isView(raw) ? raw : null;
+}
+
+export function parseClientMessage(raw) {
+  if (typeof raw === "string" && raw.length > limits.messageBytes)
+    return bad("too-big");
+  const bytes = toBytes(raw);
+  if (!bytes) return bad("shape");
+  if (bytes.byteLength > limits.messageBytes) return bad("too-big");
+  let value;
+  try {
+    value = JSON.parse(typeof raw === "string" ? raw : decoder.decode(bytes));
+  } catch {
+    return bad("json");
+  }
+  return readClientMessage(value);
+}
+
+export function parseServerMessage(raw) {
+  try {
+    const value = JSON.parse(
+      typeof raw === "string" ? raw : decoder.decode(toBytes(raw)),
+    );
+    return isRecord(value) && typeof value.type === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export const inputFor = {
+  hello: (msg, id) => ({
+    type: "join",
+    id,
+    name: msg.name,
+    look: msg.look,
+    at: msg.at,
+    carry: msg.carry,
+  }),
+  move: (msg, id, at) => ({
+    type: "move",
+    id,
+    x: msg.x,
+    z: msg.z,
+    yaw: msg.yaw,
+    moving: msg.moving,
+    at,
+  }),
+  act: (msg, id) => ({
+    type: "act",
+    id,
+    action: msg.action,
+    stool: msg.stool,
+    dish: msg.dish,
+  }),
+  say: (msg, id) => ({ type: "say", id, phrase: msg.phrase }),
+};
+
+export function createClockGap({ drift = 0.25, snap = 500 } = {}) {
+  let gap = null;
+  return (sample) => {
+    gap =
+      gap === null || sample - gap > snap
+        ? sample
+        : Math.min(sample, gap + drift);
+    return gap;
+  };
+}
+
+export const poseTime = (msg, now, gapOf) =>
+  msg.t === null ? now : msg.t + gapOf(now - msg.t);
+
+export const publicRules = ({ cookMs, serveMs, greetMs, biteMs, sayMs }) => ({
+  cookMs,
+  serveMs,
+  greetMs,
+  biteMs,
+  sayMs,
+});
+
+export const toClient = {
+  welcome: ({ id, room, resumed, moved, rules, state }) => ({
+    type: "welcome",
+    v: protocolVersion,
+    id,
+    room,
+    resumed,
+    moved,
+    rules: publicRules(rules),
+    serverTime: state.serverTime,
+    state,
+  }),
+  state: (state) => ({ type: "state", state }),
+  event: (event) => ({ type: "event", event }),
+  pong: (t, serverTime) => ({ type: "pong", t, serverTime }),
+  error: (code) => ({ type: "error", code }),
+};
+
+export const toServer = {
+  hello: ({ name, look, token, id, at, carry, adopt }) => ({
+    type: "hello",
+    v: protocolVersion,
+    name,
+    look,
+    token,
+    ...(id ? { id } : {}),
+    ...(at ? { at } : {}),
+    ...(carry ? { carry } : {}),
+    ...(adopt ? { adopt } : {}),
+  }),
+  move: ({ x, z, yaw, moving, t }) => ({ type: "move", x, z, yaw, moving, t }),
+  act: (action, payload = {}) => ({ type: "act", action, ...payload }),
+  say: (phrase) => ({ type: "say", phrase }),
+  ping: (t) => ({ type: "ping", t }),
+  bye: () => ({ type: "bye" }),
+};
+
+export function socketUrl(address, room) {
+  const url = new URL(address);
+  url.protocol = { "https:": "wss:", "http:": "ws:" }[url.protocol] ?? url.protocol;
+  url.hash = "";
+  if (room) url.searchParams.set("room", room);
+  return url.href;
+}
+
+export const roomUrl = (page, room) => socketUrl(new URL(roomPath, page), room);

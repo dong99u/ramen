@@ -1,0 +1,554 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import { attachRoom } from "../room.js";
+import { connectRoom, phrases } from "../src/net/room-client.js";
+import { fullBowl } from "../shared/dishes.js";
+import { stoolSpots } from "../shared/room-core.js";
+
+const fast = {
+  cookMs: 120,
+  serveMs: 40,
+  greetMs: 40,
+  biteMs: 30,
+  sayMs: 20,
+};
+const tuning = {
+  offlineAfterMs: 250,
+  retryMinMs: 30,
+  retryMaxMs: 80,
+  pingMs: 40,
+};
+const look = { body: "b", scarf: "#3f6f8f" };
+
+async function freePort() {
+  const probe = createServer();
+  probe.listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  probe.close();
+  await once(probe, "close");
+  return port;
+}
+
+async function openCart(t, { port = 0, ...options } = {}) {
+  const server = createServer();
+  const rooms = attachRoom(server, { rules: fast, graceMs: 5000, ...options });
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    rooms.shutdown();
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  };
+  t.after(stop);
+  return {
+    rooms,
+    port: server.address().port,
+    url: `ws://127.0.0.1:${server.address().port}/room`,
+    stop,
+    dropSockets() {
+      for (const socket of rooms.clients) socket.terminate();
+    },
+  };
+}
+
+function player(t, options = {}) {
+  const client = connectRoom({ name: "손님", look, rules: fast, tuning, ...options });
+  const p = {
+    client,
+    events: [],
+    statuses: [client.status],
+    states: 0,
+    of: (kind) => p.events.filter((event) => event.kind === kind),
+    me: () => client.state.guests.find((guest) => guest.id === client.id),
+    seen: (id) => client.state.guests.find((guest) => guest.id === id),
+    async until(predicate, label, ms = 4000) {
+      const deadline = performance.now() + ms;
+      for (;;) {
+        const value = predicate();
+        if (value) return value;
+        if (performance.now() > deadline)
+          throw Error(`기다리다 시간 초과: ${label} (${client.status})`);
+        await sleep(4);
+      }
+    },
+    event: (kind, count = 1, id) =>
+      p.until(
+        () => p.events.filter((e) => e.kind === kind && (!id || e.id === id))[count - 1],
+        `${kind} ×${count}`,
+      ),
+    status: (wanted) => p.until(() => client.status === wanted, wanted),
+    walkTo(stool) {
+      client.move({ x: stoolSpots[stool].x, z: 2, yaw: Math.PI, moving: false });
+    },
+    async sit(stool) {
+      p.walkTo(stool);
+      client.act("sit", { stool });
+      return p.until(() => p.me()?.stool === stool, "앉기");
+    },
+    async eat(times = 1) {
+      for (let n = 0; n < times; n += 1) {
+        const before = p.of("bite").filter((e) => e.id === client.id).length;
+        client.act("eat");
+        await p.until(
+          () => p.of("bite").filter((e) => e.id === client.id).length > before,
+          "한 입",
+        );
+        await sleep(fast.biteMs + 8);
+      }
+    },
+  };
+  client.on("event", (event) => p.events.push(event));
+  client.on("status", (status) => p.statuses.push(status));
+  client.on("state", () => {
+    p.states += 1;
+  });
+  t.after(() => client.close());
+  return p;
+}
+
+test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문을 본다", async (t) => {
+  const cart = await openCart(t);
+  const a = player(t, { name: "  하루  ", room: "duo", url: cart.url });
+
+  assert.equal(a.client.status, "connecting");
+  assert.equal(a.client.id, null);
+  assert.deepEqual(a.client.state.guests, []);
+  assert.deepEqual(a.client.state.stools, Array(6).fill(null));
+  assert.equal(a.client.state.owner.mode, "idle");
+  assert.equal(a.client.sample("nobody"), null);
+
+  await a.status("online");
+  assert.match(a.client.id, /^[a-z0-9]{8,16}$/);
+  assert.equal(a.client.room, "duo");
+  assert.equal(a.client.state.room, "duo");
+  assert.deepEqual(Object.keys(a.client.state), [
+    "room",
+    "guests",
+    "stools",
+    "owner",
+    "queue",
+    "serverTime",
+  ]);
+  assert.equal(a.me().name, "하루");
+  assert.deepEqual(a.me().look, look);
+  assert.deepEqual(a.me().visit, { phase: "street", dish: "shoyu", remaining: 5 });
+  assert.equal(a.client.rules.biteMs, fast.biteMs);
+  assert.ok(Math.abs(a.client.serverNow() - Date.now()) < 200);
+
+  const b = player(t, { name: "유키", room: "duo", url: cart.url });
+  await b.status("online");
+  assert.notEqual(b.client.id, a.client.id);
+  const joined = await a.event("joined", 1, b.client.id);
+  assert.equal(joined.name, "유키");
+  assert.equal(a.client.state.guests.length, 2);
+
+  let muted = 0;
+  const off = b.client.on("event", () => {
+    muted += 1;
+  });
+  assert.equal(typeof off, "function");
+  off();
+  b.client.on("event", () => {
+    throw Error("듣는 쪽 오류가 연결을 망가뜨리면 안 된다");
+  });
+  const quietConsole = t.mock.method(console, "error", () => {});
+
+  await a.sit(2);
+  assert.equal((await b.event("sat", 1, a.client.id)).stool, 2);
+  assert.equal(muted, 0);
+  assert.ok(quietConsole.mock.callCount() > 0);
+  assert.equal(b.client.state.stools[2], a.client.id);
+  await b.until(() => b.client.sample(a.client.id).z === stoolSpots[2].z, "앉은 자리");
+  assert.deepEqual(b.client.sample(a.client.id), {
+    x: stoolSpots[2].x,
+    z: stoolSpots[2].z,
+    yaw: b.seen(a.client.id).yaw,
+    moving: false,
+  });
+
+  a.client.act("choose", { dish: "kimchi" });
+  await b.until(() => b.seen(a.client.id).visit.dish === "kimchi", "고른 메뉴");
+  a.client.act("order");
+  assert.equal((await b.event("cooking", 1, a.client.id)).dish, "kimchi");
+  assert.equal(b.client.state.owner.mode, "cooking");
+  assert.ok(b.client.state.owner.until > b.client.state.serverTime);
+  await b.event("served", 1, a.client.id);
+  await a.eat(fullBowl);
+  await b.event("finished", 1, a.client.id);
+  assert.deepEqual(
+    b.of("bite").map((bite) => [bite.remaining, bite.sip]),
+    [
+      [4, false],
+      [3, false],
+      [2, false],
+      [1, false],
+      [0, true],
+    ],
+  );
+
+  a.client.say(1);
+  const said = await b.event("said", 1, a.client.id);
+  assert.equal(said.phrase, 1);
+  assert.equal(said.text, phrases[1]);
+
+  a.client.act("fly");
+  a.client.act("stand");
+  await b.event("stood", 1, a.client.id);
+  a.client.close();
+  await b.event("left", 1, a.client.id);
+  assert.equal(b.client.state.guests.length, 1);
+  assert.deepEqual(b.client.state.stools, Array(6).fill(null));
+});
+
+test("걷는 손님의 위치는 12Hz로 보내지고 받는 쪽에서 매끄럽게 이어진다", async (t) => {
+  const cart = await openCart(t);
+  const sent = [];
+  class CountingSocket extends WebSocket {
+    send(data) {
+      sent.push(JSON.parse(data));
+      super.send(data);
+    }
+  }
+  const walker = player(t, { url: cart.url, room: "walk", WebSocket: CountingSocket });
+  const watcher = player(t, { url: cart.url, room: "walk" });
+  await walker.status("online");
+  await watcher.status("online");
+  const id = walker.client.id;
+  await watcher.until(() => watcher.seen(id), "걷는 손님 보임");
+  const start = walker.me();
+
+  const speed = 2;
+  const spanMs = 900;
+  const samples = [];
+  const began = performance.now();
+  let pose = { x: start.x, z: start.z, yaw: Math.PI, moving: true };
+  while (performance.now() - began < spanMs) {
+    const elapsed = performance.now() - began;
+    pose = { ...pose, z: start.z - (speed * elapsed) / 1000 };
+    walker.client.move(pose);
+    samples.push({ at: elapsed, ...watcher.client.sample(id, performance.now()), truth: pose.z });
+    await sleep(8);
+  }
+  const moves = sent.filter((message) => message.type === "move");
+  assert.ok(moves.length >= 7 && moves.length <= 13, "보낸 걸음 " + moves.length);
+  assert.deepEqual(walker.client.sample(id), pose, "내 위치는 내가 보낸 그대로");
+
+  const steady = samples.filter((sample) => sample.at > 350);
+  assert.ok(steady.every((sample) => sample.moving), "걷는 동안에는 걷는 중으로 보인다");
+  const gaps = steady.map((sample) => sample.z - sample.truth);
+  assert.ok(
+    gaps.every((gap) => gap > 0.05 && gap < 0.9),
+    "조금 뒤에서 따라온다: " + gaps.map((gap) => gap.toFixed(2)).join(" "),
+  );
+  let stalls = 0;
+  for (let n = 1; n < steady.length; n += 1) {
+    const step = steady[n - 1].z - steady[n].z;
+    const span = steady[n].at - steady[n - 1].at;
+    assert.ok(step >= -1e-6, "뒤로 튀지 않는다");
+    assert.ok(step <= (speed * span) / 1000 + 0.3, "앞으로 튀지 않는다: " + step);
+    if (step === 0) stalls += 1;
+  }
+  assert.ok(stalls <= steady.length / 3, "멈칫한 프레임 " + stalls + "/" + steady.length);
+
+  const stop = { ...pose, z: pose.z - 0.05, moving: false };
+  walker.client.move(stop);
+  await sleep(400);
+  const { t: sentAt, ...lastMove } = sent.filter((message) => message.type === "move").at(-1);
+  assert.deepEqual(lastMove, { type: "move", ...stop });
+  assert.ok(Number.isInteger(sentAt));
+  const rest = watcher.client.sample(id, performance.now());
+  assert.ok(Math.abs(rest.z - stop.z) < 0.002);
+  assert.equal(rest.moving, false);
+});
+
+test("연결이 잠깐 끊겨도 같은 방, 같은 자리로 돌아온다", async (t) => {
+  const cart = await openCart(t);
+  const a = player(t, { url: cart.url });
+  const b = player(t, { url: cart.url });
+  await a.status("online");
+  await b.status("online");
+  const { id, room } = a.client;
+  assert.equal(b.client.room, room);
+  await a.sit(1);
+  a.client.act("order");
+  await a.event("served");
+  await a.eat(2);
+
+  cart.dropSockets();
+  await a.status("connecting");
+  a.client.act("eat");
+  assert.equal(a.of("refused").at(-1).reason, "connecting");
+  await a.status("online");
+  await b.status("online");
+
+  assert.deepEqual(a.statuses, ["connecting", "online", "connecting", "online"]);
+  assert.equal(a.client.id, id);
+  assert.equal(a.client.room, room);
+  assert.equal(a.me().stool, 1);
+  assert.deepEqual(a.me().visit, { phase: "served", dish: "shoyu", remaining: 3 });
+  assert.equal(b.seen(id).stool, 1);
+  assert.deepEqual(b.of("left"), [], "잠깐 끊긴 손님은 떠난 것으로 보이지 않는다");
+  await a.eat(1);
+  await b.until(() => b.seen(id).visit.remaining === 2, "이어서 먹기");
+});
+
+test("서버가 없으면 혼자서도 방문 전체를 끝까지 할 수 있다", async (t) => {
+  const port = await freePort();
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "solo" });
+  await p.status("offline");
+  assert.deepEqual(p.statuses, ["connecting", "offline"]);
+  assert.match(p.client.id, /^[a-z0-9]{8,16}$/);
+  assert.equal(p.client.room, null, "오프라인에서는 초대할 방이 없다");
+  await p.until(() => p.me(), "내 손님");
+  assert.equal(p.me().visit.phase, "street");
+  assert.ok(Math.abs(p.client.serverNow() - Date.now()) < 50);
+
+  p.walkTo(3);
+  await p.event("greeted");
+  p.client.act("sit", { stool: 3 });
+  assert.equal((await p.event("sat")).stool, 3);
+  p.client.act("choose", { dish: "tantan" });
+  p.client.act("order");
+  await p.event("cooking");
+  assert.equal(p.client.state.owner.mode, "cooking");
+  await p.event("serving");
+  assert.equal((await p.event("served")).dish, "tantan");
+  await p.eat(fullBowl);
+  assert.deepEqual(
+    p.of("bite").map((bite) => bite.sip),
+    [false, false, false, false, true],
+  );
+  await p.event("finished");
+  p.client.say(0);
+  assert.equal((await p.event("said")).text, phrases[0]);
+  p.client.act("stand");
+  await p.event("stood");
+  assert.deepEqual(p.client.state.stools, Array(6).fill(null));
+  assert.equal(p.me().visit.phase, "street");
+
+  const noNetwork = player(t, {});
+  assert.equal(noNetwork.client.status, "offline", "주소가 없으면 곧바로 혼자 논다");
+  await noNetwork.until(() => noNetwork.me(), "내 손님");
+});
+
+test("혼자 먹던 손님은 서버가 돌아오면 먹던 그릇 그대로 온라인 방에 합류한다", async (t) => {
+  const port = await freePort();
+  const url = `ws://127.0.0.1:${port}/room`;
+  const a = player(t, { url, room: "comeback", name: "먼저 온 손님" });
+  await a.status("offline");
+  await a.sit(3);
+  a.client.act("choose", { dish: "miso" });
+  a.client.act("order");
+  await a.event("served");
+  await a.eat(2);
+  const offlineId = a.client.id;
+
+  const cart = await openCart(t, { port });
+  await a.status("online");
+  assert.equal(a.client.id, offlineId, "아이디가 바뀌지 않아 아바타가 이어진다");
+  assert.equal(a.client.room, "comeback");
+  assert.equal(a.me().stool, 3);
+  assert.deepEqual(a.me().visit, { phase: "served", dish: "miso", remaining: 3 });
+  assert.equal(cart.rooms.stats().guests, 1);
+
+  const b = player(t, { url, room: "comeback", name: "나중 온 손님" });
+  await b.status("online");
+  await b.until(() => b.seen(offlineId), "먼저 온 손님이 보인다");
+  assert.equal(b.seen(offlineId).stool, 3);
+  assert.equal(b.seen(offlineId).visit.remaining, 3);
+  await a.eat(1);
+  await b.until(() => b.seen(offlineId).visit.remaining === 2, "온라인에서 이어 먹기");
+  assert.deepEqual(a.statuses, ["connecting", "offline", "online"]);
+  assert.deepEqual(
+    a.events
+      .filter((event) => event.id === offlineId && ["joined", "sat"].includes(event.kind))
+      .map((event) => event.kind),
+    ["joined", "sat"],
+    "방이 바뀌어도 내 입장과 착석 소식은 한 번만 온다",
+  );
+});
+
+test("끊긴 사이 혼자 일어선 손님은 돌아와서도 일어선 그대로다", async (t) => {
+  const cart = await openCart(t);
+  const a = player(t, {
+    url: cart.url,
+    room: "adopt",
+    tuning: { ...tuning, offlineAfterMs: 120, retryMinMs: 700, retryMaxMs: 700 },
+  });
+  const b = player(t, { url: cart.url, room: "adopt" });
+  await a.status("online");
+  await b.status("online");
+  const id = a.client.id;
+  await a.sit(0);
+  a.client.act("order");
+  await a.event("served");
+  await b.until(() => b.seen(id)?.visit.phase === "served", "먹는 모습");
+
+  for (const socket of cart.rooms.clients) socket.terminate();
+  await a.status("offline");
+  assert.equal(a.me().stool, 0, "혼자 도는 방으로 자리째 넘어온다");
+  await a.eat(1);
+  a.client.act("stand");
+  await a.event("stood");
+  a.client.move({ x: 0, z: 3.5, yaw: 0, moving: false });
+
+  await a.status("online");
+  await b.status("online");
+  assert.equal(a.client.id, id);
+  assert.equal(cart.rooms.stats().guests, 2, "예전 자리의 유령이 남지 않는다");
+  await a.until(() => a.me()?.z === 3.5, "걸어 나온 자리");
+  assert.equal(a.me().stool, null);
+  assert.equal(a.me().visit.phase, "street");
+  await b.until(() => b.seen(id)?.stool === null && b.seen(id).z === 3.5, "일어선 모습");
+  assert.deepEqual(b.client.state.stools, Array(6).fill(null));
+});
+
+test("서버가 식사 중에 재시작해도 혼자 이어 먹다가 다시 합류한다", async (t) => {
+  const port = await freePort();
+  const url = `ws://127.0.0.1:${port}/room`;
+  const first = await openCart(t, { port });
+  const a = player(t, { url, room: "restart" });
+  await a.status("online");
+  const id = a.client.id;
+  await a.sit(4);
+  a.client.act("choose", { dish: "tonkotsu" });
+  a.client.act("order");
+  await a.event("served");
+  await a.eat(1);
+
+  await first.stop();
+  await a.status("connecting");
+  await a.status("offline");
+  assert.equal(a.client.id, id);
+  assert.equal(a.me().stool, 4);
+  assert.deepEqual(a.me().visit, { phase: "served", dish: "tonkotsu", remaining: 4 });
+  await a.eat(1);
+  assert.equal(a.me().visit.remaining, 3);
+
+  await openCart(t, { port });
+  await a.status("online");
+  assert.equal(a.client.id, id);
+  assert.equal(a.client.room, "restart");
+  assert.equal(a.me().stool, 4);
+  assert.deepEqual(a.me().visit, { phase: "served", dish: "tonkotsu", remaining: 3 });
+  assert.deepEqual(a.statuses, [
+    "connecting",
+    "online",
+    "connecting",
+    "offline",
+    "online",
+  ]);
+  await a.eat(3);
+  await a.event("finished");
+});
+
+async function scriptedVisit(p) {
+  const { client } = p;
+  await p.until(() => p.me(), "내 손님");
+  client.act("eat");
+  await p.event("refused", 1);
+  client.act("sit", { stool: 4 });
+  await p.event("refused", 2);
+  client.move({ x: stoolSpots[4].x, z: 2, yaw: Math.PI, moving: true });
+  await p.event("greeted");
+  client.act("sit", { stool: 4 });
+  await p.event("sat");
+  client.act("sit", { stool: 1 });
+  await p.event("refused", 3);
+  client.say(2);
+  await p.event("said");
+  client.act("choose", { dish: "tonkotsu" });
+  client.act("choose", { dish: "ice-cream" });
+  client.act("order");
+  await p.event("served");
+  await p.eat(fullBowl);
+  client.act("eat");
+  await p.event("refused", 4);
+  client.act("again");
+  client.act("choose", { dish: "miso" });
+  client.act("order");
+  await p.event("served", 2);
+  await p.eat(1);
+  client.act("stand");
+  await p.event("stood");
+  await sleep(120);
+  const me = p.me();
+  return {
+    events: p.events.map(({ t: _t, wait: _wait, ...event }) => ({
+      ...event,
+      id: event.id === client.id ? "me" : event.id,
+      ...(event.only ? { only: "me" } : {}),
+    })),
+    me: { ...me, id: "me", t: 0 },
+    stools: client.state.stools,
+    owner: client.state.owner,
+    queue: client.state.queue,
+  };
+}
+
+test("서버 방과 혼자 도는 방은 같은 입력에 같은 이벤트를 낸다", async (t) => {
+  const cart = await openCart(t);
+  const online = player(t, { url: cart.url, room: "parity", name: "같은 손님" });
+  await online.status("online");
+  const port = await freePort();
+  const offline = player(t, {
+    url: `ws://127.0.0.1:${port}/room`,
+    room: "parity",
+    name: "같은 손님",
+  });
+  await offline.status("offline");
+
+  const [served, alone] = await Promise.all([
+    scriptedVisit(online),
+    scriptedVisit(offline),
+  ]);
+  assert.deepEqual(
+    served.events.map((event) => event.kind),
+    [
+      "joined",
+      "refused",
+      "refused",
+      "greeted",
+      "sat",
+      "refused",
+      "said",
+      "ordered",
+      "cooking",
+      "serving",
+      "served",
+      ...Array(fullBowl).fill("bite"),
+      "finished",
+      "refused",
+      "ordered",
+      "cooking",
+      "serving",
+      "served",
+      "bite",
+      "stood",
+    ],
+  );
+  assert.deepEqual(alone.events, served.events);
+  assert.deepEqual({ ...alone.me, x: 0, z: 0 }, { ...served.me, x: 0, z: 0 });
+  assert.ok(Math.hypot(alone.me.x - served.me.x, alone.me.z - served.me.z) < 0.002);
+  assert.deepEqual(alone.stools, served.stools);
+  assert.deepEqual(alone.owner, served.owner);
+  assert.deepEqual(alone.queue, served.queue);
+});
+
+test("쓸 수 없는 방 코드는 버리고 공개 방으로 들어간다", async (t) => {
+  const cart = await openCart(t);
+  const p = player(t, { url: cart.url, room: "Bad Code!" });
+  await p.status("online");
+  assert.match(p.client.room, /^yatai-[a-z0-9]{4}$/);
+  const q = player(t, { url: cart.url });
+  await q.status("online");
+  assert.equal(q.client.room, p.client.room);
+});

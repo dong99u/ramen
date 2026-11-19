@@ -1,0 +1,352 @@
+{
+  "units": "meters, three.js axes: +Y up, the cart faces +Z, guests approach from +Z. Blender scripts author in Blender axes and rely on the glTF exporter's +Y-up conversion.",
+  "models": {
+    "alley": "/models/alley.glb",
+    "yatai": "/models/yatai.glb",
+    "owner": "/models/owner.glb",
+    "ramen": "/models/ramen.glb",
+    "guest_a": "/models/guest_a.glb",
+    "guest_b": "/models/guest_b.glb",
+    "guest_c": "/models/guest_c.glb",
+    "guest_d": "/models/guest_d.glb"
+  },
+  "world": {
+    "stoolCount": 6,
+    "stoolX": [
+      -1.75,
+      -1.05,
+      -0.35,
+      0.35,
+      1.05,
+      1.75
+    ],
+    "stoolZ": 1.15,
+    "seatHeight": 0.68,
+    "counterTop": 0.98,
+    "counter": {
+      "minX": -2.4,
+      "maxX": 2.4,
+      "minZ": 0.25,
+      "maxZ": 0.75
+    },
+    "bowlZ": 0.5,
+    "ownerLaneZ": -0.3,
+    "cookSpot": [
+      -0.95,
+      0,
+      -0.55
+    ],
+    "canopy": {
+      "minX": -3,
+      "maxX": 3,
+      "minZ": -1.9,
+      "maxZ": 2.4,
+      "eaveY": 2.25,
+      "ridgeY": 2.75
+    },
+    "norenZ": 2,
+    "cartBody": {
+      "minX": -2.6,
+      "maxX": 2.6,
+      "minZ": -1.7,
+      "maxZ": 0.75
+    },
+    "pocket": {
+      "minX": -5,
+      "maxX": 5,
+      "minZ": -3.2,
+      "maxZ": 4.5
+    },
+    "alleyRun": {
+      "minX": -2.6,
+      "maxX": 2.6,
+      "minZ": 4.5,
+      "maxZ": 26
+    },
+    "spawnZ": [
+      19,
+      23
+    ],
+    "greetRadius": 5.5,
+    "notes": {
+      "cartBody": "A walk collider only. The real cart front panel is at z of about 0.47 and the counter overhangs it by 0.28 m, so seated guests' knees go under the counter. Do not model a solid front at maxZ.",
+      "ownerLaneZ": "owner_idle sits on this line. The client rests the owner 0.2 m behind it, because his idle and wipe clips reach 0.71 to 0.80 m ahead of his feet, and slides him along the counter (see ownerRestX in src/present/tables.js)."
+    }
+  },
+  "nodes": {
+    "alley": {
+      "required": [
+        "spawn_0",
+        "spawn_1",
+        "spawn_2",
+        "spawn_3",
+        "spawn_4",
+        "spawn_5",
+        "spawn_6",
+        "spawn_7"
+      ],
+      "prefixes": {
+        "col_": "Invisible box meshes. The client reads each one's world-space oriented box as a walk collider, then hides it. Cover every wall, pole, planter, vending machine and prop a guest could walk into.",
+        "light_": "Empties that mark practical lights. glTF extras: { color:[r,g,b] linear 0..1, intensity: candela-ish relative number 0..10, range: meters, flicker: 0..1, shadow: 0|1 }. An anchor must sit inside a visible lamp: the client lights rain and mist around every anchor, so a free-floating one shows as a glare ball. The light takes the flicker channel of the glowing mesh it sits in.",
+        "puddle_": "Flat puddle meshes lying 2 mm above the ground, material M_puddle. Keep each puddle a separate, roughly convex mesh: the client feathers the shore from the mesh bounding box.",
+        "drip_": "Empties at roof edges, gutters and awnings where rain drips fall from."
+      },
+      "notes": {
+        "extensions": "alley.glb requires KHR_mesh_quantization. Wood is exported as <mesh>_grain_x|y|z nodes. Gutter water uses puddle_gutter_0..3."
+      }
+    },
+    "yatai": {
+      "required": [
+        "seat_0",
+        "seat_1",
+        "seat_2",
+        "seat_3",
+        "seat_4",
+        "seat_5",
+        "bowl_0",
+        "bowl_1",
+        "bowl_2",
+        "bowl_3",
+        "bowl_4",
+        "bowl_5",
+        "owner_idle",
+        "owner_cook",
+        "pot_steam_0",
+        "pot_steam_1",
+        "kettle_steam",
+        "menu_shoyu",
+        "menu_miso",
+        "menu_tantan",
+        "menu_tonkotsu",
+        "menu_kimchi",
+        "noren",
+        "entry"
+      ],
+      "notes": {
+        "seat_i": "Empty at the top centre of stool i, its local -Z pointing at the counter.",
+        "bowl_i": "Empty on the counter top in front of stool i, where the bowl's foot rests.",
+        "owner_idle": "Empty on the ground where the owner stands, local +Z facing the guests.",
+        "owner_cook": "Empty on the ground at the stove, local forward facing the pots.",
+        "pot_steam_*": "Empties at the liquid surface of the broth pot (0) and the noodle boiler (1).",
+        "menu_<dishId>": "A hanging wooden menu plaque mesh per dish on the back wall, about 0.16 x 0.48 m, front face +Z, with its own UV island 0..1 on the front face so the client can draw the dish name on it. Evenly spaced and readable from the stools.",
+        "noren": "The split curtain mesh, one object, material M_cloth_noren, UVs running 0..1 top to bottom per panel so the client can sway the hem. Vertex colour red channel = 0 at the rod, 1 at the hem.",
+        "entry": "Empty on the ground just outside the noren, centre."
+      },
+      "prefixes": {
+        "col_": "Same as alley.",
+        "light_": "Same as alley. Lanterns, bare bulbs, stove glow.",
+        "lantern_": "Paper lantern meshes, material M_paper_lantern, emissive. light_lantern_big and two light_string_ anchors sit inside lantern meshes, so lantern_ meshes never cast shadows.",
+        "drip_": "Same as alley, along the canopy eaves."
+      }
+    },
+    "ramen": {
+      "required": [
+        "dish_shoyu",
+        "dish_miso",
+        "dish_tantan",
+        "dish_tonkotsu",
+        "dish_kimchi",
+        "chopsticks",
+        "renge",
+        "noodle_clump"
+      ],
+      "notes": {
+        "dish_<id>": "A group whose origin is the centre of the bowl's foot. Children: `bowl` (porcelain, with a real inner cavity and foot ring), `broth` (a disc at the liquid surface, UV 0..1 planar, material M_broth_<id>), `noodles` (the visible noodle nest breaking the surface), and toppings named `top_<order>_<name>` where order 1..N is the order they are eaten in. Bowl outer diameter 0.21 to 0.23 m, height 0.085 to 0.095 m.",
+        "chopsticks": "A pair of wooden chopsticks, origin at the grip point, tips along -Z, 0.225 m long. Two child meshes `stick_a`, `stick_b` so the client can pinch them.",
+        "renge": "A ceramic ramen spoon, origin at the handle grip.",
+        "noodle_clump": "A small tangle of noodles as held between chopstick tips, origin at the pinch point. The client hangs procedural strands below it.",
+        "broth": "The broth disc is opaque and `noodles` is cut just below it, so nothing exists under the surface to reveal."
+      }
+    },
+    "character": {
+      "bones": [
+        "Hips",
+        "Spine",
+        "Chest",
+        "Neck",
+        "Head",
+        "Shoulder.L",
+        "UpperArm.L",
+        "LowerArm.L",
+        "Hand.L",
+        "Shoulder.R",
+        "UpperArm.R",
+        "LowerArm.R",
+        "Hand.R",
+        "UpperLeg.L",
+        "LowerLeg.L",
+        "Foot.L",
+        "UpperLeg.R",
+        "LowerLeg.R",
+        "Foot.R"
+      ],
+      "sockets": {
+        "socket_hand_R": "Child of Hand.R at the pinch point, used for chopsticks. -Z runs down the chopsticks toward the tips, +Y out of the back of the hand.",
+        "socket_hand_L": "Child of Hand.L at the palm centre, same axes as socket_hand_R, used for the bowl and spoon.",
+        "socket_mouth": "Child of Head at the lips, +Z out of the face. Breath vapour and the end point of a bite.",
+        "socket_head_top": "Child of Head, 0.12 m above the crown. Name tag and speech bubble."
+      },
+      "morphs": [
+        "blink",
+        "smile",
+        "mouth_open"
+      ],
+      "height": {
+        "guest": 1.68,
+        "owner": 1.72
+      },
+      "facing": "Rest pose faces +Z in three.js axes, feet on y=0, origin between the feet.",
+      "notes": {
+        "tracks": "Every clip carries rotation tracks only, plus Hips translation and the Prop.* scales. `wave` carries only the right arm chain, so layering it does not override the body.",
+        "props": "The owner carries Prop_tebo, Prop_ladle, Prop_sticks and Prop_cloth on Prop.* bones. Every owner clip keys their scale (0.001 hidden, 1 shown).",
+        "mouth": "Every character has a Face_mouth mesh (material M_character_mouth) that only has area while mouth_open is above 0.",
+        "baked": "sip and the seated poses are baked against the bowl path in src/ramen/eating.js and the yatai stool rung. If either changes, rebuild with new constants in tools/blender/characters/anim.py and clips.py."
+      }
+    }
+  },
+  "clips": {
+    "guest": {
+      "idle": {
+        "loop": true
+      },
+      "shiver": {
+        "loop": true,
+        "note": "Cold idle outdoors: shoulders up, rubbing hands, small bounce."
+      },
+      "walk": {
+        "loop": true,
+        "note": "In place, 1.25 m/s stride, period about 1.0 s."
+      },
+      "sit_down": {
+        "loop": false,
+        "note": "From standing at the stool to seated. The root stays put; the client moves the object."
+      },
+      "sit_idle": {
+        "loop": true,
+        "note": "Seated, forearms resting near the counter edge."
+      },
+      "eat": {
+        "loop": false,
+        "duration": 2.6,
+        "note": "Seated. Right hand lowers chopsticks into the bowl by 0.5 s, lifts noodles to socket_mouth by 1.2 s, slurp with head dipped until 2.0 s, returns to sit_idle pose by 2.6 s."
+      },
+      "sip": {
+        "loop": false,
+        "duration": 3,
+        "note": "Seated. Both hands raise the bowl to the mouth, head tilts back, lowers again."
+      },
+      "wave": {
+        "loop": false,
+        "note": "Upper body only friendly wave, works standing or seated."
+      },
+      "satisfied": {
+        "loop": false,
+        "note": "Seated, leans back, breathes out, small smile."
+      },
+      "stand_up": {
+        "loop": false
+      }
+    },
+    "owner": {
+      "idle": {
+        "loop": true,
+        "note": "Standing behind the counter, weight shifts, hands on the counter edge."
+      },
+      "wipe": {
+        "loop": true,
+        "note": "Wiping the counter with a cloth."
+      },
+      "greet": {
+        "loop": false,
+        "note": "Looks up, big smile, raises a hand, small bow."
+      },
+      "cook": {
+        "loop": true,
+        "note": "At the stove: shakes the noodle strainer, ladles broth."
+      },
+      "plate": {
+        "loop": false,
+        "note": "At the stove: places toppings in the bowl with chopsticks."
+      },
+      "serve": {
+        "loop": false,
+        "duration": 2,
+        "note": "Both hands set a bowl down on the counter in front, at 1.0 s the bowl touches the counter."
+      },
+      "bow": {
+        "loop": false,
+        "note": "Thank-you bow."
+      },
+      "walk": {
+        "loop": true,
+        "note": "Side-step capable short walk behind the counter with the arms held in the bowl-carry pose. Played while a bowl is in his hands."
+      },
+      "walk_free": {
+        "loop": true,
+        "note": "The same gait with the arms swinging. Played when his hands are empty."
+      }
+    }
+  },
+  "materials": {
+    "note": "Blender gives every material slot one of these names (exact name or prefix plus a free suffix). Each still gets a sensible Principled BSDF base colour, roughness, metalness and any image texture, so the GLB looks right before the client upgrades it. The client replaces or augments by name. Optional mesh extras the client reads: grain: \"x\"|\"y\"|\"z\" for the wood grain axis of M_wood_* (default is the mesh longest side, so keep planks that run different ways in separate meshes); brushAxis: \"x\"|\"y\"|\"z\" for the spin axis of M_metal_steel and M_metal_brass (default y). The `grain` hint is written to both node extras and mesh extras, because a multi-material node loads as a Group and only mesh extras reach the child meshes.",
+    "names": {
+      "M_wood_cart": "Aged cedar/pine planks of the cart, oiled, worn edges.",
+      "M_wood_counter": "The counter slab: dark, lacquered, wet-looking, reflects lanterns.",
+      "M_wood_dark": "Posts, beams, stools, menu plaques.",
+      "M_wood_plaque": "Menu plaque front faces. The client draws text on these.",
+      "M_cloth_noren": "Red cotton noren with white print (image texture).",
+      "M_cloth_apron": "Indigo cotton samue and apron.",
+      "M_cloth_towel": "White towel and headband.",
+      "M_cloth_coat_*": "Guest coats and jackets (baked texture).",
+      "M_cloth_scarf": "Guest scarf, base colour near white, tinted per guest by the client.",
+      "M_cloth_pants": "Trousers.",
+      "M_metal_steel": "Stock pots, ladles, strainers: brushed stainless. Baked roughness maps hold roughness relative to the clamp in src/materials/metal.js (ROUGH_REF in tools/blender/yatai/build.py).",
+      "M_metal_roof": "Corrugated galvanised roof, rusty edges.",
+      "M_metal_dark": "Cast iron, pipes, poles, wheel hoops.",
+      "M_metal_brass": "Kettle, small fittings.",
+      "M_paper_lantern": "Red or white washi lantern, emissive. A light_ anchor may sit inside the lantern. Base colour is the paper colour; if it is near black the client uses the emissive colour.",
+      "M_paper_sign": "Paper menus, posters (image texture).",
+      "M_porcelain_*": "Bowls, spoons, cups. Suffix names the glaze. Suffix words black, dark, celadon, green, blue, red tune the glaze; anything else is white.",
+      "M_glass": "Bottles, jars, bulbs, windows.",
+      "M_emit_*": "Emissive surfaces: bulbs, neon, lit windows, vending machine panel. Emission colour carries the colour. Suffix words pick the glow preset: bulb or lamp, neon or tube, stove or fire or flame, window or panel or vending or sign.",
+      "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt.",
+      "M_puddle": "Puddle surfaces.",
+      "M_concrete": "Walls, kerbs, steps.",
+      "M_plaster": "Painted shopfront walls.",
+      "M_tile": "Roof tiles, wall tiles.",
+      "M_plant": "Leaves and petals.",
+      "M_skin": "Character skin.",
+      "M_hair": "Character hair.",
+      "M_eye": "Eyes.",
+      "M_shoes": "Shoes and boots.",
+      "M_broth_shoyu": "Clear amber soy broth.",
+      "M_broth_miso": "Opaque tan miso broth.",
+      "M_broth_tantan": "Creamy sesame broth with red chilli oil.",
+      "M_broth_tonkotsu": "Milky white pork bone broth.",
+      "M_broth_kimchi": "Red, spicy kimchi broth.",
+      "M_noodle": "Wheat noodles, glossy.",
+      "M_food_*": "Toppings, each with its own image texture or painted colour. Use the topping names from shared/dishes.js as suffixes (chashu, ajitama, yolk, nori, gim, scallion, bokchoy, butter, corn, peanut, menma, sprouts, kimchi, benishoga, chilithread, kikurage, naruto, mince, pork) so each gets its own gloss and translucency preset.",
+      "M_character_*": "A character body whose skin, clothes and hair share one baked texture set (image-to-3D output)."
+    }
+  },
+  "guestLooks": {
+    "note": "A look is { body, scarf }. Each guest_<body>.glb is a different person with the same bone, socket, morph and clip names, and carries one scarf mesh the client tints.",
+    "body": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "scarf": [
+      "#c0563f",
+      "#3f6f8f",
+      "#d3a441",
+      "#5d7d5a",
+      "#8a5a83",
+      "#e8e2d4",
+      "#2f3a4a",
+      "#b9744a"
+    ],
+    "scarfMesh": "Acc_scarf"
+  }
+}
