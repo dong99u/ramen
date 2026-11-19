@@ -1,0 +1,109 @@
+import * as THREE from "three";
+
+const point = new THREE.Vector3();
+
+/**
+ * window.__game: what the browser tests and a curious developer read.
+ * It reports the room snapshot and what the presentation made of it, and it
+ * can act for the guest. It holds no state of its own.
+ */
+export function installDebug({ engine, getGame, quality, audio, boot }) {
+  const handle = {
+    boot,
+    engine,
+    /** Holds the frame loop still so a screenshot can catch one instant. */
+    paused: false,
+    get game() {
+      return getGame();
+    },
+    get ready() {
+      return Boolean(getGame());
+    },
+    get state() {
+      const game = getGame();
+      if (!game) return null;
+      const snapshot = game.snapshot;
+      return {
+        started: game.started,
+        status: game.status,
+        id: game.client?.id ?? null,
+        room: snapshot?.room ?? null,
+        me: game.me,
+        guests: snapshot?.guests ?? [],
+        stools: snapshot?.stools ?? [],
+        owner: snapshot?.owner ?? null,
+        queue: snapshot?.queue ?? [],
+        camera: game.mode,
+        blending: game.director.blending,
+        glance: game.local.glance,
+        lastTap: game.local.lastTap ?? null,
+        pose: { ...game.loco.pose },
+        walking: game.loco.routing,
+        menu: game.board.state,
+        bowls: game.bowls.describe(),
+        ownerView: { ...game.owner.view },
+        actors: [...game.actors].map(([id, actor]) => ({
+          id,
+          base: actor.animator.state.base,
+          shot: actor.animator.state.shot,
+          eating: actor.eating,
+          biteTime: Math.round(actor.biteTime * 100) / 100,
+          seat: Math.round(actor.seatBlend * 100) / 100,
+          position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
+        })),
+        bubbles: game.labels.bubbleCount,
+        audio: { running: audio.running, muted: audio.muted, loaded: audio.loaded },
+      };
+    },
+    get events() {
+      return getGame()?.events ?? [];
+    },
+    act(action, payload) {
+      return getGame()?.act(action, payload) ?? false;
+    },
+    say(index) {
+      getGame()?.say(index);
+    },
+    teleport(x, z, yaw) {
+      const game = getGame();
+      if (!game) return;
+      game.loco.place({ x, z, yaw: yaw ?? game.loco.pose.yaw });
+    },
+    walkTo(x, z) {
+      getGame()?.loco.walkTo([{ x, z }]);
+    },
+    get quality() {
+      return { choice: quality.choice, tier: engine.tier, report: quality.report };
+    },
+    setQuality(choice) {
+      quality.set(choice);
+    },
+    stats() {
+      return { ...engine.stats(), fps: quality.fps(), lights: getGame()?.world.lights.active ?? [] };
+    },
+    screenshot(type = "image/jpeg", jpegQuality = 0.9) {
+      return engine.screenshot(performance.now() / 1000, type, jpegQuality);
+    },
+    /** Screen position in CSS pixels of a named thing, for pointer tests. */
+    locate(kind, id) {
+      const game = getGame();
+      if (!game) return null;
+      if (kind === "menu") return game.board.screenPoint(id);
+      const rect = engine.canvas.getBoundingClientRect();
+      if (kind === "stool") point.copy(game.world.seats[id].position);
+      else if (kind === "ground") point.set(id.x, 0, id.z);
+      else if (kind === "head" && game.actors.has(id)) game.actors.get(id).headPosition(point);
+      else if (kind === "bowl" && game.bowls.get(id)) game.bowls.get(id).object.getWorldPosition(point);
+      else return null;
+      point.project(engine.camera);
+      return {
+        x: rect.left + ((point.x + 1) / 2) * rect.width,
+        y: rect.top + ((1 - point.y) / 2) * rect.height,
+        visible: point.z < 1,
+        onScreen: point.z < 1 && Math.abs(point.x) < 1 && Math.abs(point.y) < 1,
+      };
+    },
+  };
+  window.__game = handle;
+  return handle;
+}

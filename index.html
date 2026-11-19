@@ -4,15 +4,14 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
     />
-    <meta name="theme-color" content="#151919" />
+    <meta name="theme-color" content="#0b0e18" />
     <meta
       name="description"
-      content="겨울비 내리는 골목, 밤비 라멘 포장마차에서 따뜻한 한 그릇을 함께 드세요."
+      content="겨울비 내리는 골목, 밤비 라멘 포장마차에서 다른 손님들과 나란히 앉아 따뜻한 한 그릇을 드세요."
     />
     <link rel="icon" href="/lantern.svg" />
-    <link rel="preload" as="image" href="/art/alley.webp" />
     <link
       rel="preload"
       as="font"
@@ -20,93 +19,97 @@
       href="/fonts/night-title.ttf"
       crossorigin
     />
-    <title>밤비 라멘 · 겨울 골목 포장마차</title>
+    <title>밤비 라멘 · 비 오는 겨울밤 포장마차</title>
   </head>
   <body>
-    <div id="game" data-phase="street">
+    <div id="game" data-stage="loading">
       <canvas
         id="world"
-        aria-label="겨울비 내리는 골목과 라멘 포장마차"
+        tabindex="-1"
+        aria-label="겨울비 내리는 골목과 라멘 포장마차 3D 화면"
       ></canvas>
-      <div class="fallback-weather" aria-hidden="true"></div>
-      <div class="shade"></div>
-      <header>
+
+      <header id="top">
         <div class="brand">
           <img src="/lantern.svg" alt="" />
-          <div><strong>밤비 라멘</strong><small>BAMBI RAMEN</small></div>
+          <div><strong>밤비 라멘</strong><small>비 오는 겨울밤 · −1°C</small></div>
         </div>
-        <div class="header-tools">
-          <div class="weather">
-            <i data-i="rain"></i><span>겨울비</span><b>−1°C</b>
-          </div>
-          <span class="divider"></span>
-          <button class="round" id="audio"></button
-          ><button
-            class="round expand"
-            id="expand"
-            aria-label="전체 화면"
-            title="전체 화면"
-          >
-            <i data-i="fullscreen"></i>
+        <div class="top-tools" id="tools" hidden>
+          <span class="pill" id="guests" role="status">골목 연결 중</span>
+          <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="chips">
+            <i data-i="message"></i><span>인사</span>
           </button>
+          <button class="tool" id="invite" aria-label="초대 링크 복사">
+            <i data-i="link"></i><span>초대 링크</span>
+          </button>
+          <label class="tool select">
+            <i data-i="gauge"></i>
+            <span class="sr-only">화질</span>
+            <select id="quality" aria-label="화질">
+              <option value="auto">화질 자동</option>
+              <option value="high">화질 높음</option>
+              <option value="medium">화질 보통</option>
+              <option value="low">화질 낮음</option>
+            </select>
+          </label>
+          <button class="tool icon-only" id="audio" aria-pressed="false"></button>
         </div>
       </header>
-      <main id="play">
-        <div id="street-intro" class="intro">
-          <div class="location">
-            <i data-i="location"></i> 겨울 골목 <span>/</span> 포장마차 앞
-          </div>
-          <h1>겨울밤,<br />라멘 한 그릇<span class="punct">.</span></h1>
-          <p>
-            빗소리를 따라 도착한 작은 포장마차.<br />오늘도 따뜻한 국물이
-            기다리고 있어요.
-          </p>
-          <button class="primary" id="enter">
-            <i data-i="door"></i> 포장마차 들어가기 <i data-i="arrow"></i>
-          </button>
-        </div>
-        <section
-          id="counter"
-          class="counter"
-          aria-label="포장마차 안"
-          hidden
-        ></section>
-        <button
-          id="hotspot"
-          class="hotspot"
-          aria-label="영업 중인 포장마차로 이동"
+
+      <section id="loading" aria-live="polite">
+        <h1>밤비 라멘</h1>
+        <p id="loading-stage">골목을 짓는 중…</p>
+        <div
+          class="progress"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          id="progress"
         >
-          <span class="spotlight"></span>영업 중
-        </button>
-      </main>
-      <section class="menu-shelf" aria-label="오늘의 라멘">
-        <div class="shelf-heading">
-          <div>
-            <i data-i="bowl"></i>
-            <h2>오늘의 라멘</h2>
-            <span class="rule"></span
-            ><span class="japan" lang="ja">お品書き</span>
-          </div>
-          <small>먹고 싶은 라멘을 골라 보세요</small>
+          <span id="progress-fill"></span>
         </div>
-        <div id="dishes" class="dishes"></div>
+        <small id="loading-detail">0%</small>
       </section>
-      <footer>
-        <button id="social" title="골목 손님에게 인사하기">
-          <span class="live"></span><span id="visitors">골목 연결 중</span
-          ><i data-i="message"></i>
+
+      <form id="start" hidden autocomplete="off">
+        <h1>비 오는 겨울밤,<br />라멘 한 그릇</h1>
+        <p>골목 끝 포장마차까지 걸어가 자리에 앉아 보세요.</p>
+        <label class="field">
+          <span>닉네임</span>
+          <input id="name" name="name" maxlength="10" placeholder="손님" enterkeyhint="go" />
+        </label>
+        <fieldset class="field">
+          <legend>내 모습</legend>
+          <div class="choices" id="bodies"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>목도리 색</legend>
+          <div class="choices swatches" id="scarves"></div>
+        </fieldset>
+        <button class="primary" id="enter" type="submit">
+          골목으로 들어가기 <i data-i="arrow"></i>
         </button>
-        <div class="footer-right">
-          <span class="hint"><i data-i="keyboard"></i> 방향키로 이동</span
-          ><span class="hint"><i data-i="mouse"></i> 드래그로 둘러보기</span
-          ><span class="footer-divider"></span
-          ><button id="help"><i data-i="help"></i> 조작법</button>
+        <small class="fine">버튼을 누르면 빗소리가 켜져요.</small>
+      </form>
+
+      <div id="chips" role="group" aria-label="다른 손님에게 인사" hidden></div>
+
+      <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
+
+      <section id="bar" aria-label="지금 할 수 있는 일" hidden>
+        <div class="bar-text">
+          <strong id="bar-status"></strong>
+          <span id="bar-detail"></span>
+          <span id="bar-dots" aria-hidden="true"></span>
         </div>
-      </footer>
+        <div id="bar-actions"></div>
+      </section>
+
       <div id="toast" role="status"></div>
       <div id="announce" class="sr-only" aria-live="polite"></div>
+      <div id="error" role="alert" hidden></div>
     </div>
-    <dialog id="dialog"><div id="dialog-content"></div></dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

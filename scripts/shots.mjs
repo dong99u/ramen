@@ -1,0 +1,532 @@
+#!/usr/bin/env node
+// Plays the whole visit on the built game in a real GPU browser and saves a
+// screenshot of every stage to test-results/shots/. Run `npm run build` first.
+//
+//   node scripts/shots.mjs [solo-desktop] [solo-phone] [trio] [perf] [--quick]
+//   node scripts/shots.mjs tour-phone-low tour-desktop-medium   (four fixed views of one tier)
+//
+// With no argument every run happens. --quick eats one dish instead of five. RAMEN_GL=swiftshader forces software GL.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+import { dishIds, fullBowl } from "../shared/dishes.js";
+
+const out = fileURLToPath(new URL("../test-results/shots/", import.meta.url));
+mkdirSync(out, { recursive: true });
+
+const quick = process.argv.includes("--quick");
+const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "perf"];
+const software = process.env.RAMEN_GL === "swiftshader";
+const glArgs = software
+  ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+  : ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
+
+const DESKTOP = { viewport: { width: 1440, height: 900 } };
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Room codes hold 24 characters; a longer one lands every run in the default room. */
+const roomCode = () => "shots-" + Math.random().toString(36).slice(2, 10);
+const errors = [];
+let browser;
+let url;
+
+async function until(page, fn, arg, { timeout = 60000, what = "" } = {}) {
+  const started = Date.now();
+  for (;;) {
+    const value = await page.evaluate(fn, arg);
+    if (value) return value;
+    if (Date.now() - started > timeout) {
+      await page.screenshot({ path: `${out}failure-${page.tag}.jpg`, type: "jpeg" }).catch(() => {});
+      const seen = await page
+        .evaluate(() =>
+          JSON.stringify({
+            status: window.__game.state?.status,
+            me: window.__game.state?.me,
+            owner: window.__game.state?.ownerView,
+            events: window.__game.events.slice(-8).map((e) => `${e.kind}:${e.stool ?? ""}${e.reason ?? ""}`),
+          }),
+        )
+        .catch(() => "");
+      throw new Error(`시간 초과 (${page.tag}): ${what}\n${seen}`);
+    }
+    await sleep(60);
+  }
+}
+
+const state = (page) => page.evaluate(() => window.__game.state);
+const act = (page, id, payload) => page.evaluate(([i, p]) => window.__game.act(i, p), [id, payload]);
+const hold = (page, on) => page.evaluate((flag) => (window.__game.paused = flag), on);
+
+async function settle(page) {
+  await sleep(250);
+  await until(page, () => !window.__game.state.blending, null, { what: "camera blend" });
+  await sleep(350);
+}
+
+/** Freezes the frame loop, takes the page with its HUD, and lets it run again. */
+async function shot(page, name) {
+  await hold(page, true);
+  await page.screenshot({ path: `${out}${page.tag}-${name}.jpg`, type: "jpeg", quality: 88 });
+  await hold(page, false);
+  console.log(`SHOT ${page.tag}-${name}.jpg`);
+}
+
+async function open(tag, options, query) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.tag = tag;
+  page.on("pageerror", (error) => errors.push(`${tag}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`${tag} console: ${message.text()}`);
+  });
+  await page.goto(`${url}/?${query}`);
+  await until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, {
+    timeout: 120000,
+    what: "loading",
+  });
+  const boot = await page.evaluate(() => window.__game.boot);
+  assert.equal(boot.stage, "start", `${tag} 로딩 실패: ${boot.error}`);
+  return page;
+}
+
+async function enter(page, name, body, scarf) {
+  await page.locator("#name").fill(name);
+  await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
+  await page.locator("#scarves input").nth(scarf).check({ force: true });
+  await sleep(900);
+}
+
+async function start(page) {
+  await page.getByRole("button", { name: "골목으로 들어가기" }).click();
+  await until(page, () => window.__game.state?.me && window.__game.state.status === "online", null, {
+    what: "온라인 입장",
+  });
+  page.guestId = (await state(page)).me.id;
+}
+
+async function place(page, x, z, yaw = Math.PI) {
+  await page.evaluate(([px, pz, py]) => window.__game.teleport(px, pz, py), [x, z, yaw]);
+  await until(
+    page,
+    ([px, pz]) => {
+      const me = window.__game.state.me;
+      return Math.hypot(me.x - px, me.z - pz) < 0.4;
+    },
+    [x, z],
+    { what: "자리 잡기" },
+  );
+}
+
+async function sitAt(page, stool) {
+  const x = [-1.75, -1.05, -0.35, 0.35, 1.05, 1.75][stool];
+  await place(page, x, 1.85);
+  await sleep(400);
+  await act(page, "sit", { stool });
+  await until(page, (s) => window.__game.state.me.stool === s, stool, { what: "앉기" });
+}
+
+async function choose(page, dish) {
+  await act(page, "choose", { dish });
+  const stool = (await state(page)).me.stool;
+  await until(
+    page,
+    ([s, d]) => window.__game.state.bowls[s]?.dish === d && window.__game.state.menu.selected === d,
+    [stool, dish],
+    { what: "견본 그릇 " + dish },
+  );
+}
+
+/** Starts a bite and stops the world `at` seconds into it. */
+async function biteAndHold(eater, watcher, at) {
+  const before = (await state(eater)).me.visit.remaining;
+  await until(eater, () => !window.__game.state.actors.some((a) => a.id === window.__game.state.id && a.eating), null, {
+    what: "이전 한입",
+  });
+  await until(eater, () => window.__game.act("eat"), null, { what: "한입" });
+  await until(eater, (left) => window.__game.state.me.visit.remaining === left, before - 1, { what: "한입 반영" });
+  await until(
+    watcher,
+    ([id, time]) => {
+      const actor = window.__game.state.actors.find((item) => item.id === id);
+      if (!actor || actor.biteTime < time) return false;
+      window.__game.paused = true;
+      return true;
+    },
+    [eater.guestId, at],
+    { what: "한입 순간" },
+  );
+}
+
+async function finishBite(page) {
+  await until(page, () => !window.__game.state.actors.find((a) => a.id === window.__game.state.id)?.eating, null, {
+    what: "한입 끝",
+  });
+}
+
+async function waitStage(page, stage, extra = () => true) {
+  await until(
+    page,
+    ([wantedStage]) => window.__game.state.ownerView.stage === wantedStage,
+    [stage],
+    { what: "주인 " + stage },
+  );
+  return extra;
+}
+
+async function solo(tag, options, query) {
+  const page = await open(tag, options, `room=${roomCode()}&${query}`);
+  await enter(page, "동규", "a", 0);
+  await shot(page, "01-start-card");
+  await start(page);
+  await settle(page);
+  await sleep(1200);
+  await shot(page, "02-alley-spawn");
+
+  await act(page, "walk");
+  await sleep(3200);
+  await shot(page, "03-walking");
+  await until(page, (id) => window.__game.events.some((e) => e.kind === "greeted" && e.id === id), page.guestId, {
+    what: "주인의 인사",
+  });
+  await sleep(1100);
+  await shot(page, "04-approach-greeting");
+  await until(page, () => !window.__game.state.walking && window.__game.state.pose.z < 3, null, { what: "도착" });
+  await sleep(500);
+  await shot(page, "05-at-the-cart");
+
+  await act(page, "sit");
+  await until(page, () => window.__game.state.me.stool !== null, null, { what: "앉기" });
+  await sleep(650);
+  await shot(page, "06-sitting-down");
+  await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  await settle(page);
+
+  for (const dish of dishIds) {
+    await choose(page, dish);
+    await sleep(900);
+    await shot(page, `07-menu-${dish}`);
+  }
+
+  const meals = quick ? dishIds.slice(0, 1) : dishIds;
+  for (const [index, dish] of meals.entries()) {
+    const first = index === 0;
+    await choose(page, dish);
+    await act(page, "order");
+    if (first) {
+      await until(page, () => window.__game.state.ownerView.stage === "cook" && window.__game.state.ownerView.arrived, null, {
+        what: "조리",
+      });
+      await sleep(1500);
+      await shot(page, "08-owner-cooking");
+      await waitStage(page, "carry");
+      await sleep(350);
+      await shot(page, "09-owner-carrying");
+      await waitStage(page, "serve");
+      await sleep(650);
+      await shot(page, "10-owner-serving");
+    }
+    await until(page, () => window.__game.state.me.visit.phase === "served" && window.__game.state.camera === "bowl", null, {
+      what: "서빙",
+    });
+    await settle(page);
+    if (first) {
+      await sleep(600);
+      await shot(page, "11-served-bowl");
+    }
+    await biteAndHold(page, page, 1.0);
+    await shot(page, `12-bite-${dish}`);
+    await finishBite(page);
+    for (let bite = 2; bite < fullBowl; bite++) {
+      await until(page, () => window.__game.act("eat"), null, { what: "한입" });
+      await sleep(300);
+      await finishBite(page);
+      if (first && bite === 3) {
+        await sleep(300);
+        await shot(page, "13-half-eaten");
+      }
+    }
+    await biteAndHold(page, page, 1.35);
+    if (first) await shot(page, "14-sip");
+    else await hold(page, false);
+    await until(page, () => window.__game.state.me.visit.phase === "finished", null, { what: "다 먹음" });
+    await finishBite(page);
+    if (first) {
+      await sleep(1800);
+      await settle(page);
+      await shot(page, "15-finished-bowl");
+    }
+    if (index < meals.length - 1) {
+      await act(page, "again");
+      await until(page, () => window.__game.state.me.visit.phase === "menu", null, { what: "한 그릇 더" });
+      await settle(page);
+    }
+  }
+
+  await act(page, "stand");
+  await until(page, () => window.__game.state.me.stool === null && window.__game.state.camera === "follow", null, {
+    what: "일어서기",
+  });
+  await sleep(900);
+  await shot(page, "16-standing-up");
+  await page.evaluate(() => window.__game.walkTo(0.4, 9.5));
+  await sleep(3600);
+  await shot(page, "17-leaving");
+  const stats = await page.evaluate(() => window.__game.stats());
+  console.log(`INFO ${tag}: ${stats.tier} ${stats.fps}fps calls ${stats.calls} tris ${stats.triangles} buffer ${stats.buffer.join("x")}`);
+  await page.context().close();
+}
+
+async function trio() {
+  const room = `room=${roomCode()}`;
+  const a = await open("trio-desktop", DESKTOP, room);
+  const b = await open("trio-desktop-b", DESKTOP, room);
+  const c = await open("trio-phone", PHONE, room);
+  await enter(a, "동규", "a", 0);
+  await enter(b, "하루", "b", 1);
+  await enter(c, "민지", "d", 2);
+  for (const page of [a, b, c]) await start(page);
+  for (const page of [a, b, c])
+    await until(page, () => window.__game.state.guests.length === 3, null, { what: "손님 세 명" });
+  await place(a, 0, 15.5);
+  await place(b, 0.9, 13.2);
+  await place(c, -0.9, 17.6);
+  await settle(a);
+  await sleep(1500);
+  await shot(a, "01-alley-three-guests");
+  await shot(c, "01-alley-three-guests");
+
+  await sitAt(b, 3);
+  await sitAt(c, 1);
+  await place(a, 0.2, 4.6);
+  await sleep(1800);
+  await shot(a, "02-neighbours-seated-from-the-street");
+  await sitAt(a, 2);
+  for (const page of [a, b, c]) await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  const dishes = { a: "shoyu", b: "kimchi", c: "miso" };
+  await choose(a, dishes.a);
+  await choose(b, dishes.b);
+  await choose(c, dishes.c);
+  await settle(a);
+  await settle(c);
+  await shot(a, "03-seated-menu");
+  await shot(c, "03-seated-menu");
+  for (const page of [b, c, a]) await act(page, "order");
+  for (const page of [a, b, c])
+    await until(page, () => window.__game.state.guests.every((guest) => guest.visit.phase === "served"), null, {
+      timeout: 120000,
+      what: "모두 서빙",
+    });
+  const seen = await a.evaluate(() =>
+    window.__game.state.guests.map((guest) => ({
+      name: guest.name,
+      stool: guest.stool,
+      dish: guest.visit.dish,
+      bowl: window.__game.state.bowls[guest.stool]?.dish,
+    })),
+  );
+  console.log("INFO trio seen from A:", JSON.stringify(seen));
+
+  await glanceTo(a, "left");
+  await shot(a, "04-left-neighbour-with-bowl");
+  await biteAndHold(c, a, 1.05);
+  await shot(a, "05-left-neighbour-eating");
+  await finishBite(c);
+  await glanceTo(a, "right");
+  await shot(a, "06-right-neighbour-with-bowl");
+  await biteAndHold(b, a, 1.05);
+  await shot(a, "07-right-neighbour-eating");
+  await finishBite(b);
+
+  await glanceTo(c, "right");
+  await biteAndHold(a, c, 1.05);
+  await shot(c, "05-neighbour-eating");
+  await finishBite(a);
+  await glanceTo(c, null);
+  await sleep(400);
+  await shot(c, "06-own-bowl-with-neighbours");
+
+  while ((await state(b)).me.visit.remaining > 1) {
+    await until(b, () => window.__game.act("eat"), null, { what: "B 한입" });
+    await sleep(300);
+    await finishBite(b);
+  }
+  await biteAndHold(b, a, 1.4);
+  await shot(a, "08-right-neighbour-sipping");
+  await finishBite(b);
+  await until(a, (id) => window.__game.state.guests.find((g) => g.id === id).visit.remaining === 0, b.guestId, {
+    what: "A가 본 B의 빈 그릇",
+  });
+  await sleep(2600);
+  await shot(a, "09-right-neighbour-finished");
+  await glanceTo(a, null);
+  await act(b, "stand");
+  await until(b, () => window.__game.state.me.stool === null, null, { what: "B 일어서기" });
+  await sleep(1300);
+  await shot(a, "10-own-bowl-after-neighbour-left");
+  await b.evaluate(() => window.__game.walkTo(0.5, 9));
+  await sleep(3200);
+  await shot(b, "11-leaving");
+  for (const page of [a, c]) {
+    const stats = await page.evaluate(() => window.__game.stats());
+    console.log(`INFO ${page.tag}: ${stats.tier} ${stats.fps}fps calls ${stats.calls} tris ${stats.triangles} buffer ${stats.buffer.join("x")}`);
+  }
+  for (const page of [a, b, c]) await page.context().close();
+}
+
+/** Turns the seated camera to a side ("left" | "right") or back to the bowl (null). */
+async function glanceTo(page, side) {
+  for (let i = 0; i < 4 && (await state(page)).glance !== side; i++) {
+    await act(page, "glance");
+    await sleep(250);
+  }
+  assert.equal((await state(page)).glance, side, `${page.tag}: ${side} 쪽 보기`);
+  await settle(page);
+}
+
+/** A quick look at fixed places on one tier, for tuning light and effects. */
+async function tour(device, options, tier) {
+  const tag = `tour-${device}-${tier}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}`);
+  await enter(page, "동규", "c", 3);
+  await start(page);
+  await settle(page);
+  await sleep(1500);
+  await shot(page, "1-spawn");
+  await place(page, 0.3, 11.5);
+  await sleep(1800);
+  await shot(page, "2-mid-alley");
+  await place(page, -0.4, 4.8);
+  await sleep(2600);
+  await shot(page, "3-cart");
+  await sitAt(page, 1);
+  await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  await settle(page);
+  await choose(page, "kimchi");
+  await sleep(1600);
+  await shot(page, "4-menu");
+  await page.context().close();
+}
+
+/** Draw calls, triangles and frame time per tier at fixed viewpoints. */
+async function perf() {
+  const rows = [];
+  for (const [device, options] of [
+    ["desktop 1440x900", DESKTOP],
+    ["phone 390x844", PHONE],
+  ]) {
+    for (const tier of ["low", "medium", "high"]) {
+      const tag = `perf-${device.split(" ")[0]}-${tier}`;
+      const page = await open(tag, options, `room=${roomCode()}&quality=${tier}`);
+      await enter(page, "동규", "a", 0);
+      await start(page);
+      await settle(page);
+      const sample = async (where) => {
+        await sleep(1500);
+        const result = await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const times = [];
+              let last = performance.now();
+              let frames = 0;
+              function step() {
+                const now = performance.now();
+                times.push(now - last);
+                last = now;
+                if (++frames < 150) requestAnimationFrame(step);
+                else {
+                  times.sort((x, y) => x - y);
+                  const stats = window.__game.stats();
+                  resolve({
+                    median: times[times.length >> 1],
+                    p95: times[Math.floor(times.length * 0.95)],
+                    calls: stats.calls,
+                    triangles: stats.triangles,
+                    buffer: stats.buffer.join("x"),
+                    tier: stats.tier,
+                    lights: stats.lights.length,
+                  });
+                }
+              }
+              requestAnimationFrame(step);
+            }),
+        );
+        const cpu = await page.evaluate(() => {
+          const times = [];
+          const gl = window.__game.engine.renderer.getContext();
+          const pixel = new Uint8Array(4);
+          for (let i = 0; i < 24; i++) {
+            const t0 = performance.now();
+            window.__game.game.frame(0, performance.now() / 1000);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            times.push(performance.now() - t0);
+          }
+          times.splice(0, 6);
+          times.sort((x, y) => x - y);
+          return times[times.length >> 1];
+        });
+        rows.push({ device, where, ...result, frame: cpu });
+      };
+      await sample("alley spawn");
+      await sitAt(page, 2);
+      await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+      await settle(page);
+      await sample("seated at the counter");
+      if (tier === "low" || tier === "high") {
+        await hold(page, true);
+        await page.screenshot({ path: `${out}${tag}-seated.jpg`, type: "jpeg", quality: 88 });
+        await hold(page, false);
+      }
+      await page.context().close();
+    }
+  }
+  console.log("\n| device | tier | view | buffer | draw calls | triangles | frame ms (sync) | rAF median ms | rAF p95 ms |");
+  console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  for (const row of rows)
+    console.log(
+      `| ${row.device} | ${row.tier} | ${row.where} | ${row.buffer} | ${row.calls} | ${row.triangles} | ${row.frame.toFixed(1)} | ${row.median.toFixed(1)} | ${row.p95.toFixed(1)} |`,
+    );
+  writeFileSync(`${out}perf.json`, JSON.stringify(rows, null, 2));
+}
+
+const server = spawn(process.execPath, ["server.js"], {
+  cwd: fileURLToPath(new URL("../", import.meta.url)),
+  env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify({ cookMs: 6000 }) },
+  stdio: ["ignore", "pipe", "inherit"],
+});
+
+try {
+  const [line] = await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit").then(([code]) => {
+      throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
+    }),
+  ]);
+  url = String(line).match(/http:\/\/localhost:\d+/)?.[0]?.replace("localhost", "127.0.0.1");
+  assert.ok(url, "서버 주소를 읽지 못했다");
+  browser = await chromium.launch({ args: glArgs });
+  if (runs.includes("solo-desktop")) await solo("desktop", DESKTOP, "quality=high");
+  if (runs.includes("solo-phone")) await solo("phone", PHONE, "quality=low");
+  if (runs.includes("trio")) await trio();
+  for (const run of runs) {
+    const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
+  }
+  if (runs.includes("perf")) await perf();
+  if (errors.length) {
+    console.log("PAGE ERRORS\n" + errors.join("\n"));
+    process.exitCode = 1;
+  } else console.log("PASS 페이지 오류 0건");
+} finally {
+  await browser?.close();
+  server.kill();
+}
