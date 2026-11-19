@@ -2,37 +2,60 @@ import * as THREE from "three";
 import { LIGHTS_GLSL, sceneLights } from "./lights.js";
 import { NOISE_GLSL, acquireNoise, mulberry32, releaseNoise } from "./noise.js";
 
+/** `plumes` is how many vapour sheets stand over each bowl, back to front, and `haze` whether a thin layer lies on the broth. */
 const TIERS = {
-  low: { capacity: 280, rate: 0.5, lights: 4, fine: false, boost: 1.2, dense: 0.52 },
-  medium: { capacity: 600, rate: 0.75, lights: 6, fine: true, boost: 1.15, dense: 1.15 },
-  high: { capacity: 1000, rate: 1, lights: 8, fine: true, boost: 1, dense: 1 },
+  low: { capacity: 260, rate: 0.5, lights: 4, fine: false, boost: 1.1, dense: 1, plumes: 2, haze: true },
+  medium: { capacity: 600, rate: 0.75, lights: 6, fine: true, boost: 1.05, dense: 1, plumes: 3, haze: true },
+  high: { capacity: 1000, rate: 1, lights: 8, fine: true, boost: 1, dense: 1, plumes: 3, haze: true },
 };
 
 /**
- * `shift` moves a kind's emitter in world metres. Every bowl stands on the
- * counter with its guest on the +Z side, so the bowl's wisps start over the
- * far half and rise behind the toppings instead of in front of them.
+ * `plume` gives a kind standing vapour sheets as well as particles: width and
+ * height in metres at scale 1, how dense they are, and `haze` the radius of
+ * the thin layer that lies on the liquid. The sheets carry the soft rising
+ * body of the steam, which a few dozen sprites cannot; the particles are the
+ * loose puffs that drift off it.
  */
 const KINDS = {
   bowl: {
-    rate: 8,
-    radius: 0.03,
-    shift: [0, 0, -0.045],
-    speed: [0.1, 0.19],
-    spread: 0.22,
-    life: [2.1, 3.3],
-    size: [0.04, 0.065],
-    grow: [3.2, 4.6],
-    opacity: [0.12, 0.25],
-    buoy: 0.17,
-    drag: 0.95,
-    curl: 0.15,
-    fibre: 1,
-    stretch: 1.9,
-    twist: 2.3,
-    fadeIn: 0.1,
+    rate: 4,
+    radius: 0.055,
+    speed: [0.05, 0.11],
+    spread: 0.3,
+    life: [2.2, 3.2],
+    size: [0.02, 0.034],
+    grow: [2.2, 3.0],
+    opacity: [0.05, 0.09],
+    buoy: 0.15,
+    drag: 0.9,
+    curl: 0.2,
+    fibre: 0.15,
+    stretch: 1.6,
+    twist: 2.6,
+    fadeIn: 0.22,
     wind: 0.05,
     up: "world",
+    plume: { width: 0.2, height: 0.24, strength: 1, haze: 0.1 },
+  },
+  lift: {
+    rate: 9,
+    radius: 0.014,
+    speed: [0.05, 0.11],
+    spread: 0.25,
+    life: [1.3, 2.0],
+    size: [0.02, 0.032],
+    grow: [2.8, 3.8],
+    opacity: [0.08, 0.15],
+    buoy: 0.16,
+    drag: 1.1,
+    curl: 0.2,
+    fibre: 0.15,
+    stretch: 1.6,
+    twist: 2.6,
+    fadeIn: 0.2,
+    wind: 0.05,
+    up: "world",
+    plume: { width: 0.075, height: 0.17, strength: 1.3, haze: 0 },
   },
   pot: {
     rate: 30,
@@ -42,7 +65,7 @@ const KINDS = {
     life: [2.6, 4.0],
     size: [0.12, 0.2],
     grow: [3, 4.2],
-    opacity: [0.4, 0.58],
+    opacity: [0.28, 0.42],
     buoy: 0.5,
     drag: 0.75,
     curl: 0.18,
@@ -115,6 +138,21 @@ const KINDS = {
 const EXHALE = 0.95;
 const FAR = 46;
 
+/**
+ * Steam is water, so it is white: it keeps only a third of the lamp's colour,
+ * runs cool where it is thin and warm-white in its dense cores, and warmer
+ * again on the side the light comes from (`side`, -1 to 1).
+ */
+const VAPOUR_GLSL = /* glsl */ `
+vec3 vapour(vec3 light, float thick, float side) {
+  vec3 grey = vec3(dot(light, vec3(.3, .55, .15)));
+  vec3 lit = mix(grey, light, .3) * 1.12;
+  vec3 tint = mix(vec3(.9, .95, 1.05), vec3(1.04, 1., .95), smoothstep(.04, .6, thick));
+  tint = mix(tint, vec3(1.14, .98, .8), clamp(side, 0., 1.) * .4);
+  return lit * tint;
+}
+`;
+
 const VERTEX = /* glsl */ `
 attribute vec4 iPos;
 attribute vec4 iA;
@@ -169,6 +207,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 ${NOISE_GLSL}
+${VAPOUR_GLSL}
 varying vec2 vQ;
 varying vec4 vA;
 varying vec3 vLight;
@@ -209,8 +248,134 @@ void main() {
   float a = dens * fall * vA.z * env * vFade;
   if (a < .002) discard;
 
-  vec3 col = vLight * (.74 + .4 * sheet) * (1. + clamp(vShade, -1., 1.) * .2);
+  vec3 col = vapour(vLight, dens * fall, 0.) * (.66 + .26 * sheet) * (1. + clamp(vShade, -1., 1.) * .16);
   gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+const PLUME_CAPACITY = 64;
+/** `depth` is metres toward the lens at a bowl's width; the sheet nearest the lens is the lowest and thinnest, so it never veils the food. */
+const PLUME_LAYERS = [
+  { depth: -0.05, width: 1.12, height: 1.08, strength: 0.95 },
+  { depth: 0.0, width: 0.92, height: 0.92, strength: 1 },
+  { depth: 0.042, width: 1, height: 0.72, strength: 0.5 },
+];
+const HAZE = { above: 0.009, strength: 0.85 };
+
+const PLUME_VERTEX = /* glsl */ `
+attribute vec4 iBase;
+attribute vec4 iParam;
+attribute vec2 iKind;
+uniform vec3 uFloor;
+uniform vec3 uWind;
+uniform float uGain;
+${LIGHTS_GLSL}
+varying vec2 vQ;
+varying vec4 vI;
+varying vec3 vLight;
+varying vec3 vK;
+
+void main() {
+  vec3 base = iBase.xyz;
+  vec2 near = cameraPosition.xz - base.xz;
+  near /= max(length(near), 1e-4);
+  vec3 right = vec3(near.y, 0., -near.x);
+  float x = position.x * 2.;
+  float y = position.y + .5;
+  vec3 wp;
+  if (iKind.x > .5) {
+    y = y * 2. - 1.;
+    wp = base + right * (x * iBase.w) - vec3(near.x, 0., near.y) * (y * iBase.w);
+    wp.y += iParam.x;
+  } else {
+    base.xz += near * iParam.w;
+    wp = base + right * (x * .5 * iBase.w * (1. + y * .35));
+    wp.y += y * iParam.x;
+    wp.xz += uWind.xz * (y * y * iParam.x * .25);
+  }
+
+  vec3 toEye = cameraPosition - wp;
+  float dist = length(toEye);
+  toEye /= max(dist, 1e-4);
+  vec3 mean;
+  vec3 lit = vfxLight(wp, toEye, .1, 1.2, mean);
+  vLight = vfxSoften(lit * uGain, .55) + uAmbient * .32 + uFloor;
+  float ml = length(mean);
+  float fade = smoothstep(.05, .2, dist) * (1. - smoothstep(7., 11., dist)) * iParam.z;
+  vQ = vec2(x, y);
+  vI = vec4(iParam.y, iBase.w, iParam.x, iKind.x);
+  vK = vec3(fade, iKind.y, ml > 1e-5 ? dot(mean, right) / ml : 0.);
+  gl_Position = fade > 0. ? projectionMatrix * viewMatrix * vec4(wp, 1.) : vec4(2., 2., 2., 1.);
+}
+`;
+
+const PLUME_FRAGMENT = /* glsl */ `
+${NOISE_GLSL}
+${VAPOUR_GLSL}
+uniform float uTime;
+varying vec2 vQ;
+varying vec4 vI;
+varying vec3 vLight;
+varying vec3 vK;
+
+vec4 tns(vec3 p) {
+  vec3 q = p * 32. + .5;
+  vec3 i = floor(q);
+  vec3 f = q - i;
+  f = f * f * (3. - 2. * f);
+  return texture(tNoise, (i + f - .5) / 32.) * 2. - 1.;
+}
+
+void main() {
+  float seed = vI.x;
+  float t = uTime;
+  float thick;
+  float a;
+  float side = 0.;
+  if (vI.w > .5) {
+    float r = length(vQ);
+    if (r >= 1.) discard;
+    vec2 q = vQ * vI.y;
+    q += tns(vec3(q * 4.5, seed * 3.7 + t * .035)).xy * .02;
+    float n = tns(vec3(q * 7. + vec2(t * .012, -t * .009), seed * 5.1 + t * .05)).x * .65
+      + tns(vec3(q * 15., seed * 2.3 - t * .07) + 1.7).y * .35;
+    thick = smoothstep(-.3, .6, n) * (1. - smoothstep(.5, 1., r));
+    a = thick * HAZE_ALPHA * vK.x;
+  } else {
+    float y = clamp(vQ.y, 0., 1.);
+    float H = vI.z;
+    float W = vI.y;
+    float h = y * H;
+    float s = .16 * log(1. + h / .16) - t * .04;
+    float sway = tns(vec3(seed * 9.1, s * 2.2, t * .02)).x;
+    float xm = vQ.x * .5 * W * (1. + y * .35) - sway * W * .07 * y;
+    vec2 p = vec2(xm, s);
+    vec3 w1 = tns(vec3(p * vec2(5.5, 7.), seed * 3.3 + t * .03)).xyz;
+    p += w1.xy * vec2(.016 + .05 * y, .014);
+    vec3 w2 = tns(vec3(p * vec2(13., 16.) + 3.1, seed * 6.1 - t * .045)).xyz;
+    p += w2.xy * .007;
+    float n = tns(vec3(p * vec2(12., 9.), seed * 5.7 + t * .04)).x * .64
+      + tns(vec3(p * vec2(23., 19.) + 1.3, seed * 2.1 + t * .06)).y * .36;
+#ifdef FINE
+    n += tns(vec3(p * vec2(47., 33.) + 5.2, seed * 8.3 + t * .09)).z * .07;
+#endif
+    float cut = mix(.12, .5, y);
+    float body = smoothstep(cut - .22, cut + .3, n);
+    float halfW = .5 * W * (mix(.82, .52, smoothstep(0., .3, y)) + .3 * y * y);
+    float ex = xm / halfW;
+    float envX = exp(-ex * ex * 1.5);
+    float envY = smoothstep(0., .06, y) * pow(1. - y, 2.5);
+    float veil = mix(.2, 1., smoothstep(.2, .56, y));
+    thick = body * envX * envY * veil * (1. - smoothstep(.82, 1., abs(vQ.x)));
+    a = (1. - exp(-thick * PLUME_ALPHA * (1. + vK.y * .8))) * vK.x;
+    side = clamp(ex, -1., 1.) * vK.z;
+  }
+  if (a < .003) discard;
+
+  vec3 col = vapour(vLight, thick, side) * (.86 + .26 * thick);
+  gl_FragColor = vec4(col, min(a, .85));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -355,6 +520,49 @@ export function createSteam({
   };
   scene.add(mesh);
 
+  const sheet = new THREE.PlaneGeometry(1, 1, 4, 10);
+  const plumeGeometry = new THREE.InstancedBufferGeometry();
+  plumeGeometry.index = sheet.index;
+  plumeGeometry.setAttribute("position", sheet.getAttribute("position"));
+  const plumeBase = new THREE.InstancedBufferAttribute(new Float32Array(PLUME_CAPACITY * 4), 4);
+  const plumeParam = new THREE.InstancedBufferAttribute(new Float32Array(PLUME_CAPACITY * 4), 4);
+  const plumeKind = new THREE.InstancedBufferAttribute(new Float32Array(PLUME_CAPACITY * 2), 2);
+  const plumeAttributes = [plumeBase, plumeParam, plumeKind];
+  for (const attribute of plumeAttributes) attribute.setUsage(THREE.DynamicDrawUsage);
+  plumeGeometry.setAttribute("iBase", plumeBase);
+  plumeGeometry.setAttribute("iParam", plumeParam);
+  plumeGeometry.setAttribute("iKind", plumeKind);
+  plumeGeometry.instanceCount = 0;
+  const plumeMaterial = new THREE.ShaderMaterial({
+    defines: {
+      NL: tier.lights,
+      PLUME_ALPHA: (2.6 * tier.dense).toFixed(3),
+      HAZE_ALPHA: (0.07 * tier.dense).toFixed(3),
+      ...(tier.fine ? { FINE: 1 } : {}),
+    },
+    uniforms: {
+      ...lighting.uniforms,
+      tNoise: { value: noise },
+      uFloor: material.uniforms.uFloor,
+      uGain: material.uniforms.uGain,
+      uWind: { value: new THREE.Vector3() },
+      uTime: { value: 0 },
+    },
+    vertexShader: PLUME_VERTEX,
+    fragmentShader: PLUME_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const plumeMesh = new THREE.Mesh(plumeGeometry, plumeMaterial);
+  plumeMesh.name = "vfx_steam_plumes";
+  plumeMesh.frustumCulled = false;
+  plumeMesh.renderOrder = 19;
+  plumeMesh.visible = false;
+  scene.add(plumeMesh);
+  const plumes = [];
+  const byReach = (a, b) => b.plumeReach - a.plumeReach;
+
   const dynamicAttributes = [aPos, aA, aB, aC];
   const order = new Uint16Array(capacity);
   const depth = new Float32Array(capacity);
@@ -409,11 +617,6 @@ export function createSteam({
     else _m.identity();
     _v.copy(emitter.offset).applyMatrix4(_m);
     const kind = emitter.kind;
-    if (kind.shift) {
-      _v.x += kind.shift[0];
-      _v.y += kind.shift[1];
-      _v.z += kind.shift[2];
-    }
     if (kind.up === "world") _up.set(0, 1, 0);
     else if (kind.up === "forward") _up.set(0, 0, 1).transformDirection(_m);
     else _up.set(0, 1, 0).transformDirection(_m);
@@ -482,6 +685,10 @@ export function createSteam({
       pending: 0,
       pendingStrength: 1,
       surge: 0,
+      plume: 0,
+      plumeSeed: random(),
+      plumeReach: 0,
+      plumeAt: new THREE.Vector3(),
     };
     if (offset) {
       if (Array.isArray(offset)) item.offset.fromArray(offset);
@@ -523,8 +730,20 @@ export function createSteam({
     _cam.setFromMatrixPosition(camera.matrixWorld);
     camera.getWorldDirection(_look);
 
+    plumes.length = 0;
     for (const item of emitters) {
       const kind = item.kind;
+      if (kind.plume) {
+        const attached = !item.parent || item.parent.parent || item.parent.isScene;
+        const want = attached && item.active ? Math.min(1.25, item.rate) : 0;
+        item.plume += (want - item.plume) * Math.min(1, dt * (want > item.plume ? 1.1 : 2.2));
+        if (item.plume > 0.012 && attached) {
+          frame(item);
+          item.plumeAt.copy(_v);
+          item.plumeReach = _v.distanceTo(_cam);
+          if (item.plumeReach < 11) plumes.push(item);
+        } else if (!attached) item.plume = 0;
+      }
       if (!item.active && item.pending === 0) continue;
       if (item.parent && !item.parent.parent && !item.parent.isScene) continue;
       frame(item);
@@ -668,6 +887,57 @@ export function createSteam({
       }
     }
     mesh.visible = n > 0;
+
+    let sheets = 0;
+    if (plumes.length) {
+      plumes.sort(byReach);
+      const base = plumeBase.array;
+      const param = plumeParam.array;
+      const kindOf = plumeKind.array;
+      const put = (item, width, height, seed, strength, depth, flat) => {
+        if (sheets >= PLUME_CAPACITY) return;
+        const o = sheets * 4;
+        base[o] = item.plumeAt.x;
+        base[o + 1] = item.plumeAt.y;
+        base[o + 2] = item.plumeAt.z;
+        base[o + 3] = width;
+        param[o] = height;
+        param[o + 1] = seed;
+        param[o + 2] = strength;
+        param[o + 3] = depth;
+        kindOf[sheets * 2] = flat;
+        kindOf[sheets * 2 + 1] = item.surge;
+        sheets += 1;
+      };
+      for (const item of plumes) {
+        const shape = item.kind.plume;
+        const level = shape.strength * item.plume;
+        if (tier.haze && shape.haze > 0)
+          put(item, shape.haze * item.scale, HAZE.above, item.plumeSeed + 0.71, level * HAZE.strength, 0, 1);
+        const reach = (shape.width / 0.2) * item.scale;
+        for (let layer = 0; layer < tier.plumes; layer++) {
+          const part = PLUME_LAYERS[layer];
+          put(
+            item,
+            shape.width * item.scale * part.width,
+            shape.height * Math.sqrt(item.scale) * part.height * (1 + 0.12 * Math.min(1, item.surge)),
+            item.plumeSeed + layer * 0.37,
+            level * part.strength,
+            part.depth * reach,
+            0,
+          );
+        }
+      }
+      for (const attribute of plumeAttributes) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, sheets * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
+      plumeMaterial.uniforms.uTime.value = clock;
+      plumeMaterial.uniforms.uWind.value.copy(wind);
+    }
+    plumeGeometry.instanceCount = sheets;
+    plumeMesh.visible = sheets > 0;
   }
 
   return {
@@ -687,9 +957,13 @@ export function createSteam({
     dispose() {
       emitters.clear();
       scene.remove(mesh);
+      scene.remove(plumeMesh);
       geometry.dispose();
       quad.dispose();
       material.dispose();
+      plumeGeometry.dispose();
+      sheet.dispose();
+      plumeMaterial.dispose();
       lighting.release();
       releaseNoise();
     },

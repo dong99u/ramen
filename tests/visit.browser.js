@@ -459,6 +459,15 @@ try {
   });
   assert.equal(await remainingOf(c, a.guestId), 4);
 
+  await until(
+    c,
+    (stool) => {
+      const bowl = window.__game.locate("bowl", stool);
+      return bowl.onScreen && bowl.y < innerHeight * 0.7;
+    },
+    stoolC,
+    { what: "C 화면에 내 그릇이 버튼 위로 보임" },
+  );
   const ownBowl = await game(c, (stool) => window.__game.locate("bowl", stool), stoolC);
   assert.ok(ownBowl.onScreen, "휴대폰 클로즈업에 내 그릇이 보여야 한다");
   await c.touchscreen.tap(ownBowl.x, ownBowl.y);

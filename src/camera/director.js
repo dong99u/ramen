@@ -57,8 +57,8 @@ const SEAT = {
  * the guest's own hand and chopsticks are placed in camera space.
  */
 const BOWL = {
-  wide: { eye: 1.27, forward: 0.3, aim: 0.06, fov: 38, sip: 1.18 },
-  tall: { eye: 1.34, forward: 0.2, aim: 0.085, fov: 58, sip: 1.18 },
+  wide: { eye: 1.285, forward: 0.355, aim: 0.062, fov: 38, sip: 1.18 },
+  tall: { eye: 1.455, forward: 0.315, aim: 0.11, fov: 56, sip: 1.18 },
 };
 /** Z the neighbour view aims at: between the faces and the bowls on a tall screen. */
 const GLANCE_AIM_Z = { wide: W.stoolZ - 0.24, tall: W.stoolZ - 0.43 };

@@ -27,28 +27,29 @@ def _pile_height(x, y, radius, height):
 def scallion_material():
     size = (64, 128)
     v, u = tex.grid(size)
-    pale = tex.mix(tex.hexc("#f1f3d6"), tex.hexc("#d6e89c"), tex.smooth(0.0, 0.45, u))
-    skin = tex.mix(tex.hexc("#cfe08e"), tex.hexc("#5fa233"), tex.smooth(0.0, 0.4, u))
-    skin = tex.mix(skin, tex.hexc("#2f7d27"), tex.smooth(0.45, 1.0, u))
+    pale = tex.mix(tex.hexc("#f4f5e2"), tex.hexc("#dfeab4"), tex.smooth(0.0, 0.5, u))
+    skin = tex.mix(tex.hexc("#dfeab0"), tex.hexc("#7fb83e"), tex.smooth(0.0, 0.4, u))
+    skin = tex.mix(skin, tex.hexc("#3f8a26"), tex.smooth(0.45, 1.0, u))
     rgb = tex.mix(pale, skin, tex.smooth(0.25, 0.7, v))
     rgb = rgb * (0.94 + 0.12 * tex.fbm(size, (8, 16), 101))[..., None]
     return _mat("scallion", tex.save("food_scallion", rgb), 0.34)
 
 
-def scallion(seed, count=26, radius=20.0, height=5.0, green=0.6, size=1.0, squash=(1.0, 1.0), afloat=()):
-    """A small heap of sliced rings plus `afloat` loose rings at (x, y, z)."""
+def scallion(seed, count=26, radius=20.0, height=5.0, green=0.5, size=1.0, squash=(1.0, 1.0), afloat=()):
+    """A fluffy mound of finely sliced rings plus `afloat` loose ones at (x, y, z).
+    Rings are cut 1 to 2 mm thick from stalks 4 to 7 mm across, white near the root and green toward the leaf."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
 
-    def ring(seg=8):
+    def ring(seg=7):
         ang = np.linspace(0, 2 * math.pi, seg, endpoint=False)
-        ro = rng.uniform(2.3, 3.9) * size
-        wall = rng.uniform(0.55, 0.9) * size
-        tall = rng.uniform(1.3, 2.6) * size
+        ro = rng.uniform(1.9, 3.5) * size
+        wall = rng.uniform(0.34, 0.6) * size * (0.75 + 0.1 * ro)
+        tall = rng.uniform(0.9, 1.9) * size
         ri = ro - wall
-        ell = rng.uniform(0.78, 1.0)
-        hue = np.clip(rng.normal(green, 0.22), 0.02, 0.98)
-        prof = [(ro, -tall / 2, 0.92), (ro, tall / 2, 0.92), (ri, tall / 2, 0.12), (ri, -tall / 2, 0.12)]
+        ell = rng.uniform(0.72, 1.0)
+        hue = np.clip(rng.normal(green, 0.27), 0.02, 0.98)
+        prof = [(ri, -tall / 2, 0.12), (ri, tall / 2, 0.12), (ro, tall / 2, 0.92), (ro, -tall / 2, 0.92)]
         verts = []
         uvs = []
         for r, z, vv in prof:
@@ -56,26 +57,25 @@ def scallion(seed, count=26, radius=20.0, height=5.0, green=0.6, size=1.0, squas
                 verts.append((r * math.cos(a), r * ell * math.sin(a), z))
                 uvs.append((hue + rng.uniform(-0.02, 0.02), vv))
         faces = []
-        for p in range(4):
-            p2 = (p + 1) % 4
+        for p in range(3):
             for s in range(seg):
                 s2 = (s + 1) % seg
-                faces.append((p * seg + s, p * seg + s2, p2 * seg + s2, p2 * seg + s))
+                faces.append((p * seg + s, (p + 1) * seg + s, (p + 1) * seg + s2, p * seg + s2))
         return np.array(verts) * MM, faces, uvs, ro, tall
 
     for _ in range(count):
         verts, faces, uvs, ro, tall = ring()
-        t = rng.uniform(0, 1) ** 0.6
+        t = rng.uniform(0, 1) ** 0.62
         a0 = rng.uniform(0, 2 * math.pi)
         x = math.cos(a0) * t * radius * squash[0]
         y = math.sin(a0) * t * radius * squash[1]
-        z = _pile_height(x, y, radius * 1.15, height) * rng.uniform(0.35, 1.0) + ro * 0.25
-        m = geo.rot(rng.normal(0, 28), rng.normal(0, 28), rng.uniform(0, 360))
+        z = _pile_height(x, y, radius * 1.12, height) * rng.uniform(0.25, 1.0) + ro * 0.2
+        m = geo.rot(rng.normal(0, 30), rng.normal(0, 30), rng.uniform(0, 360))
         b.add(verts, faces, uvs=uvs, matrix=m, offset=np.array([x, y, z]) * MM)
     for x, y, z in afloat:
-        verts, faces, uvs, ro, tall = ring(10)
+        verts, faces, uvs, ro, tall = ring(8)
         m = geo.rot(rng.normal(0, 8), rng.normal(0, 8), rng.uniform(0, 360))
-        b.add(verts, faces, uvs=uvs, matrix=m, offset=np.array([x, y, z + tall * 0.2]) * MM)
+        b.add(verts, faces, uvs=uvs, matrix=m, offset=np.array([x, y, z + tall * 0.3]) * MM)
     return b, [scallion_material()]
 
 
@@ -119,19 +119,21 @@ def nori_material():
     v, u = tex.grid(size)
     fibre = tex.fbm(size, (40, 10), 201, octaves=3)
     mott = tex.fbm(size, (7, 7), 202)
-    rgb = tex.mix(tex.hexc("#0a120d"), tex.hexc("#17261b"), mott)
-    rgb = tex.mix(rgb, tex.hexc("#2a4226"), tex.smooth(0.62, 0.9, fibre) * 0.5)
-    rgb = tex.mix(rgb, tex.hexc("#070c09"), tex.smooth(0.55, 0.8, tex.fbm(size, (18, 18), 203)) * 0.5)
+    rgb = tex.mix(tex.hexc("#0b160f"), tex.hexc("#1c3222"), mott)
+    rgb = tex.mix(rgb, tex.hexc("#35562c"), tex.smooth(0.56, 0.9, fibre) * 0.6)
+    rgb = tex.mix(rgb, tex.hexc("#070d09"), tex.smooth(0.55, 0.8, tex.fbm(size, (18, 18), 203)) * 0.45)
+    thin = tex.speckle(size, 420, 205, 0.5, 1.6)
+    rgb = tex.mix(rgb, tex.hexc("#55783a"), thin * 0.55)
     wet = 1 - tex.smooth(0.2, 0.42, v + 0.08 * (mott - 0.5))
-    rgb = tex.mix(rgb, tex.hexc("#0a130d"), wet * 0.7)
-    height = fibre * 0.6 + tex.fbm(size, (30, 30), 204) * 0.4
-    normal = tex.save("food_nori_n", tex.normal_from_height(height, 3.0), data=True)
-    return _mat("nori", tex.save("food_nori", rgb), 0.44, normal=normal, strength=0.8, two_sided=True)
+    rgb = tex.mix(rgb, tex.hexc("#060b08"), wet * 0.7)
+    height = fibre * 0.5 + tex.fbm(size, (30, 30), 204) * 0.3 + tex.fbm(size, (5, 5), 206) * 0.5
+    normal = tex.save("food_nori_n", tex.normal_from_height(height, 4.0), data=True)
+    return _mat("nori", tex.save("food_nori", rgb), 0.5, normal=normal, strength=1.0, two_sided=True)
 
 
-def nori(seed, width=56.0, height=70.0):
-    verts, faces, uvs = _sheet(width, height, 11, 15, curve=0.16, crinkle=1.1, seed=seed, wilt=0.1, droop=0.08,
-                               corner=0.12, ragged=0.35)
+def nori(seed, width=50.0, height=60.0):
+    verts, faces, uvs = _sheet(width, height, 11, 15, curve=0.26, crinkle=2.0, seed=seed, wilt=0.12, droop=0.16,
+                               corner=0.2, ragged=0.5)
     b = geo.Builder().add(verts * MM, faces, uvs=uvs)
     return b, [nori_material()]
 
@@ -145,7 +147,7 @@ def gim_material():
     rgb = tex.mix(tex.hexc("#0f2013"), tex.hexc("#24461f"), thin)
     rgb = tex.mix(rgb, tex.hexc("#4a7230"), tex.smooth(0.74, 0.96, tex.fbm(size, (26, 26), 213)) * 0.6)
     rgb = tex.mix(rgb, tex.hexc("#0b160d"), (1 - tex.smooth(0.0, 0.12, f2 - f1)) * 0.45)
-    rgb = rgb * 0.62
+    rgb = rgb * 0.7
     salt = tex.speckle(size, 60, 214, 0.4, 0.9)
     rgb = tex.mix(rgb, tex.hexc("#aeb89c"), salt * 0.3)
     rgb = tex.mix(rgb, tex.hexc("#e9d9a8") * (0.9 + 0.2 * thin[..., None]), (u > 0.95)[..., None] * 1.0)
@@ -155,22 +157,22 @@ def gim_material():
 
 
 def gim(seed, count=18, radius=20.0, height=9.0, sesame=22):
-    """Roasted gim torn into flakes and dropped in a loose heap, with sesame."""
+    """Roasted gim crumbled into small flakes that lie in a loose low heap, with sesame."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
     for k in range(count):
-        w = rng.uniform(15, 27)
-        h = rng.uniform(13, 24)
-        verts, faces, uvs = _sheet(w, h, 5, 5, curve=rng.uniform(-0.5, 0.5), crinkle=rng.uniform(0.9, 1.8),
-                                   seed=seed + k * 7, ragged=1.3, droop=rng.uniform(-0.3, 0.3), corner=0.35)
+        w = rng.uniform(8, 17)
+        h = rng.uniform(7, 15)
+        verts, faces, uvs = _sheet(w, h, 4, 4, curve=rng.uniform(-0.7, 0.7), crinkle=rng.uniform(0.7, 1.5),
+                                   seed=seed + k * 7, ragged=1.1, droop=rng.uniform(-0.4, 0.4), corner=0.4)
         verts[:, 2] -= h / 2
-        uv = uvs * 0.36 + np.array([rng.uniform(0, 0.56), rng.uniform(0, 0.62)])
-        t = rng.uniform(0, 1) ** 0.7
+        uv = uvs * 0.3 + np.array([rng.uniform(0, 0.62), rng.uniform(0, 0.68)])
+        t = rng.uniform(0, 1) ** 0.6
         a0 = rng.uniform(0, 2 * math.pi)
         x = math.cos(a0) * t * radius
-        y = math.sin(a0) * t * radius
-        z = _pile_height(x, y, radius * 1.2, height) * rng.uniform(0.35, 1.0) + 1.6
-        m = geo.rot(90 + rng.normal(0, 26), rng.normal(0, 24), rng.uniform(0, 360))
+        y = math.sin(a0) * t * radius * 0.8
+        z = _pile_height(x, y, radius * 1.2, height) * rng.uniform(0.3, 1.0) + 1.2
+        m = geo.rot(rng.normal(0, 38), rng.normal(0, 30), rng.uniform(0, 360))
         b.add(verts * MM, faces, uvs=uv, matrix=m, offset=np.array([x, y, z]) * MM)
     sv, sf, suv = geo.uv_sphere(3, 5)
     for _ in range(sesame):
@@ -178,8 +180,8 @@ def gim(seed, count=18, radius=20.0, height=9.0, sesame=22):
         t = rng.uniform(0, 1) ** 0.7
         a0 = rng.uniform(0, 2 * math.pi)
         x = math.cos(a0) * t * radius * 0.85
-        y = math.sin(a0) * t * radius * 0.85
-        z = _pile_height(x, y, radius * 1.2, height) + rng.uniform(2.0, 3.4)
+        y = math.sin(a0) * t * radius * 0.7
+        z = _pile_height(x, y, radius * 1.2, height) + rng.uniform(1.6, 3.0)
         m = geo.rot(rng.normal(0, 25), rng.normal(0, 25), rng.uniform(0, 360))
         b.add(v * MM, sf, uvs=np.full((len(v), 2), 0.5) * [0.03, 1.0] + [0.97, 0.0], matrix=m, offset=np.array([x, y, z]) * MM)
     return b, [gim_material()]
@@ -250,10 +252,10 @@ def menma_material():
     size = (128, 256)
     v, u = tex.grid(size)
     fibre = tex.fbm(size, (36, 3), 231, octaves=3)
-    rgb = tex.mix(tex.hexc("#8f5a22"), tex.hexc("#c08f4a"), fibre)
-    rgb = tex.mix(rgb, tex.hexc("#6c3f14"), tex.smooth(0.55, 0.85, tex.fbm(size, (60, 2), 232)) * 0.5)
+    rgb = tex.mix(tex.hexc("#a8742c"), tex.hexc("#cf9f54"), fibre)
+    rgb = tex.mix(rgb, tex.hexc("#96652a"), tex.smooth(0.55, 0.85, tex.fbm(size, (60, 2), 232)) * 0.4)
     edge = 1 - tex.smooth(0.0, 0.14, np.minimum(v, 1 - v))
-    rgb = tex.mix(rgb, tex.hexc("#7a4a1a"), edge * 0.45)
+    rgb = tex.mix(rgb, tex.hexc("#a9772c"), edge * 0.4)
     height = fibre
     normal = tex.save("food_menma_n", tex.normal_from_height(height, 3.0), data=True)
     return _mat("menma", tex.save("food_menma", rgb), 0.26, normal=normal, strength=0.8)
@@ -264,9 +266,9 @@ def menma(seed, count=7):
     rng = np.random.default_rng(seed)
     b = geo.Builder()
     for k in range(count):
-        length = rng.uniform(36, 48)
-        width = rng.uniform(8.0, 11.0)
-        thick = rng.uniform(2.4, 3.2)
+        length = rng.uniform(42, 56)
+        width = rng.uniform(9.0, 12.5)
+        thick = rng.uniform(2.6, 3.4)
         verts, faces, uvs = geo.rounded_box((length, width, thick), 1.0, steps=1, grid=(6, 1, 1))
         x = verts[:, 0] / (length / 2)
         verts[:, 2] += rng.uniform(-3.4, 0.6) * x * x + rng.uniform(-0.9, 0.9) * x
@@ -280,7 +282,7 @@ def menma(seed, count=7):
         row = k % 4
         layer = k // 4
         m = geo.rot(rng.uniform(-10, 10), rng.uniform(-6, 6) - layer * 5, rng.uniform(-16, 16) + (row - 1.5) * 5)
-        off = np.array([rng.uniform(-5, 5) + layer * 4, (row - 1.5) * 7.4 + layer * 3.6, layer * 2.8 + rng.uniform(0, 0.9)])
+        off = np.array([rng.uniform(-5, 5) + layer * 4, (row - 1.5) * 8.6 + layer * 4.0, layer * 3.0 + rng.uniform(0, 0.9)])
         uv = uvs.copy()
         uv[:, 0] = uv[:, 0] * 0.9 + rng.uniform(0, 0.1)
         b.add(verts * MM, faces, uvs=uv, matrix=m, offset=off * MM)
@@ -295,23 +297,45 @@ def butter_material():
     size = (128, 128)
     v, u = tex.grid(size)
     n = tex.fbm(size, (6, 6), 241)
-    block = tex.mix(tex.hexc("#f7edc6"), tex.hexc("#f2e2a6"), n)
-    melt = tex.mix(tex.hexc("#f0d47a"), tex.hexc("#e9c458"), tex.fbm(size, (5, 5), 242))
-    rgb = tex.mix(melt, block, tex.smooth(0.08, 0.3, v))
-    return _mat("butter", tex.save("food_butter", rgb), 0.2)
+    block = tex.mix(tex.hexc("#fbe9a2"), tex.hexc("#f6dc7c"), n)
+    melt = tex.mix(tex.hexc("#f6cf52"), tex.hexc("#eebb38"), tex.fbm(size, (5, 5), 242))
+    rgb = tex.mix(melt, block, tex.smooth(0.1, 0.34, v))
+    return _mat("butter", tex.save("food_butter", rgb), 0.18)
 
 
-def butter(seed):
-    """A cold pat cut square, its foot just starting to slump into what it sits on."""
-    size = (25.0, 22.0, 10.0)
-    verts, faces, uvs = geo.rounded_box(size, 1.5, steps=2, grid=(3, 3, 2))
+def butter(seed, pool=17.0):
+    """A small pat going soft: its corners rounded off, its foot slumped, and a
+    thin pool of melted butter running out over whatever it sits on."""
+    rng = np.random.default_rng(seed)
+    size = (19.0, 16.0, 7.5)
+    verts, faces, uvs = geo.rounded_box(size, 2.2, steps=3, grid=(3, 3, 2))
     t = (verts[:, 2] + size[2] / 2) / size[2]
-    spread = 1 + 0.13 * (1 - t) ** 3
+    spread = 1 + 0.2 * (1 - t) ** 2.5
     verts[:, 0] *= spread
     verts[:, 1] *= spread
     verts[:, 2] += size[2] / 2
-    uv = np.stack([uvs[:, 0], 0.04 + 0.92 * t], axis=1)
+    verts[:, 2] -= 0.5 * (np.abs(verts[:, 0]) / size[0] + np.abs(verts[:, 1]) / size[1]) * t
+    uv = np.stack([uvs[:, 0], 0.3 + 0.66 * t], axis=1)
     b = geo.Builder().add(verts * MM, faces, uvs=uv)
+    seg, rings = 22, 4
+    lobes = rng.uniform(0, 2 * math.pi, 3)
+    pv = [(0.0, 0.0, 1.3)]
+    for i in range(1, rings + 1):
+        f = i / rings
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            edge = pool * (1 + 0.2 * math.sin(2 * a + lobes[0]) + 0.13 * math.sin(3 * a + lobes[1]) + 0.08 * math.sin(5 * a + lobes[2]))
+            d = edge * f
+            pv.append((d * math.cos(a), d * math.sin(a), 1.3 * (1 - f * f) - 0.011 * d * d))
+    pf = [(0, 1 + j, 1 + (j + 1) % seg) for j in range(seg)]
+    for i in range(1, rings):
+        a0, b0 = 1 + (i - 1) * seg, 1 + i * seg
+        for j in range(seg):
+            j2 = (j + 1) % seg
+            pf.append((a0 + j, b0 + j, b0 + j2, a0 + j2))
+    pv = np.array(pv)
+    puv = np.stack([0.5 + 0.4 * pv[:, 0] / pool, np.full(len(pv), 0.04)], axis=1)
+    b.add(pv * MM, pf, uvs=puv)
     return b, [butter_material()]
 
 
@@ -322,28 +346,30 @@ def butter(seed):
 def corn_material():
     size = (64, 64)
     v, u = tex.grid(size)
-    rgb = tex.mix(tex.hexc("#e39a12"), tex.hexc("#f4be26"), tex.smooth(0.0, 0.4, v))
-    rgb = tex.mix(rgb, tex.hexc("#f9dc78"), tex.smooth(0.7, 1.0, v))
+    rgb = tex.mix(tex.hexc("#eeab16"), tex.hexc("#f8cc34"), tex.smooth(0.0, 0.45, v))
+    rgb = tex.mix(rgb, tex.hexc("#fde58a"), tex.smooth(0.72, 1.0, v))
     rgb = rgb * (0.93 + 0.14 * tex.fbm(size, (6, 6), 251))[..., None]
-    return _mat("corn", tex.save("food_corn", rgb), 0.27)
+    return _mat("corn", tex.save("food_corn", rgb), 0.2)
 
 
 def corn(seed, count=44, radius=24.0, height=9.0):
+    """Sweetcorn kernels cut off the cob: plump, a little flattened, wider at the crown than at the cut."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
-    sv, sf, suv = geo.uv_sphere(5, 7)
+    sv, sf, suv = geo.uv_sphere(4, 7)
     for _ in range(count):
         v = sv.copy()
-        taper = 1 - 0.32 * (v[:, 2] + 1) / 2
-        v[:, 0] *= rng.uniform(3.1, 3.9) * taper
-        v[:, 1] *= rng.uniform(2.3, 2.9) * taper
-        v[:, 2] *= rng.uniform(3.6, 4.6)
+        up = (v[:, 2] + 1) / 2
+        swell = 0.74 + 0.26 * np.sin(np.clip(up * 1.25, 0, 1) * math.pi / 2)
+        v[:, 0] *= rng.uniform(3.5, 4.3) * swell
+        v[:, 1] *= rng.uniform(2.5, 3.1) * swell
+        v[:, 2] = np.sign(v[:, 2]) * np.abs(v[:, 2]) ** 0.8 * rng.uniform(3.3, 4.0)
         t = rng.uniform(0, 1) ** 0.55
         a0 = rng.uniform(0, 2 * math.pi)
         x = math.cos(a0) * t * radius
-        y = math.sin(a0) * t * radius * 0.8
-        z = _pile_height(x, y, radius * 1.1, height) * rng.uniform(0.3, 1.0) + 1.5
-        m = geo.rot(rng.uniform(40, 140), rng.uniform(-40, 40), rng.uniform(0, 360))
+        y = math.sin(a0) * t * radius * 0.82
+        z = _pile_height(x, y, radius * 1.1, height) * rng.uniform(0.35, 1.0) + 1.6
+        m = geo.rot(rng.uniform(20, 160), rng.uniform(-50, 50), rng.uniform(0, 360))
         uv = np.stack([rng.uniform(0.1, 0.9) + (suv[:, 0] - 0.5) * 0.15, suv[:, 1]], axis=1)
         b.add(v * MM, sf, uvs=uv, matrix=m, offset=np.array([x, y, z]) * MM)
     return b, [corn_material()]
@@ -379,7 +405,7 @@ def sprouts(seed, count=24, radius=22.0, height=9.0):
         pz = side * math.sin(swing) * 0.35
         hook = geo.smoothstep(0.78, 1.0, s) * rng.uniform(-5, 5)
         py = py + hook
-        rad = 1.75 * (1 - 0.6 * s**1.4)
+        rad = 1.95 * (1 - 0.55 * s**1.4)
         verts, faces, ring, _ = geo.tube(np.column_stack([px, py, pz]) * MM, rad * MM, sides=5, caps=True)
         uv = np.stack([0.14 + 0.86 * ring / 9.0, np.full(len(verts), 0.5)], axis=1)
         t = rng.uniform(0, 1) ** 0.6
@@ -408,24 +434,36 @@ def sprouts(seed, count=24, radius=22.0, height=9.0):
 def peanut_material():
     size = (64, 64)
     n = tex.fbm(size, (6, 6), 271)
-    rgb = tex.mix(tex.hexc("#e6c284"), tex.hexc("#c9954e"), n)
-    rgb = tex.mix(rgb, tex.hexc("#7c4526"), tex.smooth(0.66, 0.8, tex.fbm(size, (5, 5), 272)) * 0.8)
-    return _mat("peanut", tex.save("food_peanut", rgb), 0.5)
+    rgb = tex.mix(tex.hexc("#d49a4c"), tex.hexc("#a86e2c"), n)
+    rgb = tex.mix(rgb, tex.hexc("#8f4f24"), tex.smooth(0.72, 0.88, tex.fbm(size, (5, 5), 272)) * 0.6)
+    return _mat("peanut", tex.save("food_peanut", rgb), 0.42)
 
 
-def peanut(seed, count=30, radius=24.0, lift=None):
+def peanut(seed, count=30, radius=24.0, lift=None, crumbs=0, size=1.0):
+    """Roasted halves, and `crumbs` crushed bits scattered between them."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
+    cv, cf, cuv = geo.uv_sphere(2, 4)
+    for _ in range(crumbs):
+        v = cv * rng.uniform(0.8, 1.4, 3)
+        t = rng.uniform(0, 1) ** 0.8
+        a0 = rng.uniform(0, 2 * math.pi)
+        x = math.cos(a0) * t * radius * 1.12
+        y = math.sin(a0) * t * radius * 0.9
+        z = (lift(x, y) if lift else 0.0) + rng.uniform(0.5, 1.4)
+        m = geo.rot(rng.uniform(0, 360), rng.uniform(0, 360), rng.uniform(0, 360))
+        tone = np.array([rng.uniform(0.1, 0.5), rng.uniform(0.1, 0.5)])
+        b.add(v * MM, cf, uvs=tone + (cuv - 0.5) * 0.06, matrix=m, offset=np.array([x, y, z]) * MM)
     sv, sf, suv = geo.uv_sphere(4, 6)
     for _ in range(count):
-        v = sv.copy() * np.array([rng.uniform(3.4, 4.8), rng.uniform(2.6, 3.4), rng.uniform(1.8, 2.5)])
+        v = sv.copy() * np.array([rng.uniform(3.9, 5.0), rng.uniform(2.5, 3.1), rng.uniform(1.5, 2.0)]) * size
         v[:, 2] = np.maximum(v[:, 2], -rng.uniform(0.2, 0.9))
         v += rng.normal(0, 0.18, v.shape)
-        t = rng.uniform(0, 1) ** 1.2
+        t = rng.uniform(0.15, 1) ** 0.6
         a0 = rng.uniform(0, 2 * math.pi)
         x = math.cos(a0) * t * radius
-        y = math.sin(a0) * t * radius * 0.75
-        z = (lift(x, y) if lift else 0.0) + rng.uniform(0.6, 1.6)
+        y = math.sin(a0) * t * radius * 0.8
+        z = (lift(x, y) if lift else 0.0) + rng.uniform(1.6, 3.0)
         m = geo.rot(rng.uniform(-35, 35), rng.uniform(-35, 35), rng.uniform(0, 360))
         uv = np.stack([rng.uniform(0.1, 0.9) + (suv[:, 0] - 0.5) * 0.2, rng.uniform(0.1, 0.9) + (suv[:, 1] - 0.5) * 0.2], axis=1)
         b.add(v * MM, sf, uvs=uv, matrix=m, offset=np.array([x, y, z]) * MM)
@@ -439,33 +477,44 @@ def peanut(seed, count=30, radius=24.0, lift=None):
 def chilithread_material():
     size = (16, 64)
     n = tex.fbm(size, (2, 12), 281)
-    rgb = tex.mix(tex.hexc("#a3130c"), tex.hexc("#de3a1a"), n)
-    return _mat("chilithread", tex.save("food_chilithread", rgb), 0.42)
+    rgb = tex.mix(tex.hexc("#b3170c"), tex.hexc("#ea4a1c"), n)
+    return _mat("chilithread", tex.save("food_chilithread", rgb), 0.4)
+
+
+def _curl(rng, length, turn, points):
+    """A hair-thin dried thread: it keeps bending the way it was already bending, so it reads as curls, not kinks."""
+    step = length / (points * 4)
+    heading = rng.normal(size=3)
+    heading /= np.linalg.norm(heading)
+    bend = rng.normal(size=3)
+    pos = np.zeros(3)
+    out = [pos.copy()]
+    for _ in range(points * 4):
+        bend = 0.9 * bend + 0.45 * rng.normal(size=3)
+        heading = heading + np.cross(heading, bend) * turn * step
+        heading /= np.linalg.norm(heading)
+        pos = pos + heading * step
+        out.append(pos.copy())
+    out = np.array(out)
+    return geo.resample(out, length / points) - out.mean(axis=0)
 
 
 def chilithread(seed, count=26, radius=17.0, height=15.0):
+    """Ito togarashi: a light, airy tuft of fine red curls resting on the heap."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
     for _ in range(count):
-        n = 13
-        t = np.linspace(0, 1, n)
-        length = rng.uniform(26, 46)
-        curl = rng.uniform(1.2, 3.2) * rng.choice([-1, 1])
-        rad = rng.uniform(4, 11)
-        ax = rng.uniform(0, 2 * math.pi)
-        px = np.cos(curl * t * math.pi + ax) * rad * (0.5 + 0.5 * t)
-        py = np.sin(curl * t * math.pi + ax) * rad * (0.5 + 0.5 * t)
-        pz = (t - 0.5) * length * rng.uniform(0.12, 0.4)
-        pts = np.column_stack([px, py, pz]) + rng.normal(0, 0.7, (n, 3))
-        verts, faces, ring, _ = geo.tube(pts * MM, 0.36 * MM, sides=3, caps=False)
-        uv = np.stack([rng.uniform(0, 1) + ring / n * 0.3, np.full(len(verts), rng.uniform(0.1, 0.9))], axis=1)
+        pts = _curl(rng, rng.uniform(34, 60), rng.uniform(0.05, 0.12), 21)
+        reach = np.abs(pts).max()
+        pts *= min(1.0, 15.0 / reach)
+        verts, faces, ring, _ = geo.tube(pts * MM, 0.3 * MM, sides=3, caps=False)
+        uv = np.stack([rng.uniform(0, 1) + ring / len(pts) * 0.3, np.full(len(verts), rng.uniform(0.1, 0.9))], axis=1)
         tt = rng.uniform(0, 1) ** 0.7
         a0 = rng.uniform(0, 2 * math.pi)
-        x = math.cos(a0) * tt * radius * 0.55
-        y = math.sin(a0) * tt * radius * 0.55
-        z = rng.uniform(0.25, 1.0) * height * (1 - 0.5 * tt)
-        m = geo.rot(rng.uniform(0, 360), rng.uniform(0, 360), rng.uniform(0, 360))
-        b.add(verts, faces, uvs=uv, matrix=m, offset=np.array([x, y, z]) * MM)
+        x = math.cos(a0) * tt * radius * 0.6
+        y = math.sin(a0) * tt * radius * 0.6
+        z = rng.uniform(0.3, 1.0) * height * (1 - 0.55 * tt * tt) + 2.0
+        b.add(verts, faces, uvs=uv, offset=np.array([x, y, z]) * MM)
     return b, [chilithread_material()]
 
 
@@ -520,29 +569,30 @@ def kikurage(seed, count=18, radius=17.0, height=7.0):
 def benishoga_material():
     size = (32, 64)
     n = tex.fbm(size, (4, 10), 301)
-    rgb = tex.mix(tex.hexc("#cf1d3a"), tex.hexc("#ee5b78"), n)
-    rgb = tex.mix(rgb, tex.hexc("#f7a3b1"), tex.smooth(0.7, 0.95, tex.fbm(size, (6, 14), 302)) * 0.5)
+    rgb = tex.mix(tex.hexc("#d81f3c"), tex.hexc("#f2607c"), n)
+    rgb = tex.mix(rgb, tex.hexc("#f9a8b6"), tex.smooth(0.7, 0.95, tex.fbm(size, (6, 14), 302)) * 0.5)
     return _mat("benishoga", tex.save("food_benishoga", rgb), 0.3)
 
 
 def benishoga(seed, count=36, radius=12.0, height=8.0):
+    """Pickled ginger cut into fine matchsticks: soft, bent, heaped in a tangle."""
     rng = np.random.default_rng(seed)
     b = geo.Builder()
     for _ in range(count):
-        n = 5
+        n = 7
         s = np.linspace(0, 1, n)
-        length = rng.uniform(11, 22)
+        length = rng.uniform(12, 24)
         px = (s - 0.5) * length
-        py = rng.uniform(-2.5, 2.5) * np.sin(s * math.pi)
-        pz = rng.uniform(-1.5, 1.5) * np.sin(s * math.pi)
-        verts, faces, ring, _ = geo.tube(np.column_stack([px, py, pz]) * MM, 0.8 * MM, sides=4, caps=True)
+        py = rng.uniform(-4.5, 4.5) * np.sin(s * math.pi) + rng.uniform(-1.6, 1.6) * np.sin(s * 2 * math.pi + rng.uniform(0, 6.28))
+        pz = rng.uniform(-2.5, 2.5) * np.sin(s * math.pi + rng.uniform(-0.5, 0.5))
+        verts, faces, ring, _ = geo.tube(np.column_stack([px, py, pz]) * MM, 0.7 * MM, sides=4, wide=1.25, tall=0.75, caps=True)
         uv = np.stack([rng.uniform(0, 1) + ring / n * 0.2, np.full(len(verts), rng.uniform(0.1, 0.9))], axis=1)
         tt = rng.uniform(0, 1) ** 0.6
         a0 = rng.uniform(0, 2 * math.pi)
-        x = math.cos(a0) * tt * radius * 0.6
-        y = math.sin(a0) * tt * radius * 0.6
+        x = math.cos(a0) * tt * radius * 0.65
+        y = math.sin(a0) * tt * radius * 0.65
         z = _pile_height(x, y, radius, height) * rng.uniform(0.3, 1.0) + 0.8
-        m = geo.rot(rng.normal(0, 25), rng.normal(0, 25), rng.uniform(0, 360))
+        m = geo.rot(rng.normal(0, 28), rng.normal(0, 28), rng.uniform(0, 360))
         b.add(verts, faces, uvs=uv, matrix=m, offset=np.array([x, y, z]) * MM)
     return b, [benishoga_material()]
 

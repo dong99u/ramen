@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { fullBowl } from "../../shared/dishes.js";
+import { LIQUID, brothContact, setBrothContact } from "../materials/broth.js";
+import { sunkFood } from "../materials/food.js";
 
 const profiles = new WeakMap();
 
@@ -148,7 +150,8 @@ function measure(source) {
  *
  * Every topping carries the mouthful it leaves with (`bite` in the node's
  * extras, written by tools/blender/ramen/build.py). `noodleAnchor` sits on the
- * piece the next mouthful starts with, so the chopsticks dip where the food is.
+ * folded noodles while there are any, then on the piece the next mouthful
+ * starts with, so the chopsticks dip where the food is.
  * `grab()` hands the pieces of the coming mouthful to whoever lifts them and
  * `release()` takes them back; pieces nobody carries shrink where they lie.
  */
@@ -199,11 +202,40 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
   collect(object);
   toppings.sort((a, b) => a.order - b.order);
 
+  let contact = null;
+  broth?.traverse((node) => {
+    if (node.isMesh) contact ??= brothContact(node.material);
+  });
   const brothMaterial = broth && materials ? materials.broth(dishId, { instance: true }) : null;
-  if (brothMaterial)
+  if (brothMaterial) {
     broth.traverse((node) => {
       if (node.isMesh) node.material = brothMaterial;
     });
+    setBrothContact(brothMaterial, contact, 0, 1);
+  }
+
+  /** The nest below the surface, seen through the broth: drawn straight after it, over it. */
+  const sunk = [];
+  if (brothMaterial && noodles && LIQUID[dishId]) {
+    broth.traverse((node) => {
+      if (node.isMesh) node.renderOrder = -2;
+    });
+    const meshes = [];
+    noodles.traverse((node) => {
+      if (node.isMesh) meshes.push(node);
+    });
+    for (const mesh of meshes) {
+      const material = sunkFood(mesh.material, LIQUID[dishId]);
+      if (!material) continue;
+      const under = new THREE.Mesh(mesh.geometry, material);
+      under.name = `${mesh.name}_sunk`;
+      under.renderOrder = -1;
+      under.userData.noShadow = true;
+      mesh.add(under);
+      sunk.push(material);
+    }
+  }
+  const fold = Array.isArray(source.userData.fold) ? source.userData.fold : null;
 
   const rest = {
     broth: broth ? { position: broth.position.clone(), scale: broth.scale.clone(), quaternion: broth.quaternion.clone() } : null,
@@ -219,10 +251,9 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
 
   const size = shape.surfaceR / 0.095;
   const emitter = steam?.emitter?.({ parent: steamAnchor, kind: "bowl", scale: size }) ?? null;
-  let burst = null;
 
-  const state = { level: 1, noodle: 1, steam: 1 };
-  const goal = { level: 1, noodle: 1, steam: 1 };
+  const state = { level: 1, noodle: 1, steam: 1, taken: 0 };
+  const goal = { level: 1, noodle: 1, steam: 1, taken: 0 };
   let primed = false;
   let tilt = 0;
   let taken = 0;
@@ -266,6 +297,13 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       broth.scale.set(rest.broth.scale.x * squeeze, rest.broth.scale.y, rest.broth.scale.z * squeeze);
       broth.quaternion.copy(_swing).multiply(rest.broth.quaternion);
       broth.visible = level > 0.02;
+      if (brothMaterial)
+        setBrothContact(
+          brothMaterial,
+          null,
+          state.taken,
+          Math.min(1, Math.max(0, (level - 0.3) / 0.25)) * (0.4 + 0.6 * state.noodle),
+        );
     }
     if (noodles) {
       const amount = state.noodle;
@@ -278,6 +316,8 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
         rest.noodles.scale.y * (0.3 + 0.7 * amount),
         rest.noodles.scale.z * wide,
       );
+      const liquid = broth ? (broth.position.y - noodles.position.y) / noodles.scale.y : 0;
+      for (const material of sunk) material.surfaceUniforms.uFoodSurface.value = liquid;
     }
     const inward = 1 - (1 - ratio) * 0.9;
     for (const topping of toppings) {
@@ -298,7 +338,10 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       node.scale.copy(topping.scale).multiplyScalar(1 - ease);
     }
     const first = comingFirst();
-    if (first)
+    if (fold && state.noodle > 0.3) {
+      const wide = Math.min(1, ratio * 1.04) * (0.55 + 0.45 * state.noodle);
+      noodleAnchor.position.set(fold[0] * wide, y + fold[2] * state.noodle * 0.8, -fold[1] * wide);
+    } else if (first)
       noodleAnchor.position.set(first.grip.x * inward, first.grip.y + drop * 0.92 + 0.004, first.grip.z * inward);
     else
       noodleAnchor.position.set(
@@ -314,6 +357,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     state.level += (goal.level - state.level) * k;
     state.noodle += (goal.noodle - state.noodle) * k;
     state.steam += (goal.steam - state.steam) * k;
+    state.taken += (goal.taken - state.taken) * k;
     if (goal.steam === 0 && state.steam < 0.02) state.steam = 0;
     for (const topping of toppings) {
       if (topping.held) continue;
@@ -348,6 +392,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     goal.noodle = left <= 0 ? 0 : 0.22 + 0.78 * f;
     goal.steam = left <= 0 ? 0 : 0.4 + 0.6 * f;
     taken = ((count - left) * fullBowl) / count;
+    goal.taken = taken;
     for (const topping of toppings) topping.eaten = topping.bite <= taken;
     if (!primed) {
       primed = true;
@@ -412,18 +457,17 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       }
       materials.disturbBroth(brothMaterial, strength, u, v);
     },
+    /** A swell of steam, as when noodles are pulled up through the surface. */
     puff(n = 1) {
-      if (!steam?.emitter) return;
-      burst ??= steam.emitter({ parent: steamAnchor, kind: "burst", scale: size * 0.9 });
-      burst.puff(n);
+      emitter?.puff(n);
     },
     setSteam(active) {
       emitter?.setActive(active);
     },
     dispose() {
       emitter?.dispose();
-      burst?.dispose();
       brothMaterial?.dispose();
+      for (const material of sunk) material.dispose();
       if (hook) hook.onBeforeRender = () => {};
     },
   };

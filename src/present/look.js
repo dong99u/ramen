@@ -18,8 +18,13 @@ export const EXPOSURE_KEY = {
 };
 export const EXPOSURE_RANGE = [0.08, 2.6];
 
-/** Bloom runs after exposure, so the threshold is in displayed brightness. */
-export const BLOOM = { strength: 0.42, radius: 0.6, threshold: 1.0 };
+/**
+ * Bloom runs after exposure, so the threshold is in displayed brightness. It
+ * is kept tight: a bare bulb over the counter and its mirror image on the
+ * lacquer are many times over the threshold, and a wide bloom turns each into
+ * a white ball that hides the owner at the stove.
+ */
+export const BLOOM = { strength: 0.24, radius: 0.4, threshold: 1.45 };
 
 /**
  * Practical lights. `gain` scales every light_ anchor's intensity extra into
@@ -32,8 +37,10 @@ export const BLOOM = { strength: 0.42, radius: 0.6, threshold: 1.0 };
  * `avatarFill` is a lamp that walks with the guest in the alley on the low
  * tier only, where too few practicals are lit to show a person.
  * `bowlGlint` is where that same lamp sits during the eating close-up, as an
- * offset in metres from the guest's bowl: up and behind it, so its mirror
- * image lands on the open broth at the front left.
+ * offset in metres from the guest's bowl: low at the guest's front left, the
+ * warm light the counter throws back, so the near side of the bowl is
+ * porcelain and not a navy silhouette. The lantern's mirror image on the
+ * broth is drawn by the broth itself (BROTH_LAMP in src/materials/broth.js).
  * `poolSize` is the most practical lamps any tier lights at once.
  */
 export const LIGHTS = {
@@ -43,7 +50,7 @@ export const LIGHTS = {
   nearLimit: [8, 4],
   poolSize: 12,
   avatarFill: { color: 0xffd2a8, intensity: 3.2, range: 6 },
-  bowlGlint: { color: 0xffe2bd, intensity: 2.2, range: 2.6, offset: [-0.156, 0.638, -0.69] },
+  bowlGlint: { color: 0xffd9b0, intensity: 1.5, range: 2.4, offset: [-0.34, 0.36, 0.4] },
 };
 
 /**
@@ -60,13 +67,20 @@ export const VFX = { steam: 1.6, steamStreet: 1, rain: 1, potIdle: 0.4 };
  * The lacquered slab is held darker than it was painted so porcelain and broth
  * are the brightest things in the close-up.
  */
-export const SURFACE_TONE = { M_wood_counter: 0.62 };
+export const SURFACE_TONE = { M_wood_counter: 0.6 };
 
 /**
  * Opacity of the soft dark pool under each bowl. It is the only thing that
  * seats a bowl on the counter on the low tier, which has no shadow map.
  */
 export const CONTACT_SHADOW = { low: 0.62, medium: 0.4, high: 0.4 };
+
+/**
+ * The warm light a lit bowl throws back onto the lacquer round its foot:
+ * opacity of an additive glow, and its colour. Without it the bowl stands in
+ * a flat dark patch.
+ */
+export const BOWL_BOUNCE = { opacity: 0.16, color: 0xffb070 };
 
 /**
  * Sky fill per quality tier. The low tier has fewer practical lights and no

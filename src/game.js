@@ -339,6 +339,11 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const mine = me();
     local.lastTap = { x, y, mode, at: performance.now() };
     if (!local.started || !mine) return;
+    if (local.peek) {
+      local.peek = null;
+      if (mine.visit.phase === "served") act("eat");
+      return;
+    }
     if (mode === "seat" && mine.visit.phase === "menu") {
       const dish = board.pick(x, y);
       if (dish) act("choose", { dish });

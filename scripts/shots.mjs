@@ -4,6 +4,10 @@
 //
 //   node scripts/shots.mjs [solo-desktop] [solo-phone] [trio] [perf] [--quick]
 //   node scripts/shots.mjs tour-phone-low tour-desktop-medium   (four fixed views of one tier)
+//   node scripts/shots.mjs food-desktop-high food-phone-low     (every dish served and mid-bite on one tier)
+//   node scripts/shots.mjs food                                 (the four food runs: desktop and phone, high and low)
+//
+// FOOD_DISHES=tantan,kimchi limits a food run to those dishes.
 //
 // With no argument every run happens. --quick eats one dish instead of five. RAMEN_GL=swiftshader forces software GL.
 import assert from "node:assert/strict";
@@ -19,7 +23,7 @@ mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "perf"];
+const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -415,6 +419,57 @@ async function tour(device, options, tier) {
   await page.context().close();
 }
 
+/**
+ * Every dish as the guest sees it: the served bowl once its steam has built
+ * up, then one second into the first mouthful. The guest stands up between
+ * dishes instead of finishing each bowl.
+ */
+async function food(device, options, tier) {
+  const tag = `food-${device}-${tier}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}`);
+  await enter(page, "동규", "a", 0);
+  await start(page);
+  const only = (process.env.FOOD_DISHES ?? "").split(",").filter(Boolean);
+  const menu = only.length ? only : dishIds;
+  for (const dish of menu) {
+    await sitAt(page, 2);
+    await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+    await choose(page, dish);
+    await act(page, "order");
+    if (dish === menu[0]) {
+      const stage = await until(
+        page,
+        () => {
+          const { me, ownerView } = window.__game.state;
+          if (me.visit.phase === "served") return "served";
+          return ownerView.stage === "cook" && ownerView.arrived ? "cook" : null;
+        },
+        null,
+        { what: "조리" },
+      );
+      if (stage === "cook") {
+        await sleep(1200);
+        await shot(page, "cooking");
+      }
+    }
+    await until(page, () => window.__game.state.me.visit.phase === "served" && window.__game.state.camera === "bowl", null, {
+      what: "서빙",
+    });
+    await settle(page);
+    await sleep(2600);
+    await shot(page, `${dish}-served`);
+    await biteAndHold(page, page, 1.0);
+    await shot(page, `${dish}-bite`);
+    await finishBite(page);
+    await act(page, "stand");
+    await until(page, () => window.__game.state.me.stool === null && window.__game.state.camera === "follow", null, {
+      what: "일어서기",
+    });
+    await sleep(500);
+  }
+  await page.context().close();
+}
+
 /** Draw calls, triangles and frame time per tier at fixed viewpoints. */
 async function perf() {
   const rows = [];
@@ -498,7 +553,7 @@ async function perf() {
 
 const server = spawn(process.execPath, ["server.js"], {
   cwd: fileURLToPath(new URL("../", import.meta.url)),
-  env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify({ cookMs: 6000 }) },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify({ cookMs: Number(process.env.SHOTS_COOK_MS ?? 6000) }) },
   stdio: ["ignore", "pipe", "inherit"],
 });
 
@@ -519,6 +574,15 @@ try {
     const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
   }
+  const foods = runs.includes("food")
+    ? ["food-desktop-high", "food-desktop-low", "food-phone-high", "food-phone-low"]
+    : runs;
+  await Promise.all(
+    foods.map((run) => {
+      const [, device, tier] = run.match(/^food-(desktop|phone)-(low|medium|high)$/) ?? [];
+      return device ? food(device, device === "phone" ? PHONE : DESKTOP, tier) : null;
+    }),
+  );
   if (runs.includes("perf")) await perf();
   if (errors.length) {
     console.log("PAGE ERRORS\n" + errors.join("\n"));

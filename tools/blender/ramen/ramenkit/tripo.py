@@ -195,15 +195,21 @@ def _chashu():
     co[:, 2] -= 0.0026 * r * r
     co[:, 2] += 0.0012 * np.sin((co[:, 0] - centre[0]) / (38 * MM) * 2.2)
     _set_coords(mesh, co)
-    mat = _material("chashu", mesh.materials[0], 1024, 0.42, dict(sat=1.1, gain=0.94, gamma=1.55, custom=_braise),
-                    normal_strength=0.7)
-    return _finish(obj, "chashu", mat, 1700, rest_z=float(co[:, 2].min()))
+    mat = _material("chashu", mesh.materials[0], 1024, 0.4, dict(sat=1.0, gain=0.92, gamma=1.12, custom=_braise),
+                    normal_strength=0.8)
+    return _finish(obj, "chashu", mat, 1900, rest_z=float(co[:, 2].min()))
 
 
 def _braise(rgb):
-    """Pulls boiled-pink pork toward soy-braised brown and creamy fat."""
+    """Soy-braised pork: the fat goes from chalk white to a warm cream, the lean
+    keeps its pink-brown, and the seared rind stays a caramel brown instead of
+    sinking to black."""
     lum = (rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[..., None]
-    return rgb * 0.42 + lum * np.array([1.18, 0.84, 0.56], dtype=np.float32) * 0.58
+    warm = rgb * 0.62 + lum * np.array([1.12, 0.9, 0.68], dtype=np.float32) * 0.38
+    fat = np.clip((lum - 0.62) / 0.25, 0, 1)
+    warm = warm * (1 - fat) + np.minimum(warm, np.array([0.9, 0.8, 0.64], dtype=np.float32)) * fat
+    dark = np.clip((0.3 - lum) / 0.3, 0, 1)
+    return warm + dark * np.array([0.12, 0.055, 0.02], dtype=np.float32)
 
 
 def _egg_grade(rgb):
@@ -212,7 +218,7 @@ def _egg_grade(rgb):
     mn = rgb.min(axis=-1)
     sat = (mx - mn) / np.maximum(mx, 1e-4)
     yolk = np.clip((sat - 0.34) / 0.22, 0, 1) * np.clip((r - b - 0.2) / 0.2, 0, 1)
-    deep = np.stack([np.minimum(r * 1.06 + 0.02, 1), g * 0.86, b * 0.42], axis=-1)
+    deep = np.stack([r * 0.97, g * 0.9 + 0.02, b * 0.3], axis=-1)
     out = rgb * (1 - yolk[..., None]) + deep * yolk[..., None]
     white = np.clip((0.2 - sat) / 0.12, 0, 1) * np.clip((mx - 0.55) / 0.2, 0, 1)
     warm = np.stack([np.minimum(r * 1.05 + 0.03, 1), np.minimum(g * 1.04 + 0.02, 1), b * 1.0], axis=-1)
@@ -223,34 +229,28 @@ def _ajitama():
     obj = _import("ajitama")
     mesh = obj.data
     co = _scale_to(mesh, 49.0)
-    mat = _material("ajitama", mesh.materials[0], 1024, 0.22, dict(sat=1.1, gain=1.02, custom=_egg_grade), normal_strength=0.8)
-    return _finish(obj, "ajitama", mat, 2000, rest_z=float(co[:, 2].min()))
-
-
-def _mince():
-    obj = _import("mince")
-    mesh = obj.data
-    co = _scale_to(mesh, 64.0)
-    co[:, 2] *= 0.8
-    _set_coords(mesh, co)
-    mat = _material("mince", mesh.materials[0], 1024, 0.34, dict(sat=0.95, gain=1.2, gamma=0.9, tint=(1.0, 0.93, 0.82)))
-    return _finish(obj, "mince", mat, 2800, rest_z=float(co[:, 2].min()))
+    mat = _material("ajitama", mesh.materials[0], 1024, 0.22, dict(sat=1.0, gain=1.0, custom=_egg_grade), normal_strength=0.8)
+    return _finish(obj, "ajitama", mat, 3000, rest_z=float(co[:, 2].min()))
 
 
 def _pork():
     obj = _import("pork")
     mesh = obj.data
-    co = _scale_to(mesh, 60.0)
-    mat = _material("pork", mesh.materials[0], 1024, 0.34, dict(sat=1.05, gain=0.98, gamma=1.05, tint=(1.0, 0.97, 0.92)))
-    return _finish(obj, "pork", mat, 1600, rest_z=float(co[:, 2].min()))
-
-
-def _kimchi():
-    obj = _import("kimchi")
-    mesh = obj.data
     co = _scale_to(mesh, 66.0)
-    mat = _material("kimchi", mesh.materials[0], 1024, 0.26, dict(sat=0.86, gain=1.0, gamma=1.0, tint=(1.0, 0.98, 0.94)))
-    return _finish(obj, "kimchi", mat, 3200, rest_z=float(co[:, 2].min()))
+    co[:, 2] *= 0.6
+    _set_coords(mesh, co)
+    mat = _material("pork", mesh.materials[0], 1024, 0.34, dict(sat=1.0, gain=0.96, gamma=1.05, tint=(1.0, 0.95, 0.88)))
+    return _finish(obj, "pork", mat, 2000, rest_z=float(co[:, 2].min()))
+
+
+def _blanch(rgb):
+    """Blanched bok choy: the stems go pale jade and nearly white, the leaves a deep wet green."""
+    lum = (rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[..., None]
+    stem = np.clip((lum - 0.2) / 0.3, 0, 1)
+    stem = stem * stem * (3 - 2 * stem)
+    pale = np.array([0.86, 0.95, 0.7], dtype=np.float32) * np.clip(0.5 + 0.5 * lum, 0, 1.0)
+    leaf = rgb * np.array([0.5, 0.9, 0.36], dtype=np.float32)
+    return leaf * (1 - stem) + (rgb * 0.3 + pale * 0.7) * stem
 
 
 def _bokchoy():
@@ -264,19 +264,67 @@ def _bokchoy():
     if np.dot(np.cross(mid_axis, long_axis), thin_axis) < 0:
         thin_axis = -thin_axis
     co = np.stack([co @ mid_axis, co @ long_axis, co @ thin_axis], axis=1)
+    reach = co[:, 1].max() - co[:, 1].min()
+    tip = np.abs(co[co[:, 1] > co[:, 1].max() - 0.3 * reach, 0]).mean()
+    root = np.abs(co[co[:, 1] < co[:, 1].min() + 0.3 * reach, 0]).mean()
+    if root > tip:
+        co[:, 0] *= -1
+        co[:, 1] *= -1
     _set_coords(mesh, co)
     co = _scale_to(mesh, 62.0)
-    mat = _material("bokchoy", mesh.materials[0], 1024, 0.3, dict(sat=1.18, gain=1.22, gamma=0.84, tint=(0.98, 1.0, 0.9)),
-                    normal_strength=0.6)
+    co[:, 2] *= 0.62
+    _set_coords(mesh, co)
+    mat = _material("bokchoy", mesh.materials[0], 1024, 0.26, dict(sat=1.15, gain=1.0, gamma=1.0, custom=_blanch),
+                    normal_strength=0.7)
     return _finish(obj, "bokchoy", mat, 2400, rest_z=float(co[:, 2].min()))
 
 
+def _ferment(rgb):
+    """Kimchi: chilli paste the orange red of gochugaru instead of a ketchup red, and ribs that stay pale under it."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    red = np.clip((r - g - 0.15) / 0.3, 0, 1)
+    out = np.stack([r * 0.96, g + 0.06 * red, b * 0.78], axis=-1)
+    pale = np.clip((np.minimum(g, b) - 0.5) / 0.3, 0, 1)[..., None]
+    return out * (1 - 0.35 * pale) + rgb * np.array([1.0, 0.98, 0.86], dtype=np.float32) * 0.35 * pale
+
+
+def _kimchi():
+    obj = _import("kimchi")
+    mesh = obj.data
+    co = _scale_to(mesh, 76.0)
+    co[:, 2] *= 0.74
+    _set_coords(mesh, co)
+    mat = _material("kimchi", mesh.materials[0], 1024, 0.36, dict(sat=1.12, gain=0.9, gamma=1.12, custom=_ferment),
+                    normal_strength=1.6)
+    tall = float(co[:, 2].max() - co[:, 2].min())
+    return _finish(obj, "kimchi", mat, 5200, rest_z=float(co[:, 2].min()) + 0.14 * tall)
+
+
+def _fry(rgb):
+    """Dry-fried mince: a lighter, browner crumb than the dark glazed one Tripo returns."""
+    lum = (rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))[..., None]
+    crumb = lum * np.array([1.5, 1.02, 0.6], dtype=np.float32)
+    return rgb * 0.45 + crumb * 0.55
+
+
+def _mince():
+    obj = _import("mince")
+    mesh = obj.data
+    co = _scale_to(mesh, 98.0)
+    co[:, 2] *= 0.8
+    _set_coords(mesh, co)
+    mat = _material("mince", mesh.materials[0], 1024, 0.56, dict(sat=0.85, gain=1.5, gamma=0.86, custom=_fry),
+                    normal_strength=1.0)
+    tall = float(co[:, 2].max() - co[:, 2].min())
+    return _finish(obj, "mince", mat, 5200, rest_z=float(co[:, 2].min()) + 0.1 * tall)
+
+
 MAKERS = {
+    "kimchi": _kimchi,
+    "mince": _mince,
     "chashu": _chashu,
     "ajitama": _ajitama,
-    "mince": _mince,
     "pork": _pork,
-    "kimchi": _kimchi,
     "bokchoy": _bokchoy,
 }
 

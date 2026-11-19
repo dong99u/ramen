@@ -1,10 +1,11 @@
 """The noodle nest of each bowl and the clump the chopsticks lift.
 
-A nest is plated the way a ramen cook does it: one combed bundle laid across
-the bowl and folded over once, so its strands run side by side over the top,
-roll under at the fold and dive into the broth at the tail. Around and under it
-lie looser bundles that only just break the surface, plus a few strays. Every
-strand is a 2.3 to 3.4 mm tube; whatever runs deeper than the opaque broth is dropped."""
+A nest is plated the way a ramen cook does it: one bundle laid across the bowl
+and folded over once, so its wavy strands run roughly side by side over the
+top, roll under at the fold and dive into the broth at the tail. Around and
+under it lie looser bundles that mostly stay below the surface, plus a few
+strays. Every strand is a 2.2 to 3.3 mm tube and is kept down to CUT below the
+surface: the client draws the sunken part through the broth, fading with depth."""
 import functools
 import math
 
@@ -17,17 +18,18 @@ MM = geo.MM
 ROWS = ["shoyu", "miso", "tantan", "tonkotsu", "kimchi"]
 
 KIND = {
-    "shoyu": dict(color="#e8c888", radius=1.45, wave=0.7, wave_len=21.0),
-    "miso": dict(color="#ecc878", radius=1.7, wave=1.3, wave_len=19.0),
-    "tantan": dict(color="#e9c98a", radius=1.5, wave=0.8, wave_len=20.0),
-    "tonkotsu": dict(color="#ecd9a6", radius=1.15, wave=0.0, wave_len=26.0),
-    "kimchi": dict(color="#eac27a", radius=1.6, wave=1.3, wave_len=18.0),
+    "shoyu": dict(color="#edcd8a", radius=1.4, wave=1.5, wave_len=17.0, loose=1.0),
+    "miso": dict(color="#f0d088", radius=1.65, wave=2.0, wave_len=18.0, loose=1.1),
+    "tantan": dict(color="#eecd8c", radius=1.45, wave=1.5, wave_len=18.0, loose=1.0),
+    "tonkotsu": dict(color="#f1dfb4", radius=1.1, wave=0.45, wave_len=23.0, loose=0.8),
+    "kimchi": dict(color="#efcd88", radius=1.55, wave=1.8, wave_len=17.0, loose=1.1),
 }
 ROW_PAD = 0.1
 Z_LOW = -5.0
 Z_HIGH = 12.0
 DEPTH = 7.0
-CUT = 0.9
+CUT = 4.6
+INNER = (None, -3.9, -4.8)
 WIDE = 1.1
 TALL = 0.92
 TWO_PI = 2 * math.pi
@@ -42,16 +44,17 @@ def noodle_material():
     for k, dish in enumerate(ROWS):
         top = tex.hexc(KIND[dish]["color"])
         broth = tex.hexc(BROTH[dish])
-        wet = tex.mix(top, broth, 0.36) * 0.9
-        deep = tex.mix(top, broth, 0.7) * 0.42
+        wet = tex.mix(top, broth, 0.12)
         t = np.clip(np.linspace(-ROW_PAD, 1 + ROW_PAD, rh, dtype=np.float32), 0, 1)[:, None]
         z = Z_LOW + t * (Z_HIGH - Z_LOW)
         streak = tex.fbm((rh, 512), (2, 40), 70 + k, octaves=3)
         fine = tex.fbm((rh, 512), (8, 128), 90 + k, octaves=2)
-        col = tex.mix(deep, wet, tex.smooth(-4.2, -1.0, z))
-        col = tex.mix(col, top, tex.smooth(-0.6, 4.6, z))
+        shadow = tex.mix(top, broth, 0.4)
+        col = tex.mix(shadow * 0.46, shadow * 0.7, tex.smooth(-4.5, -4.1, z))
+        col = tex.mix(col, wet, tex.smooth(-3.6, -3.1, z))
+        col = tex.mix(col, top, tex.smooth(-0.4, 4.0, z))
         col = tex.mix(col, np.minimum(top * 1.03 + 0.02, 1.0), tex.smooth(6.0, 11.0, z) * 0.6)
-        col = col * (0.9 + 0.13 * streak + 0.05 * fine)[..., None]
+        col = col * (0.84 + 0.2 * streak + 0.08 * fine)[..., None]
         out[k * rh : (k + 1) * rh] = col
     image = tex.save("noodle", out)
     mat = tex.material("M_noodle", image=image, rough=0.3)
@@ -68,7 +71,12 @@ def row_v(dish, z_mm):
 
 
 class Strand:
-    def __init__(self, pts, radius, sides=5, tol=15.0, reach=6.5, shade=0.0, u0=0.0):
+    """`inner` is how many layers of a folded bundle lie over the strand: where
+    it stands out of the broth it takes the shaded tones kept at the bottom of
+    its dish's texture row, so the gaps between the top strands read as depth."""
+
+    def __init__(self, pts, radius, sides=5, tol=15.0, reach=6.5, shade=0.0, u0=0.0, inner=0):
+        self.inner = min(inner, 2)
         self.pts = pts
         self.radius = radius
         self.sides = sides
@@ -213,13 +221,13 @@ def _locks(rng, count, lo=3, hi=7):
     reading as a woven mat."""
     out = []
     while len(out) < count:
-        yaw = math.tan(math.radians(rng.normal(0, 3.2)))
-        amp = rng.uniform(0.8, 2.6)
+        yaw = math.tan(math.radians(rng.normal(0, 6.0)))
+        amp = rng.uniform(1.6, 4.2)
         l1, p1 = rng.uniform(55, 95), rng.uniform(0, TWO_PI)
         l2, p2 = rng.uniform(24, 40), rng.uniform(0, TWO_PI)
         lock = dict(
-            lift=rng.uniform(-0.9, 1.3),
-            shift=rng.normal(0, 3.2),
+            lift=rng.uniform(-1.4, 1.5),
+            shift=rng.normal(0, 4.5),
             drift=lambda a, yaw=yaw, amp=amp, l1=l1, p1=p1, l2=l2, p2=p2: yaw * a
             + amp * (0.7 * np.sin(TWO_PI * a / l1 + p1) + 0.3 * np.sin(TWO_PI * a / l2 + p2)),
         )
@@ -257,7 +265,7 @@ def _fold_bundle(rng, kind, spec, out):
         pts = _sweep(rng, prof, frame, kind, u0, w=lift + lock["lift"] * d0 - j * stack, wander=wander,
                      relief=lambda u: np.clip(dome(u) / d0, 0.3, 2.0), drift=lock["drift"])
         out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6 if hero else 4, tol=14.0 if hero else 22.0,
-                          reach=7.5 if hero else 9.0, shade=1.2 * j, u0=rng.uniform(0, 1)))
+                          reach=7.5 if hero else 9.0, shade=1.2 * j, u0=rng.uniform(0, 1), inner=j))
 
     slots = np.arange(-width / 2, width / 2 + 1e-6, pitch)
     slots = slots + (width / 2 - slots[-1]) / 2
@@ -268,7 +276,7 @@ def _fold_bundle(rng, kind, spec, out):
             if j >= 2 and abs(e) > 0.62:
                 continue
             u = u0 + (0.5 * pitch if j % 2 else 0.0) + rng.normal(0, 0.06 * pitch)
-            one(u, j, lock, wander=r * (rng.uniform(0.2, 0.6) if j == 0 else 0.9), hero=j == 0,
+            one(u, j, lock, wander=r * kind["loose"] * (rng.uniform(0.7, 1.7) if j == 0 else 1.3), hero=j == 0,
                 folds=rng.uniform() < spec.get("fold", 0.84))
     free = dict(lift=0.0, shift=0.0, drift=lambda a: 0.0 * a)
     for _ in range(spec.get("loose", max(4, len(slots) // 4))):
@@ -317,7 +325,7 @@ def _pass_bundle(rng, kind, spec, out, cover=None):
                           shade=spec.get("shade", 1.2), u0=rng.uniform(0, 1)))
 
 
-def _bed_specs(rng, rs, count):
+def _bed_specs(rng, rs, count, peak=(-2.5, 1.0)):
     specs = []
     for i in range(count):
         th = TWO_PI * (i + rng.uniform(-0.3, 0.3)) / count
@@ -328,7 +336,7 @@ def _bed_specs(rng, rs, count):
             angle=math.degrees(th) + 90 + rng.uniform(-36, 36),
             length=length,
             width=rng.uniform(8, 20),
-            peak=rng.uniform(-0.7, 2.3),
+            peak=rng.uniform(*peak),
             bend=-length * length / (8 * rng.uniform(55, 115)) * rng.uniform(0.4, 1.0),
         ))
     return specs
@@ -425,7 +433,11 @@ def _emit(builder, strand, dish, shape, detail):
                 if len(run) >= 3:
                     verts, faces, ring, _ = geo.tube(run * MM, r * MM, sides=strand.sides, wide=WIDE, tall=TALL, caps=True)
                     along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))])
-                    uv = np.stack([strand.u0 + along[ring] / 95.0, row_v(dish, verts[:, 2] / MM - strand.shade)], axis=1)
+                    height = verts[:, 2] / MM
+                    tone = height - strand.shade
+                    if strand.inner:
+                        tone = np.where(height > 0.2, INNER[strand.inner], np.minimum(tone, -1.0))
+                    uv = np.stack([strand.u0 + along[ring] / 95.0, row_v(dish, tone)], axis=1)
                     builder.add(verts, faces, uvs=uv)
             start = None
 
@@ -457,7 +469,8 @@ def build_noodles(dish, shape, layout, seed, budget=22000):
         cores.append((core, spec["width"]))
         cover = cover or dict(frame=frame, length=spec["length"], width=spec["width"])
     hanks = [part for spec in layout.get("under", []) for part in _split(rng, spec)]
-    for spec in hanks + _bed_specs(rng, rs, layout.get("bed_count", 5)) + list(layout.get("bed", [])):
+    bed = _bed_specs(rng, rs, layout.get("bed_count", 5), layout.get("bed_peak", (-2.5, 1.0)))
+    for spec in hanks + bed + list(layout.get("bed", [])):
         _pass_bundle(rng, kind, spec, strands, cover)
     under = HeightMap()
     for strand in strands:

@@ -20,14 +20,15 @@ const SAMPLES = (NODES - 1) * SUB + 1;
 const DRIPS = 18;
 const EAT = { dip: 0.5, pinch: 0.62, show: 1.06, mouth: 1.46, slurp: 2.0, end: 2.6 };
 /**
- * First person. The lifted mouthful is shown over the bowl, a little toward
- * the lens and `height` above the broth, so its strands hang back into the
- * soup; `strands` shortens them to that height. Then it goes to a mouth low in
+ * First person. The lifted mouthful is shown `overNest` of the way from the
+ * bowl's centre to the noodles it came from, a little toward the lens and
+ * `height` above the broth, so its strands hang back into the nest and the
+ * toppings stay in view; `strands` shortens them to that height. Then it goes to a mouth low in
  * the picture, at `near` of the distance to the lens. The resting hand lies on
  * the counter to the right, in metres ahead of the lens, to its side and above
  * the counter top.
  */
-const SHOW = { toLens: 0.05, height: 0.078, strands: 0.5 };
+const SHOW = { toLens: 0.03, overNest: 0.7, height: 0.078, strands: 0.5 };
 const MOUTH = { across: 0, up: -0.62, near: 0.7 };
 const REST = { hand: [0.12, 1, 0.09], tip: [0.24, 0.7, 0.035], side: 0.34, reach: [0.12, 0.2] };
 const FLATTEST = Math.sin(0.2);
@@ -38,6 +39,19 @@ const TETHERED = 4;
 const STICK_TOP = 0.075;
 const STICK_SPREAD = 0.003;
 const SIP = { raise: 0.95, lower: 2.1, end: 3 };
+/**
+ * Each dish's noodle as the lifted mouthful shows it: its row in the noodle
+ * texture (the order of ROWS in tools/blender/ramen/ramenkit/noodles.py), how
+ * thick it is against shoyu's, and how much it kinks.
+ */
+const NOODLE = {
+  shoyu: { row: 0, thick: 1, kink: 1 },
+  miso: { row: 1, thick: 1.16, kink: 1.25 },
+  tantan: { row: 2, thick: 1.03, kink: 1 },
+  tonkotsu: { row: 3, thick: 0.8, kink: 0.3 },
+  kimchi: { row: 4, thick: 1.1, kink: 1.2 },
+};
+const NOODLE_ROWS = 5;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -192,6 +206,14 @@ export function createNoodleLift({
   clump.visible = false;
   root.add(clump);
   const clumpScale = clump.scale.clone();
+  const clumpRows = [];
+  clump.traverse((node) => {
+    if (!node.isMesh || !node.geometry.getAttribute("uv")) return;
+    node.geometry = node.geometry.clone();
+    const uv = node.geometry.getAttribute("uv");
+    clumpRows.push({ uv, base: Float32Array.from(uv.array) });
+  });
+  let noodle = NOODLE.shoyu;
 
   const noodleMaterial =
     firstMaterial(sourceClump) ??
@@ -278,7 +300,7 @@ export function createNoodleLift({
 
   const steamAnchor = new THREE.Object3D();
   root.add(steamAnchor);
-  const wisp = steam?.emitter?.({ parent: steamAnchor, kind: "bowl", scale: 0.42, rate: 0 }) ?? null;
+  const wisp = steam?.emitter?.({ parent: steamAnchor, kind: "lift", rate: 0 }) ?? null;
   wisp?.setActive(false);
 
   let seed = 1234567;
@@ -502,6 +524,21 @@ export function createNoodleLift({
     }
   }
 
+  /** Dresses the lifted strands and the clump as the noodles of the bowl being eaten from. */
+  function wear(dishId) {
+    const next = NOODLE[dishId] ?? NOODLE.shoyu;
+    if (next === noodle) return;
+    noodle = next;
+    const shift = next.row / NOODLE_ROWS;
+    const strandUv = strandGeometry.getAttribute("uv");
+    for (let i = 0; i < strandUv.count; i++) strandUv.setY(i, tone.y - shift);
+    strandUv.needsUpdate = true;
+    for (const { uv, base } of clumpRows) {
+      for (let i = 0; i < uv.count; i++) uv.setY(i, base[i * uv.itemSize + 1] - shift);
+      uv.needsUpdate = true;
+    }
+  }
+
   function point(points, index, out) {
     const i = Math.min(NODES - 1, Math.max(0, index)) * 3;
     return out.set(points[i], points[i + 1], points[i + 2]);
@@ -544,8 +581,8 @@ export function createNoodleLift({
         _y.crossVectors(_z, _x).normalize();
         _x.crossVectors(_y, _z);
         const end = k / (SAMPLES - 1);
-        const radius = thickness * (1 - 0.35 * smooth(0.8, 1, end)) * smooth(0.03, 0.3, strand.scale);
-        const wave = thickness * 1.5 * smooth(0, 0.2, end) * strand.scale;
+        const radius = thickness * noodle.thick * (1 - 0.35 * smooth(0.8, 1, end)) * smooth(0.03, 0.3, strand.scale);
+        const wave = thickness * 1.5 * noodle.kink * smooth(0, 0.2, end) * strand.scale;
         const kink = Math.sin(k * 1.15 + strand.phase) * wave;
         const curl = Math.cos(k * 0.83 + strand.phase * 1.7) * wave;
         for (let j = 0; j < radial; j++) {
@@ -613,8 +650,13 @@ export function createNoodleLift({
     };
   }
 
+  /**
+   * A neighbour's mouthful carries its toppings to the mouth. In the guest's
+   * own close-up they stay in the bowl until the mouthful is eaten: a sheet of
+   * nori or a slice of pork hung under the chopsticks hides the bowl.
+   */
   function pickUp(play) {
-    const nodes = bowlOf(play)?.grab() ?? [];
+    const nodes = mode === "camera" ? [] : (bowlOf(play)?.grab() ?? []);
     pieces = nodes.map((node, index) => {
       root.attach(node);
       _box.setFromObject(node);
@@ -700,7 +742,7 @@ export function createNoodleLift({
         camera.updateWorldMatrix(true, false);
         camera.getWorldPosition(_c);
         const shownOver = bowlOf(active);
-        if (shownOver) shownOver.object.getWorldPosition(_show);
+        if (shownOver) shownOver.object.getWorldPosition(_show).lerp(_from, SHOW.overNest);
         else _show.copy(_from);
         _d.copy(_c).sub(_show).setY(0);
         if (_d.lengthSq() > 1e-8) _show.addScaledVector(_d.normalize(), SHOW.toLens);
@@ -746,6 +788,7 @@ export function createNoodleLift({
         if (active.time >= active.duration) finish();
       } else {
         const eatenFrom = bowlOf(active);
+        if (eatenFrom) wear(eatenFrom.object.name.replace(/^dish_/, ""));
         surfaceY = eatenFrom?.surfaceY ?? _from.y;
         if (eatenFrom) {
           eatenFrom.object.getWorldPosition(_c);
@@ -785,6 +828,7 @@ export function createNoodleLift({
           startStrands(_from);
           pickUp(active);
           bowlOf(active)?.disturb(1, _from);
+          bowlOf(active)?.puff?.(1.3);
           wisp?.setActive(true);
           wisp?.setRate(1);
         }
