@@ -663,6 +663,101 @@ button.pill:disabled {
 #chips button:disabled {
   opacity: 0.45;
 }
+/* 놀이: the emote row under the greetings, and the buttons it shares with the ring */
+#emotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 6px;
+}
+#emotes:empty {
+  display: none;
+}
+#emotes button,
+#ring-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-line);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#emotes button:hover,
+#ring-actions button:hover {
+  border-color: rgba(255, 190, 120, 0.6);
+}
+#emotes button[aria-disabled="true"],
+#ring-actions button[aria-disabled="true"] {
+  opacity: 0.45;
+}
+#emotes button {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+#emotes .icon,
+#ring-actions .icon {
+  width: 20px;
+  height: 20px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--panel-line);
+  transition: background 0.15s;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.15s;
+}
+.switch input:checked + .switch-track {
+  background: var(--warm-deep);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+}
+.switch input:checked ~ span:last-child {
+  color: var(--ink);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--warm);
+  outline-offset: 2px;
+}
 #line {
   flex: none;
   display: flex;
@@ -894,6 +989,93 @@ button.said:hover,
   justify-content: center;
 }
 
+/* 놀이: the ring of actions around a picked guest. Its origin is the guest; the script moves it. */
+#ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 2;
+}
+#ring[hidden] {
+  display: none;
+}
+#ring-name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(13, 15, 24, 0.78);
+  border: 1px solid rgba(255, 178, 103, 0.6);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#ring-actions button {
+  position: absolute;
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 50%;
+  border-color: rgba(255, 226, 190, 0.3);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  transform: rotate(var(--a)) translateY(-96px) rotate(calc(-1 * var(--a)));
+}
+#ring-actions .icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* 놀이: a request from another guest takes the place of the bar's own text until it is answered */
+#ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+#ask[hidden] {
+  display: none;
+}
+#bar.asking .bar-text {
+  display: none;
+}
+#bar.asking {
+  border-color: rgba(255, 178, 103, 0.75);
+}
+#ask-line {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ask-answers {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+#ask .act {
+  min-height: 44px;
+  padding: 0 14px;
+}
+/* a second row of buttons in the bar is told from the first by a line */
+#bar.asking #bar-actions:not(:empty) {
+  padding-left: 14px;
+  border-left: 1px solid var(--panel-line);
+}
+
 /* touch stick */
 #stick {
   position: absolute;
@@ -923,6 +1105,11 @@ button.said:hover,
 }
 #stick.held .stick-knob {
   background: rgba(255, 190, 120, 0.85);
+}
+/* the thumb is at the rim: the guest runs */
+#stick.run {
+  border-color: rgba(255, 178, 103, 0.9);
+  box-shadow: 0 0 0 4px rgba(255, 178, 103, 0.22);
 }
 
 #toast {
@@ -1013,6 +1200,8 @@ button.said:hover,
     border: 1px solid var(--panel-line);
     backdrop-filter: blur(10px);
     white-space: nowrap;
+    /* it hangs over the scene, where a neighbour's name tag can be: a tap there is the scene's */
+    pointer-events: none;
   }
   #talk {
     top: calc(86px + var(--safe-t));
@@ -1029,6 +1218,18 @@ button.said:hover,
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+  /* over the bowl the panel is kept short: the greetings are one row that scrolls sideways, so it ends above the rim */
+  #game.closeup #chips {
+    flex: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  #game.closeup #chips button {
+    flex: none;
   }
   #log {
     align-self: flex-start;
@@ -1148,6 +1349,59 @@ button.said:hover,
     flex: 1 1 auto;
     justify-content: center;
     min-height: 50px;
+  }
+  /* the picked guest's actions are a thumb-sized row above the action bar, to the right of the stick */
+  #ring {
+    left: calc(156px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    top: auto;
+    bottom: var(--ring-bottom, 160px);
+    width: auto;
+    height: auto;
+    display: flex;
+    flex-wrap: wrap-reverse;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    /* the row is as wide as the screen beside the stick: only its buttons take a tap, the rest is the scene's */
+    pointer-events: none;
+  }
+  #ring-name {
+    position: static;
+    transform: none;
+  }
+  #ring-actions {
+    display: flex;
+    flex-wrap: wrap-reverse;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  #ring-actions button {
+    position: static;
+    width: auto;
+    min-width: 64px;
+    height: 56px;
+    padding: 0 10px;
+    border-radius: 16px;
+    transform: none;
+    pointer-events: auto;
+  }
+  /* the stick keeps its place above the bar when a request makes the bar taller */
+  #stick {
+    bottom: calc(var(--bar-top, 132px + var(--safe-b)) + 18px);
+  }
+  #ask {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #ask .act {
+    flex: 0 1 auto;
+    min-height: 46px;
+  }
+  #bar.asking #bar-actions:not(:empty) {
+    padding-left: 0;
+    border-left: 0;
   }
   .act.glyph {
     flex: 0 0 50px;

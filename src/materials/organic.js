@@ -86,6 +86,19 @@ const KINDS = {
     env: 0.7,
     doubleSided: true,
   },
+  // Packed snow: light goes a little way in and comes back blue, and the crust glints.
+  snow: {
+    wrap: [0.5, 0.55, 0.62],
+    through: [0.1, 0.16, 0.24],
+    tone: 0.1,
+    rough: 0.22,
+    scale: 70,
+    wet: 0,
+    roughness: [0.62, 0.86],
+    sheen: [0.45, 0.35, 0xeaf4ff],
+    specular: 0.5,
+    env: 0.75,
+  },
   character: {
     wrap: [0.28, 0.14, 0.1],
     through: [0.05, 0.02, 0.012],
@@ -141,4 +154,5 @@ export const organicBuilders = {
   M_shoes: build("shoes"),
   M_plant: build("plant"),
   M_character: build("character"),
+  M_snow: build("snow"),
 };

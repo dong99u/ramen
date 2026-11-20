@@ -7,8 +7,13 @@ const LAYER_WEIGHT = 9;
  * - `setBase(name)` names the looping clip the body returns to.
  * - `play(name)` runs a one-shot over the whole body, then falls back to base.
  *   `{ queue: true }` waits for the running shot instead of cutting it.
- * - `play(name, { layer: true })` adds an upper-body clip on top of whatever runs.
- * State: { base, shot } both clip names, shot null when the base clip shows.
+ * - `play(name, { layer: true })` adds an upper-body clip on top of whatever runs,
+ *   one at a time. `{ from }` starts it that many seconds in, for a clip that
+ *   began on the room's clock before the news of it arrived. `stopLayer()`
+ *   takes it off again. Whether a layered clip may play at all is not decided
+ *   here: see `bodyGoal` in present/gaze.js.
+ * State: { base, shot, layer } clip names; shot is null when the base clip
+ * shows, layer is null when no layered clip plays.
  */
 export function createAnimator(root, clips, { loops, label }) {
   const mixer = new THREE.AnimationMixer(root);
@@ -27,7 +32,7 @@ export function createAnimator(root, clips, { loops, label }) {
   let shot = null;
   let layer = null;
   const queue = [];
-  const state = { base: null, shot: null };
+  const state = { base: null, shot: null, layer: null };
 
   function show(name, fade) {
     const next = actions.get(name);
@@ -60,11 +65,14 @@ export function createAnimator(root, clips, { loops, label }) {
 
   mixer.addEventListener("finished", (event) => {
     if (shot && event.action === actions.get(shot.name)) endShot();
-    if (layer && event.action === layer) {
-      layer.fadeOut(0.2);
-      layer = null;
-    }
+    if (layer && event.action === layer) stopLayer(0.2);
   });
+
+  function stopLayer(fade = 0.15) {
+    layer?.fadeOut(fade);
+    layer = null;
+    state.layer = null;
+  }
 
   return {
     mixer,
@@ -79,12 +87,14 @@ export function createAnimator(root, clips, { loops, label }) {
       if (!actions.has(name)) return;
       if (options.layer) {
         const action = actions.get(name);
-        layer?.fadeOut(0.15);
+        if (layer !== action) layer?.fadeOut(0.15);
         action.reset();
+        action.time = Math.max(0, options.from ?? 0);
         action.setEffectiveWeight(LAYER_WEIGHT);
         action.fadeIn(0.18);
         action.play();
         layer = action;
+        state.layer = name;
         return;
       }
       const entry = { name, ...options };
@@ -94,6 +104,7 @@ export function createAnimator(root, clips, { loops, label }) {
         startShot(entry);
       }
     },
+    stopLayer,
     setSpeed(scale) {
       if (shown && !shot) shown.setEffectiveTimeScale(scale);
     },

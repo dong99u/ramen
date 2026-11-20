@@ -8,12 +8,44 @@ const MOVE_KEYS = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
 };
+const RUN_KEYS = ["ShiftLeft", "ShiftRight"];
 const DRAG_PIXELS = 7;
 const TAP_MS = 450;
 
 /**
+ * The touch stick, in shares of its radius: the knob is at the end of its
+ * travel at `reach`, a push under `dead` on an axis is no push, and a thumb at
+ * the rim (`run`) runs until it comes back inside `walk`.
+ */
+export const STICK = { reach: 0.72, dead: 0.12, run: 0.92, walk: 0.8 };
+
+/**
+ * What a thumb `dx`, `dy` pixels from the middle of a stick of `radius` asks
+ * for: { x, z } in -1..1 (z forward), `run`, and the knob's place { x, y } in
+ * -1..1. `running` is whether the push before this one ran.
+ */
+export function stickPush(dx, dy, radius, running = false) {
+  const rim = Math.hypot(dx, dy) / radius;
+  let x = dx / (radius * STICK.reach);
+  let y = dy / (radius * STICK.reach);
+  const length = Math.hypot(x, y);
+  if (length > 1) {
+    x /= length;
+    y /= length;
+  }
+  return {
+    x: Math.abs(x) < STICK.dead ? 0 : x,
+    z: Math.abs(y) < STICK.dead ? 0 : -y,
+    run: rim >= (running ? STICK.walk : STICK.run),
+    knob: { x, y },
+  };
+}
+
+/**
  * Input as intent, never as game state.
- *   move()        -> { x, z } in -1..1, camera-relative (x right, z forward)
+ *   move()        -> { x, z, run } x and z in -1..1, camera-relative (x right,
+ *                    z forward); run while Shift is held with a walk key or the
+ *                    stick is pushed to its rim
  *   takeLook()    -> { dx, dy } pixels dragged since the last call
  *   onTap(x, y), onHover(x, y) in client pixels
  * Keyboard WASD and arrows, drag to look, a touch stick, and taps.
@@ -21,7 +53,8 @@ const TAP_MS = 450;
 export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   const held = new Set();
   const look = { dx: 0, dy: 0 };
-  const stickVector = { x: 0, z: 0 };
+  const stickVector = { x: 0, z: 0, run: false };
+  let shift = false;
   let pointer = null;
   let stickPointer = null;
   let arrowsMove = true;
@@ -29,6 +62,7 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
 
   function onKeyDown(event) {
     if (isTyping?.() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (RUN_KEYS.includes(event.code)) shift = true;
     if (!(event.code in MOVE_KEYS)) return;
     if (event.code.startsWith("Arrow") && !arrowsMove) return;
     held.add(event.code);
@@ -36,13 +70,16 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   }
   function onKeyUp(event) {
     held.delete(event.code);
+    // One Shift coming up with the other still down is not told apart: the guest slows to a walk.
+    if (RUN_KEYS.includes(event.code)) shift = false;
   }
   function clearKeys() {
     held.clear();
+    shift = false;
   }
   /** A key held down when the guest starts typing would never be seen coming up as a walk key. */
   function onFocusIn() {
-    if (isTyping?.()) held.clear();
+    if (isTyping?.()) clearKeys();
   }
 
   function onPointerDown(event) {
@@ -89,16 +126,18 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   function moveStick(event) {
     const rect = stick.getBoundingClientRect();
     const radius = rect.width / 2;
-    let x = (event.clientX - rect.left - radius) / (radius * 0.72);
-    let y = (event.clientY - rect.top - radius) / (radius * 0.72);
-    const length = Math.hypot(x, y);
-    if (length > 1) {
-      x /= length;
-      y /= length;
-    }
-    stickVector.x = Math.abs(x) < 0.12 ? 0 : x;
-    stickVector.z = Math.abs(y) < 0.12 ? 0 : -y;
-    if (knob) knob.style.transform = `translate(${x * radius * 0.5}px, ${y * radius * 0.5}px)`;
+    const push = stickPush(
+      event.clientX - rect.left - radius,
+      event.clientY - rect.top - radius,
+      radius,
+      stickVector.run,
+    );
+    stickVector.x = push.x;
+    stickVector.z = push.z;
+    stickVector.run = push.run;
+    stick.classList.toggle("run", push.run);
+    if (knob)
+      knob.style.transform = `translate(${push.knob.x * radius * 0.5}px, ${push.knob.y * radius * 0.5}px)`;
   }
   function onStickDown(event) {
     if (stickPointer !== null) return;
@@ -117,7 +156,8 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
     if (event.pointerId !== stickPointer) return;
     stickPointer = null;
     stickVector.x = stickVector.z = 0;
-    stick.classList.remove("held");
+    stickVector.run = false;
+    stick.classList.remove("held", "run");
     if (knob) knob.style.transform = "";
   }
 
@@ -143,17 +183,19 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
     move() {
       let x = stickVector.x;
       let z = stickVector.z;
+      let keyed = false;
       for (const code of held) {
         if (code.startsWith("Arrow") && !arrowsMove) continue;
         x += MOVE_KEYS[code][0];
         z += MOVE_KEYS[code][1];
+        keyed = true;
       }
       const length = Math.hypot(x, z);
       if (length > 1) {
         x /= length;
         z /= length;
       }
-      return { x, z };
+      return { x, z, run: stickVector.run || (keyed && shift) };
     },
     takeLook() {
       const out = { dx: look.dx, dy: look.dy };

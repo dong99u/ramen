@@ -9,6 +9,9 @@ const $ = (id) => document.getElementById(id);
 const LAMP_OUT_MS = 2000;
 const BODY_LABEL = { a: "하나", b: "두리", c: "세나", d: "네오" };
 const STORE = "ramen-guest";
+const CALM_STORE = "ramen-calm";
+/** Pixels from a picked guest to the middle of each button of the ring, and the degrees between two buttons. */
+const RING = { radius: 96, step: 46, edge: 12 };
 const KEY_HINT = {
   Enter: "Enter",
   NumpadEnter: "Enter",
@@ -52,8 +55,30 @@ function readStored() {
  * `onSay(said)` gets a greeting's number or a typed line and answers false when
  * it could not be sent; `onHide(guestId)` is the viewer asking not to hear a guest;
  * `onGo(choice)` is a cart picked in the sheet, `{ cart }` or `{ open: true }`.
+ *
+ * 놀이: the emote row, the ring around a picked guest and the request prompt
+ * are drawn from what the play registry offers ({ kind, label, icon, off }),
+ * so this file knows no kind. `onPlay(kind, guestId)` is a press on one of
+ * them (guestId null from the emote row; a button that is `off` reports its
+ * press too, so the guest can be told why), `onAnswer(n, yes)` the answer to
+ * request `n`, `onCalm(on)` the 장난 받지 않기 switch, `onRingClose()` anything
+ * that puts the ring away.
  */
-export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMute, onQuality, onInvite }) {
+export function createHud({
+  onStart,
+  onLook,
+  onAction,
+  onSay,
+  onHide,
+  onGo,
+  onMute,
+  onQuality,
+  onInvite,
+  onPlay,
+  onAnswer,
+  onCalm,
+  onRingClose,
+}) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
   document.querySelectorAll("[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i)));
@@ -176,6 +201,11 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMu
       $("audio").click();
       return;
     }
+    if (askN !== null && (event.code === "KeyY" || event.code === "KeyN")) {
+      event.preventDefault();
+      onAnswer(askN, event.code === "KeyY");
+      return;
+    }
     const hint = KEY_HINT[event.code];
     const onButton = document.activeElement?.matches?.("button");
     const action = hint && actions.find((item) => item.hint === hint && !item.disabled);
@@ -220,12 +250,15 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMu
     if (!event.target.closest("#say, #chat, #log")) setSayOpen(false);
     if (!event.target.closest("#carts, #guests")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
+    // A tap on the scene is the game's to read: it may pick another guest.
+    if (!event.target.closest("#ring, #world")) onRingClose();
   });
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || event.isComposing) return;
     setSayOpen(false);
     setCartsOpen(false);
     closeOffer();
+    onRingClose();
   });
   $("chips").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-say]");
@@ -237,6 +270,126 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMu
       for (const chip of $("chips").children) chip.disabled = false;
     }, 1400);
   });
+
+  const playButton = (offer) =>
+    `<button type="button" data-play="${offer.kind}"${offer.off ? ' aria-disabled="true"' : ""}>${icon(offer.icon)}<span>${offer.label}</span></button>`;
+  const offerKey = (list) => JSON.stringify(list.map((offer) => [offer.kind, offer.label, offer.icon, Boolean(offer.off)]));
+
+  let emoteKey = "";
+  /** The emote row under the greetings, from the play registry's offers. */
+  function setEmotes(list) {
+    const key = offerKey(list);
+    if (key === emoteKey) return;
+    emoteKey = key;
+    $("emotes").innerHTML = list.map(playButton).join("");
+  }
+  $("emotes").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-play]");
+    if (!button) return;
+    onPlay(button.dataset.play, null);
+    if (button.getAttribute("aria-disabled") !== "true") setSayOpen(false);
+  });
+
+  let calm = false;
+  try {
+    calm = localStorage.getItem(CALM_STORE) === "yes";
+  } catch {}
+  $("calm").checked = calm;
+  $("calm").addEventListener("change", () => {
+    calm = $("calm").checked;
+    try {
+      localStorage.setItem(CALM_STORE, calm ? "yes" : "no");
+    } catch {}
+    onCalm(calm);
+  });
+
+  let ringKey = "";
+  let ringOf = null;
+  /**
+   * The ring of actions for a picked guest, or null for none.
+   * { id, name, x, y, actions }: x, y are the guest's place on the canvas in
+   * CSS pixels. On a wide screen the buttons stand on an arc beside the guest
+   * and follow them; on a narrow one they are a row above the action bar,
+   * clear of the stick.
+   */
+  function setRing(model) {
+    const el = $("ring");
+    if (!model) {
+      if (ringOf === null) return;
+      ringOf = null;
+      ringKey = "";
+      if (el.contains(document.activeElement)) focusWorld();
+      el.hidden = true;
+      return;
+    }
+    const key = model.id + model.name + offerKey(model.actions);
+    if (key !== ringKey) {
+      ringKey = key;
+      ringOf = model.id;
+      $("ring-name").textContent = `${model.name || "손님"} 님`;
+      const count = model.actions.length;
+      const step = Math.min(RING.step, 360 / Math.max(1, count));
+      $("ring-actions").innerHTML = model.actions.map(playButton).join("");
+      [...$("ring-actions").children].forEach((button, i) =>
+        button.style.setProperty("--a", `${90 + (i - (count - 1) / 2) * step}deg`),
+      );
+      el.hidden = false;
+    }
+    const frame = game.getBoundingClientRect();
+    if (narrow.matches) {
+      el.style.transform = "";
+      el.style.setProperty("--ring-bottom", `${Math.round(frame.bottom - $("bar").getBoundingClientRect().top + 8)}px`);
+      return;
+    }
+    const reach = RING.radius + 40 + RING.edge;
+    const floor = $("bar").hidden ? frame.height : $("bar").getBoundingClientRect().top - frame.top;
+    const x = Math.min(frame.width - reach, Math.max(reach, model.x));
+    const y = Math.min(floor - reach, Math.max(reach + 48, model.y));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+  $("ring-actions").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-play]");
+    if (button && ringOf !== null) onPlay(button.dataset.play, ringOf);
+  });
+
+  /**
+   * How far the bar's top is from the bottom of the game, for the stick, which
+   * sits just above the bar on a narrow screen (--bar-top in style.css). A
+   * stick under a thumb stays where it is until the thumb lifts: the walk is
+   * read from where the thumb is in it.
+   */
+  function liftStick() {
+    const stick = $("stick");
+    if (stick.classList.contains("held")) return;
+    const top = $("bar").hidden ? 0 : $("bar").getBoundingClientRect().top;
+    if (top > 0) stick.style.setProperty("--bar-top", `${Math.round(game.getBoundingClientRect().bottom - top)}px`);
+    else stick.style.removeProperty("--bar-top");
+  }
+  new ResizeObserver(liftStick).observe($("bar"));
+  for (const type of ["pointerup", "pointercancel"])
+    $("stick").addEventListener(type, () => setTimeout(liftStick));
+
+  let askN = null;
+  /**
+   * The request prompt, or null for none: { n, line, seconds }. It takes the
+   * place of the bar's own text, so the bar grows by no more than a line and
+   * nothing new lies over the scene.
+   */
+  function setAsk(model) {
+    const shown = Boolean(model);
+    if ($("ask").hidden === shown) {
+      if (!shown && $("ask").contains(document.activeElement)) focusWorld();
+      $("ask").hidden = !shown;
+      $("bar").classList.toggle("asking", shown);
+    }
+    askN = model?.n ?? null;
+    if (!model) return;
+    if ($("ask-line").textContent !== model.line) $("ask-line").textContent = model.line;
+    const left = counted(Math.max(0, model.seconds));
+    if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
+  }
+  $("ask-yes").onclick = () => askN !== null && onAnswer(askN, true);
+  $("ask-no").onclick = () => askN !== null && onAnswer(askN, false);
 
   let sentLine = "";
   function drawCount() {
@@ -458,8 +611,15 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMu
 
   return {
     look,
+    /** 장난 받지 않기 as this browser last left it. */
+    get calm() {
+      return calm;
+    },
     toast,
     setBar,
+    setEmotes,
+    setRing,
+    setAsk,
     setLoading(fraction, stage, detail) {
       const percent = Math.round(fraction * 100);
       $("progress-fill").style.width = percent + "%";

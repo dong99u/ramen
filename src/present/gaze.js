@@ -205,14 +205,42 @@ export function followLook(steer, wanted, head, dt) {
   return steer.on ? steer : null;
 }
 
+/** The parts of a layer (the contract's `layer`, "spine+arm_L+arm_R") whose clip poses the neck and head. */
+const HEAD_PARTS = ["spine", "head"];
+
+/** True when a layered clip of this `layer` holds the head, so nothing may turn it on top. */
+export const holdsHead = (layer) =>
+  Boolean(layer) && layer.split("+").some((part) => HEAD_PARTS.includes(part));
+
 /**
- * The Turn the head goes to, out of everything that wants it. While a bite or
- * a one-shot clip runs (`free` is false) the clip owns the head. Otherwise the
- * guest's own `look` (from followLook) wins; a guest who looks straight ahead
- * has none, which leaves the head to a `glance`, and with no glance to whoever
- * the guest is listening to. Each of the three is a Turn or null.
+ * True when a layered clip needs the right hand empty, so the chopsticks of a
+ * guest with a bowl are put down while it plays: any clip that moves that arm
+ * (a clap, a high five, a can), but the greeting's wave, which they go along
+ * with. `clip` is the clip's name and `layer` its contract layer.
  */
-export function headGoal({ free, look, glance, listen }) {
-  if (!free) return AHEAD;
-  return look ?? glance ?? listen ?? AHEAD;
+export const emptiesHand = (clip, layer) =>
+  clip !== "wave" && Boolean(layer) && layer.split("+").includes("arm_R");
+
+/**
+ * Who has a guest's body, out of everything that wants it at once. This is the
+ * one place that ranks them:
+ *
+ *   1. a bite or a whole-body one-shot clip (`full`): it has all of the body.
+ *      No layered clip plays under it and the head keeps the clip's own pose.
+ *   2. a layered clip, `layer` being its contract layer or null: it plays over
+ *      the looping clip, and when it holds the head (a bow, a laugh) nothing
+ *      turns the head on top of it. A layer of an arm alone leaves the head
+ *      to the three below.
+ *   3. the guest's own `look` (from followLook), shared through the room.
+ *   4. the automatic `glance`, and with no glance whoever the guest listens to.
+ *
+ * `look`, `glance` and `listen` are each a Turn or null. Answers
+ * { layer: whether the layered clip may play, head: the Turn the head goes to }.
+ */
+export function bodyGoal({ full, layer = null, look = null, glance = null, listen = null }) {
+  if (full) return { layer: false, head: AHEAD };
+  return {
+    layer: layer !== null,
+    head: holdsHead(layer) ? AHEAD : (look ?? glance ?? listen ?? AHEAD),
+  };
 }

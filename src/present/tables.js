@@ -7,6 +7,8 @@
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
 import { dishById, fullBowl } from "../../shared/dishes.js";
+import { playLine } from "../play/index.js";
+import { answerRefusal, playRefusal } from "../play/words.js";
 
 const clips = contract.clips;
 
@@ -15,7 +17,7 @@ export const SEATED = (guest) => guest.stool !== null && guest.stool !== undefin
 /** Looping clip for a guest. `pose` is the live pose, `cover` 0..1 under the canopy. */
 export function guestBaseClip(guest, pose, cover) {
   if (SEATED(guest)) return "sit_idle";
-  if (pose?.moving) return "walk";
+  if (pose?.moving) return pose.running ? "run" : "walk";
   return cover > 0.5 ? "idle" : "shiver";
 }
 
@@ -610,26 +612,58 @@ export const OWNER_VOICE = {
 };
 
 /**
+ * The guest's own footsteps at a run against a walk: how much louder, and the
+ * pace of the recording. A run's stride is longer, not quicker, than the
+ * hurried walk the walking speed makes of the walk clip, so the pace is set by
+ * ear and not by the feet.
+ */
+export const RUN_STEPS = { level: 1.35, rate: 1.85 };
+
+/**
  * Loop levels for the ambience bed.
  * cover 0..1 under the canopy, cooking 0..1, distances in metres, walking true
- * while the listener's own avatar is walking.
+ * while the listener's own avatar is walking, running while it runs. `stride`
+ * is the rate the walk or run clip plays at.
  */
-export function ambience({ cover, cooking, stoveDistance, kettleDistance, walking, stride = 1 }) {
+export function ambience({ cover, cooking, stoveDistance, kettleDistance, walking, running = false, stride = 1 }) {
   const near = (distance, spread) => 1 / (1 + (distance * distance) / spread);
+  const steps = walking ? 0.5 - 0.15 * cover : 0;
   return {
     rain: 0.64 - 0.54 * cover,
     roof: 0.42 * cover,
     boil: (0.05 + 0.5 * cooking) * near(stoveDistance, 6),
     kettle: 0.2 * near(kettleDistance, 2.5),
-    steps: walking ? 0.5 - 0.15 * cover : 0,
-    stepRate: stride,
+    steps: running ? steps * RUN_STEPS.level : steps,
+    stepRate: running ? stride * RUN_STEPS.rate : stride,
   };
+}
+
+/** What one footfall throws up from the wet ground: the ring's radius in metres, its seconds, and the height of the spray. */
+export const FOOT_SPLASH = {
+  walk: { radius: 0.13, life: 0.42, spray: 0 },
+  run: { radius: 0.3, life: 0.6, spray: 0.26 },
+};
+
+/**
+ * The splash of one footfall, or null where the step lands dry under the
+ * canopy. `cover` is 0..1 under the canopy and `snow` 0..1 how much snow lies:
+ * lying snow takes most of the water out of a step.
+ */
+export function footSplash({ running, cover, snow = 0 }) {
+  if (cover > 0.5) return null;
+  return { ...(running ? FOOT_SPLASH.run : FOOT_SPLASH.walk), level: 1 - 0.75 * Math.min(1, Math.max(0, snow)) };
 }
 
 /** Camera modes in which the local guest's own body is not drawn. */
 export const FIRST_PERSON = { seat: true, bowl: true, glance: true };
 
 const key = (label, hint) => ({ label, hint });
+
+/** How to walk and run, read under the bar's status out in the alley: with keys, and with the touch stick. */
+const WALK_HINT = {
+  keys: "WASD · 방향키 · 화면을 눌러 이동 · Shift 달리기",
+  touch: "화면을 눌러 이동 · 스틱을 끝까지 밀면 달려요",
+};
 
 const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0 };
 /** Metres from the cart beyond which a guest is still out in the alley. */
@@ -638,7 +672,8 @@ const FAR = 7;
 /**
  * The contextual action bar. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
- *         ownerStage, line, callSeconds, asked }
+ *         ownerStage, line, callSeconds, asked, touch }
+ * `touch` is true where the guest walks with the on-screen stick.
  * ownerStage is set only while the owner works on this guest's order. `line` is
  * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
  * { why, seconds } once the owner has asked this sitter for the stool: while
@@ -722,7 +757,7 @@ export function actionBar(view) {
       };
     return {
       status: view.cartDistance > FAR ? "저 앞 불빛이 라멘 포장마차예요." : "포장마차 앞이에요. 빈 자리로 가 보세요.",
-      detail: "WASD · 방향키 · 화면을 눌러 이동",
+      detail: view.touch ? WALK_HINT.touch : WALK_HINT.keys,
       actions: [{ ...walk, primary: true }],
     };
   }
@@ -845,6 +880,8 @@ const GO_REFUSAL = {
  */
 export function refusal(event) {
   const { action, reason } = event;
+  if (action === "play") return playRefusal(event);
+  if (action === "answer") return answerRefusal(event);
   if (action === "line") return tooFast(event.wait);
   if (action === "accept" && reason === "already") return null;
   if (action === "go") return GO_REFUSAL[reason] ?? REFUSAL[reason] ?? null;
@@ -926,6 +963,10 @@ export function announce(event, { myId, names }) {
       return event.text ? `${mine ? "나" : (names.get(event.id) ?? "손님")}: ${event.text}` : null;
     case "refused":
       return mine ? refusal(event) : null;
+    case "played":
+    case "requested":
+    case "declined":
+      return playLine(event, { myId, names });
     case "moved":
       if (!mine) return null;
       return `손님이 가득 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;

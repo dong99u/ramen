@@ -6,6 +6,10 @@
 // the stool, a call that runs out and passes on, a call that is answered from
 // out in the alley and survives a dropped link, a sit the line refuses, and
 // the cart sheet moving each of them to a new cart.
+// 놀이 runs through the same visit: out in the alley a guest runs, the emotes
+// are played standing, a guest is picked and a 하이파이브 is accepted, declined
+// and left to run out; at the counter the emotes are played seated, and the
+// 장난 받지 않기 switch is still on when its browser comes back as a new guest.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -19,7 +23,10 @@ import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dishById, fullBowl } from "../shared/dishes.js";
 import { joinBots } from "../scripts/bots.mjs";
-import { NEW_CART, OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
+import { plays } from "../shared/play.js";
+import { LAZY_MODELS } from "../src/assets/lazy.js";
+import { kinds } from "../src/play/index.js";
+import { FOOT_SPLASH, NEW_CART, OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
 
 const contract = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
 
@@ -39,7 +46,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pass = (message) => console.log("PASS " + message);
 
 /** Short waits for the line, so a call can run out and a sitter can be stood up inside one test. */
-const RULES = { cookMs: 4500, callMs: 12000, holdMs: 9000, idleAskMs: 5000, idleStandMs: 10000 };
+const RULES = { cookMs: 4500, callMs: 12000, holdMs: 9000, idleAskMs: 5000, idleStandMs: 10000, askMs: 5000 };
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
 const server = deployed
@@ -186,8 +193,11 @@ async function enter(page, name, body, scarf) {
           .map((path) => path.replace(/_low\.glb$/, ".glb")),
       ),
     ].sort()),
-    Object.values(contract.models).sort(),
-    "계약에 적힌 GLB 여덟 개를 모두, 낮은 화질에서는 가벼운 판으로 내려받아야 한다",
+    Object.entries(contract.models)
+      .filter(([name]) => !LAZY_MODELS.includes(name))
+      .map(([, path]) => path)
+      .sort(),
+    "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 여덟 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
   );
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
@@ -263,6 +273,123 @@ const topRow = (page) =>
       width: innerWidth,
     };
   });
+
+/** Debug jump to a spot of the alley with the camera behind the guest, looking up the alley at the cart. */
+async function stand(page, x, z) {
+  await teleport(page, x, z);
+  await game(page, () => window.__game.game.director.faceAlong(Math.PI));
+  await settle(page);
+}
+
+/**
+ * Notes on a page, every few frames, what its guests' bodies do in the play round, so a clip that
+ * lasts two seconds is not missed between two looks at the page: per guest and layered clip the
+ * looping clip under it and how far the right hand moved from where it rested, and for a 하이파이브
+ * how squarely the two faced each other and how near their hands came.
+ */
+const watchPlay = (page) =>
+  page.evaluate(() => {
+    const live = window.__game.game;
+    const Vector = live.world.seats[0].position.constructor;
+    const seen = (window.__seen = { layers: {}, faced: Infinity, gap: Infinity, bases: {} });
+    const rest = {};
+    const off = (angle) => Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+    clearInterval(window.__seenTimer);
+    window.__seenTimer = setInterval(() => {
+      for (const [id, actor] of live.actors) {
+        const { layer, base } = actor.animator.state;
+        (seen.bases[id] ??= {})[base] = true;
+        const hand = actor.handPosition(new Vector()).sub(actor.rig.object.position);
+        if (!layer) {
+          rest[id] = hand;
+          continue;
+        }
+        const entry = ((seen.layers[id] ??= {})[layer] ??= { base, lift: 0 });
+        if (rest[id]) entry.lift = Math.max(entry.lift, hand.distanceTo(rest[id]));
+      }
+      const five = live.playing.staged.findLast((item) => item.play === "highfive");
+      const [one, two] = five ? [live.actors.get(five.id), live.actors.get(five.to)] : [];
+      if (one?.animator.state.layer !== "highfive" || two?.animator.state.layer !== "highfive") return;
+      const from = one.rig.object.position;
+      const to = two.rig.object.position;
+      const bearing = Math.atan2(to.x - from.x, to.z - from.z);
+      seen.faced = Math.min(
+        seen.faced,
+        Math.max(off(one.rig.object.rotation.y - bearing), off(two.rig.object.rotation.y - bearing - Math.PI)),
+      );
+      seen.gap = Math.min(seen.gap, one.handPosition(new Vector()).distanceTo(two.handPosition(new Vector())));
+    }, 40);
+  });
+const seenPlay = (page) => page.evaluate(() => window.__seen);
+const heardPlay = (page, kind, play, id) =>
+  until(
+    page,
+    ([wantKind, wantPlay, who]) =>
+      window.__game.events.some((e) => e.kind === wantKind && e.play === wantPlay && e.id === who),
+    [kind, play, id],
+    { what: `${play} ${kind} (${page.label})` },
+  );
+/** The last staging of a play on a page, once every one of its `marks` has fallen. */
+const stagedPlay = (page, play, id, marks) =>
+  until(
+    page,
+    ([wantPlay, who, count]) => {
+      const staged = window.__game.state.play.staged.findLast((item) => item.play === wantPlay && item.id === who);
+      return staged && staged.marks.length >= count ? staged : null;
+    },
+    [play, id, marks],
+    { what: `${play}의 표시 ${marks}개 (${page.label})`, timeout: 15000 },
+  );
+/** An emote from the row in the greeting panel, as the guest presses it. */
+async function emote(page, label) {
+  const press = (locator) => (page.label.startsWith("휴대폰") ? locator.tap() : locator.click());
+  await press(page.getByRole("button", { name: "인사", exact: true }));
+  await press(page.locator("#emotes").getByRole("button", { name: label, exact: true }));
+  assert.ok(await page.locator("#say").isHidden(), "감정 표현을 고르면 인사 칸은 다시 접힌다");
+}
+/** A press on what a debug `locate` finds on a page: a guest's body or name tag. */
+async function pressOn(page, kind, id) {
+  const at = await until(page, ([what, who]) => window.__game.locate(what, who), [kind, id], {
+    what: `${kind} 위치 (${page.label})`,
+  });
+  if (page.label.startsWith("휴대폰")) await page.touchscreen.tap(at.x, at.y);
+  else await page.mouse.click(at.x, at.y);
+}
+const ringOf = (page) =>
+  page.evaluate(() => {
+    const ring = document.getElementById("ring");
+    if (ring.hidden) return null;
+    const box = (el) => {
+      const rect = el.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+    };
+    return {
+      id: window.__game.state.play.ring,
+      name: document.getElementById("ring-name").innerText,
+      buttons: [...ring.querySelectorAll("button")].map((button) => ({
+        label: button.innerText.trim(),
+        off: button.getAttribute("aria-disabled") === "true",
+        ...box(button),
+      })),
+      bar: box(document.getElementById("bar")),
+      stick: document.getElementById("stick").hidden ? null : box(document.getElementById("stick")),
+      width: innerWidth,
+    };
+  });
+const askOf = (page) =>
+  page.evaluate(() =>
+    document.getElementById("ask").hidden
+      ? null
+      : {
+          line: document.getElementById("ask-line").innerText,
+          count: document.getElementById("ask-count").innerText,
+          barText: getComputedStyle(document.querySelector(".bar-text")).display,
+        },
+  );
+
+/** The HUD is drawn once a frame, so what a press or an event takes away is gone a frame later. */
+const askGone = (page, what) =>
+  until(page, () => document.getElementById("ask").hidden, null, { what: `${what} (${page.label})` });
 
 async function everyoneSees(what, fn, arg) {
   for (const page of guests.filter((item) => !item.isClosed()))
@@ -420,6 +547,279 @@ try {
   await pointer("pointerup", -stick.height / 2);
   pass("WASD, 화면 누르기, 터치 조이스틱으로 걷기");
 
+  // 2b. 놀이, out in the alley. First a run: Shift with a walk key, seen from another browser.
+  for (const page of [a, b, c]) await watchPlay(page);
+  await a.evaluate(() => window.__game.game.loco.stop());
+  await stand(a, 0.4, 24);
+  await stand(b, -0.9, 17);
+  /** How fast and in which clip a page shows a guest over `ms`, and how far behind them its own camera is. */
+  const paceOf = (page, id, ms = 700) =>
+    page.evaluate(
+      async ([guest, span]) => {
+        const actor = window.__game.game.actors.get(guest);
+        const from = actor.rig.object.position.clone();
+        const began = performance.now();
+        await new Promise((resolve) => setTimeout(resolve, span));
+        const camera = window.__game.engine.camera.position;
+        const at = actor.rig.object.position;
+        return {
+          speed: at.distanceTo(from) / ((performance.now() - began) / 1000),
+          base: actor.animator.state.base,
+          camera: Math.hypot(camera.x - at.x, camera.z - at.z),
+          fov: window.__game.engine.camera.fov,
+        };
+      },
+      [id, ms],
+    );
+  const baseSeen = (page, id, base) =>
+    until(page, ([guest, clip]) => window.__game.game.actors.get(guest).animator.state.base === clip, [id, base], {
+      what: `${base} 클립 (${page.label})`,
+    });
+  await a.locator("#world").focus();
+  await a.keyboard.down("KeyW");
+  await baseSeen(b, a.guestId, "walk");
+  const [walkOwn, walkSeen] = await Promise.all([paceOf(a, a.guestId), paceOf(b, a.guestId)]);
+  await until(a, () => window.__game.state.play.splash, null, { what: "걸을 때 튀는 물" });
+  assert.equal((await state(a)).play.splash.radius, FOOT_SPLASH.walk.radius, "걸을 때는 작은 물결");
+  assert.ok(!(await state(b)).guests.find((guest) => guest.id === a.guestId).run, "걷는 손님에게는 달리기 표시가 없다");
+  await a.keyboard.down("ShiftLeft");
+  await baseSeen(a, a.guestId, "run");
+  await baseSeen(b, a.guestId, "run");
+  const [runOwn, runSeen] = await Promise.all([paceOf(a, a.guestId), paceOf(b, a.guestId)]);
+  assert.equal(runSeen.base, "run", "다른 브라우저가 달리는 클립을 본다");
+  assert.ok(
+    runSeen.speed > walkSeen.speed * 1.5,
+    `다른 브라우저에서 달리는 손님은 걷는 손님보다 1.5배 넘게 빠르다 (${walkSeen.speed.toFixed(2)} → ${runSeen.speed.toFixed(2)} m/s)`,
+  );
+  assert.ok(
+    runOwn.fov > walkOwn.fov + 2,
+    `달리는 동안 카메라의 화각이 넓어진다 (${walkOwn.fov.toFixed(1)}° → ${runOwn.fov.toFixed(1)}°)`,
+  );
+  // The camera follows from about 3.6 m; one that fell a stride behind a runner would be past 4.4 m.
+  assert.ok(runOwn.camera < 4.4, `달리는 동안 카메라가 손님을 놓치지 않는다 (${runOwn.camera.toFixed(2)} m)`);
+  assert.equal((await state(a)).play.splash.radius, FOOT_SPLASH.run.radius, "달릴 때는 큰 물결");
+  assert.ok(FOOT_SPLASH.run.spray > 0 && (await state(a)).play.splash.spray === FOOT_SPLASH.run.spray, "달릴 때는 물보라도 튄다");
+  assert.equal((await state(b)).guests.find((guest) => guest.id === a.guestId).run, true, "방이 달리는 손님을 알린다");
+  await a.keyboard.up("KeyW");
+  await until(b, (id) => window.__game.game.actors.get(id).animator.state.base !== "run", a.guestId, {
+    what: "멈추면 달리는 클립도 멈춤",
+  });
+  // A route is always walked, Shift or not.
+  await stand(a, 0.4, 14);
+  await act(a, "포장마차로 걸어가기").click();
+  await until(a, () => window.__game.state.walking && window.__game.state.pose.moving, null, { what: "자동 걷기" });
+  const routed = await paceOf(a, a.guestId, 500);
+  assert.deepEqual(
+    [routed.base, (await state(a)).pose.running, (await state(a)).walking],
+    ["walk", false, true],
+    "Shift를 누르고 있어도 자동으로 걷는 길은 걸어서 간다",
+  );
+  await a.keyboard.up("ShiftLeft");
+  await a.evaluate(() => window.__game.game.loco.stop());
+
+  // The stick: part of the way is a walk, the rim is a run.
+  await stand(c, 0, 13);
+  await pointer("pointerdown", 0);
+  await pointer("pointermove", -stick.height * 0.3);
+  await until(c, () => window.__game.state.pose.moving, null, { what: "조이스틱을 조금 밀어 걷기" });
+  assert.equal((await state(c)).pose.running, false, "조이스틱을 조금만 밀면 걷는다");
+  await pointer("pointermove", -stick.height / 2);
+  await until(c, () => window.__game.state.pose.running, null, { what: "조이스틱을 끝까지 밀어 달리기" });
+  assert.ok(await c.locator("#stick.run").count(), "달리는 동안 조이스틱 테두리가 밝아진다");
+  await baseSeen(a, c.guestId, "run");
+  await pointer("pointerup", -stick.height / 2);
+  await until(c, () => !window.__game.state.pose.running && !window.__game.state.pose.moving, null, {
+    what: "조이스틱을 놓으면 멈춤",
+  });
+  pass(
+    `달리기: Shift와 조이스틱 끝으로 달리고, 카메라 화각이 ${(runOwn.fov - walkOwn.fov).toFixed(1)}° 넓어지고, 다른 브라우저가 달리는 클립과 ${(runSeen.speed / walkSeen.speed).toFixed(2)}배 빠르기를 보며, 자동 걷기는 걷는다`,
+  );
+
+  // The three stand close: A and B side by side, C a step ahead of them, every camera behind its guest.
+  await stand(a, 0.6, 9);
+  await stand(b, -0.6, 9);
+  await stand(c, 0, 7.9);
+  await sleep(600);
+  for (const page of [a, b, c]) await watchPlay(page);
+  const emotes = Object.values(kinds).filter((kind) => kind.offer === "emote");
+  assert.deepEqual(
+    await a.locator("#emotes button").evaluateAll((buttons) => buttons.map((button) => button.innerText.trim())),
+    emotes.map((kind) => kind.label),
+    "인사 칸의 감정 표현 줄은 등록부에서 나온다",
+  );
+  for (const kind of emotes) {
+    await emote(a, kind.label);
+    for (const page of [a, b, c]) await heardPlay(page, "played", kind.kind, a.guestId);
+    await sleep(Math.round(contract.clips.guest[kind.kind].duration * 1000) + 200);
+  }
+  for (const page of [a, b, c]) {
+    const shown = (await seenPlay(page)).layers[a.guestId] ?? {};
+    for (const kind of emotes) {
+      assert.ok(
+        ["idle", "shiver"].includes(shown[kind.kind]?.base),
+        `${page.label}: 서 있는 손님의 ${kind.label}은 서 있는 클립 위에 덧입혀진다 (${JSON.stringify(shown[kind.kind])})`,
+      );
+      assert.ok(shown[kind.kind].lift > 0.12, `${page.label}: ${kind.label} 동안 손이 움직인다 (${shown[kind.kind].lift.toFixed(2)} m)`);
+    }
+  }
+  const clapping = await stagedPlay(c, "clap", a.guestId, 5);
+  assert.deepEqual(
+    clapping.marks.map((mark) => [mark.name, mark.sound.key, mark.sound.own]),
+    contract.clips.guest.clap.marks.claps.map(() => ["claps", "clap", false]),
+    "박수 소리는 손뼉이 마주칠 때마다 박수 치는 손님의 손에서 난다",
+  );
+  clapping.marks.forEach((mark, n) => {
+    const late = mark.at - clapping.t - contract.clips.guest.clap.marks.claps[n] * 1000;
+    assert.ok(late > -60 && late < 320, `${n + 1}번째 손뼉은 계약의 시각에 난다 (${Math.round(late)}ms 차이)`);
+  });
+  assert.ok(clapping.marks.some((mark) => mark.sound.heard), "박수 소리가 실제로 재생된다");
+  assert.ok((await stagedPlay(a, "clap", a.guestId, 5)).marks.every((mark) => mark.sound.own), "내 박수는 내 귀에 바로 들린다");
+  pass(`서서 하는 감정 표현(${emotes.map((kind) => kind.label).join(", ")})을 세 브라우저가 모두 봄 (높은 화질과 낮은 화질의 모델)`);
+
+  // Picking a guest: a click on the body opens the ring, a click elsewhere closes it and still walks.
+  await pressOn(b, "body", a.guestId);
+  await until(b, () => !document.getElementById("ring").hidden, null, { what: "고리" });
+  let ring = await ringOf(b);
+  assert.deepEqual(
+    [ring.id, ring.name, ring.buttons.map((button) => [button.label, button.off])],
+    [a.guestId, "동규 님", [["하이파이브", false]]],
+    "몸을 누른 손님의 고리에 그 손님에게 할 수 있는 일이 뜬다",
+  );
+  assert.equal((await state(b)).lastTap.did, "pick");
+  assert.equal((await state(b)).walking, false, "손님을 고르는 누름은 걷지 않는다");
+  const aside = await game(b, (pose) => window.__game.locate("ground", { x: pose.x - 1.6, z: pose.z - 1 }), (await state(b)).pose);
+  await b.mouse.click(aside.x, aside.y);
+  await until(b, () => document.getElementById("ring").hidden, null, { what: "다른 곳을 누르면 고리가 닫힘" });
+  assert.deepEqual(
+    [(await state(b)).lastTap.did, (await state(b)).walking],
+    ["walk", true],
+    "고리를 닫는 누름도 걷는 누름이다",
+  );
+  await stand(b, -0.6, 9);
+  const beside = await game(b, (id) => {
+    const actor = window.__game.game.actors.get(id).rig.object.position;
+    return window.__game.locate("ground", { x: actor.x + 0.75, z: actor.z });
+  }, a.guestId);
+  await b.mouse.click(beside.x, beside.y);
+  await sleep(300);
+  assert.deepEqual(
+    [(await state(b)).lastTap.did, await ringOf(b)],
+    ["walk", null],
+    "손님 발 옆의 바닥을 누르면 고리가 아니라 걷기다",
+  );
+  await stand(b, -0.6, 9);
+  await pressOn(b, "body", a.guestId);
+  await until(b, () => !document.getElementById("ring").hidden, null, { what: "고리 다시 열기" });
+  await b.keyboard.press("Escape");
+  await until(b, () => document.getElementById("ring").hidden, null, { what: "Esc는 고리를 닫는다" });
+
+  // 하이파이브 accepted: asked from the ring, answered in the bar, played by both, seen by the third.
+  const askMs = await a.evaluate(() => window.__game.game.client.rules.askMs);
+  await pressOn(b, "body", a.guestId);
+  await b.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  await toastSays(b, "동규 님께 하이파이브를 청했어요.");
+  await until(b, () => document.getElementById("ring").hidden, null, { what: "청하면 고리는 닫힌다" });
+  await until(a, () => !document.getElementById("ask").hidden, null, { what: "청을 받은 손님의 알림" });
+  const asked = await askOf(a);
+  assert.equal(asked.line, "하루 님이 하이파이브를 청해요");
+  assert.match(asked.count, new RegExp(`^[${Math.round(askMs / 1000) - 1}${Math.round(askMs / 1000)}]초$`), "남은 시간을 센다");
+  assert.equal(asked.barText, "none", "알림은 행동 막대의 글 자리에 뜬다");
+  assert.equal(await askOf(c), null, "청은 두 손님만 안다");
+  await pressOn(a, "body", c.guestId);
+  await sleep(200);
+  assert.equal(await ringOf(a), null, "답할 청이 있는 동안에는 고리가 뜨지 않는다");
+  await a.locator("#world").focus();
+  await a.keyboard.press("KeyY");
+  for (const page of [a, b, c]) await heardPlay(page, "played", "highfive", b.guestId);
+  await toastSays(a, "하루 님과 하이파이브를 했어요.");
+  await toastSays(b, "동규 님과 하이파이브를 했어요.");
+  await askGone(a, "답하면 알림이 사라진다");
+  for (const page of [a, b, c]) {
+    const slap = await stagedPlay(page, "highfive", b.guestId, 1);
+    const [mark] = slap.marks;
+    const late = mark.at - slap.t - contract.clips.guest.highfive.marks.contact * 1000;
+    assert.deepEqual([slap.to, mark.name, mark.sound.key], [a.guestId, "contact", "highFive"]);
+    assert.ok(late > -60 && late < 320, `${page.label}: 손뼉 소리는 계약의 맞닿는 시각에 난다 (${Math.round(late)}ms 차이)`);
+    assert.equal(mark.sound.own, page !== c, `${page.label}: 구경하는 손님에게는 두 손이 만난 곳에서, 두 손님에게는 바로 들린다`);
+    assert.ok(mark.sound.spread < 0.25, `${page.label}: 소리가 날 때 두 손은 맞닿아 있다 (가운데에서 ${mark.sound.spread.toFixed(2)} m)`);
+    // B's sound files never arrive (stallAudio), so only the other two can hear it.
+    if (page !== b) assert.ok(mark.sound.heard, `${page.label}: 손뼉 소리가 실제로 재생된다`);
+  }
+  await sleep(1500);
+  for (const page of [a, b, c]) {
+    const shown = await seenPlay(page);
+    assert.ok(shown.faced < 0.3, `${page.label}: 두 손님이 서로를 향해 돈다 (${shown.faced.toFixed(2)} rad)`);
+    assert.ok(shown.gap < 0.3, `${page.label}: 두 손이 만난다 (${shown.gap.toFixed(2)} m)`);
+    for (const id of [a.guestId, b.guestId])
+      assert.ok(shown.layers[id]?.highfive, `${page.label}: 두 손님 모두 하이파이브 동작을 한다`);
+  }
+  pass("손님 고르기와 하이파이브 받기: 고리에서 청하고, 행동 막대에서 받고, 둘이 마주 보고 손이 맞닿는 순간에 소리가 남");
+
+  // Declined, from the phone: a tap on a name tag opens the ring above the action bar.
+  await pressOn(c, "tag", b.guestId);
+  await until(c, () => !document.getElementById("ring").hidden, null, { what: "휴대폰 고리" });
+  ring = await ringOf(c);
+  assert.equal(ring.name, "하루 님");
+  for (const button of ring.buttons) {
+    assert.ok(button.width >= 44 && button.height >= 44, `휴대폰 고리의 단추는 엄지 크기다 (${button.width}×${button.height})`);
+    assert.ok(button.bottom <= ring.bar.top, "고리는 행동 막대 위에 놓인다");
+    assert.ok(button.left >= ring.stick.right && button.right <= ring.width, "고리는 조이스틱을 가리지 않고 화면 안에 있다");
+  }
+  await c.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).tap();
+  await until(b, () => !document.getElementById("ask").hidden, null, { what: "B가 청을 받음" });
+  assert.equal((await askOf(b)).line, "민지 님이 하이파이브를 청해요");
+  await b.locator("#ask-no").click();
+  await toastSays(c, "하루 님이 다음에 하재요.");
+  await askGone(b, "거절하면 알림이 사라진다");
+  assert.ok(
+    !(await c.evaluate((id) => window.__game.events.some((e) => e.kind === "played" && e.play === "highfive" && e.id === id), c.guestId)),
+    "거절한 하이파이브는 일어나지 않는다",
+  );
+
+  // Left to run out. Meanwhile the asker is told why they cannot ask anyone else.
+  await pressOn(a, "body", c.guestId);
+  await a.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  await until(c, () => !document.getElementById("ask").hidden, null, { what: "C가 청을 받음" });
+  assert.equal((await askOf(c)).line, "동규 님이 하이파이브를 청해요");
+  await pressOn(a, "body", b.guestId);
+  await until(a, () => !document.getElementById("ring").hidden, null, { what: "기다리는 동안의 고리" });
+  assert.equal((await ringOf(a)).buttons[0].off, true, "답을 기다리는 동안 다른 청은 흐리게 보인다");
+  // Playwright will not press what is marked unavailable; a guest can, and is told why.
+  await a.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click({ force: true });
+  // Within its cooldown the room would say "too soon", after it "you are still asking": either is the reason.
+  await toastSays(a, /^(조금 쉬었다 해 주세요\.|먼저 청한 것의 답을 기다리는 중이에요\.)$/);
+  await a.keyboard.press("Escape");
+  await until(a, () => document.getElementById("ring").hidden, null, { what: "고리 닫기" });
+  await toastSays(a, "민지 님의 답이 없었어요.");
+  await askGone(c, "시간이 지난 청은 알림에서 사라진다");
+  assert.ok(
+    await a.evaluate((id) => window.__game.events.some((e) => e.kind === "declined" && e.why === "expired" && e.to === id), c.guestId),
+  );
+  assert.equal(plays.highfive.consent, true);
+  pass("하이파이브 거절과 시간 초과: 휴대폰은 이름표를 눌러 엄지 크기의 고리로 청하고, 청한 손님은 까닭을 들음");
+
+  // The props of later rounds are not downloaded until something asks for one, and then once.
+  const propsFetched = (page) =>
+    page.evaluate(() => performance.getEntriesByType("resource").filter((entry) => entry.name.endsWith("/models/props.glb")).length);
+  assert.deepEqual([await propsFetched(a), (await state(a)).play.props], [0, false], "소품은 쓰기 전에는 받지 않는다");
+  const taken = await a.evaluate(async () => {
+    const { props } = window.__game.game;
+    const [star, ball, cat] = await Promise.all([props.take("fx_star"), props.take("snowball"), props.take("cat", { clips: true })]);
+    const dressed = [];
+    ball.traverse((node) => node.isMesh && dressed.push([node.material.name, Boolean(node.material.surface)]));
+    return { star: star.name, dressed, catClips: cat.animations.map((clip) => clip.name).sort(), same: star !== (await props.take("fx_star")) };
+  });
+  assert.deepEqual(
+    [taken.star, taken.dressed, taken.same, await propsFetched(a)],
+    ["fx_star", [["M_snow", true]], true, 1],
+    "소품은 한 번만 내려받아 이름으로 꺼내 쓰고, 눈 재질도 게임의 재질로 입혀진다",
+  );
+  assert.deepEqual(taken.catClips, Object.keys(contract.nodes.props.clips).sort());
+  pass("소품 파일은 처음 쓸 때 한 번만 내려받음");
+
+  await act(a, "포장마차로 걸어가기").click();
+  await until(a, () => window.__game.state.walking, null, { what: "다시 자동 걷기" });
+
   await until(a, () => !window.__game.state.walking && window.__game.state.pose.z < 3, null, {
     timeout: 60000,
     what: "포장마차 도착",
@@ -474,6 +874,61 @@ try {
   await shot(a, "04-seated-menu-desktop");
   await shot(c, "04-seated-menu-phone");
   pass(`서로 다른 자리에 앉음 (${stoolA + 1}번, ${stoolB + 1}번, ${stoolC + 1}번)`);
+
+  // 놀이, seated: the phone's guest plays each emote at the counter over the seated clip.
+  for (const page of [a, b, c]) await watchPlay(page);
+  for (const kind of emotes) {
+    await emote(c, kind.label);
+    for (const page of [a, b, c]) await heardPlay(page, "played", kind.kind, c.guestId);
+    await sleep(Math.round(contract.clips.guest[kind.kind].duration * 1000) + 200);
+  }
+  for (const page of [a, b, c]) {
+    const shown = (await seenPlay(page)).layers[c.guestId] ?? {};
+    for (const kind of emotes) {
+      assert.equal(shown[kind.kind]?.base, "sit_idle", `${page.label}: 앉은 손님의 ${kind.label}은 앉은 클립 위에 덧입혀진다`);
+      assert.ok(shown[kind.kind].lift > 0.12, `${page.label}: 앉아서 하는 ${kind.label} 동안 손이 움직인다 (${shown[kind.kind].lift.toFixed(2)} m)`);
+    }
+    assert.equal((await state(page)).guests.find((guest) => guest.id === c.guestId).stool, stoolC, "감정 표현을 해도 자리는 그대로다");
+  }
+  // 하이파이브 on stools: the phone's guest and the neighbour turn on their stools and the hands meet between them.
+  const pal = [a, b].find((page) => Math.abs(seats[page.guestId] - stoolC) === 1);
+  assert.ok(pal, `휴대폰 손님(${stoolC + 1}번) 옆자리에 다른 손님이 앉아 있어야 한다`);
+  const fives = (page) =>
+    page.evaluate(
+      ([from, to]) => window.__game.events.filter((e) => e.kind === "played" && e.play === "highfive" && e.id === from && e.to === to).length,
+      [pal.guestId, c.guestId],
+    );
+  for (const page of [a, b, c]) await watchPlay(page);
+  assert.equal(await game(pal, (id) => window.__game.game.play("highfive", id), c.guestId), true, "옆자리 손님에게 청한다");
+  await until(c, () => !document.getElementById("ask").hidden, null, { what: "앉아서 받은 청" });
+  await c.locator("#ask-yes").tap();
+  for (const page of [a, b, c]) {
+    await until(page, ([from, to]) => window.__game.events.some((e) => e.kind === "played" && e.play === "highfive" && e.id === from && e.to === to), [pal.guestId, c.guestId], {
+      what: `앉아서 하는 하이파이브 (${page.label})`,
+    });
+    const [mark] = (await stagedPlay(page, "highfive", pal.guestId, 1)).marks;
+    assert.ok(mark.sound.spread < 0.25, `${page.label}: 앉아서도 소리가 날 때 두 손은 맞닿아 있다 (가운데에서 ${mark.sound.spread.toFixed(2)} m)`);
+    if (page !== b) assert.ok(mark.sound.heard, `${page.label}: 앉아서 하는 하이파이브도 소리가 난다`);
+  }
+  await sleep(1500);
+  for (const page of [a, b, c]) {
+    const shown = await seenPlay(page);
+    assert.ok(shown.gap < 0.3, `${page.label}: 의자에서 몸을 돌려 두 손이 만난다 (${shown.gap.toFixed(2)} m)`);
+    for (const id of [pal.guestId, c.guestId])
+      assert.equal(shown.layers[id]?.highfive?.base, "sit_idle", `${page.label}: 두 손님 모두 앉은 채로 하이파이브를 한다`);
+  }
+  pass("나란히 앉은 두 손님의 하이파이브: 의자에서 몸을 돌려 손이 맞닿고 소리가 남");
+
+  // 장난 받지 않기: the switch in the greeting panel, kept in the browser and told to the room.
+  await b.getByRole("button", { name: "인사", exact: true }).click();
+  assert.equal(await b.getByRole("switch", { name: "장난 받지 않기" }).isChecked(), false);
+  await b.locator("label.switch").click();
+  await toastSays(b, "이제 장난을 받지 않아요.");
+  assert.equal(await b.evaluate(() => localStorage.getItem("ramen-calm")), "yes");
+  await everyoneSees("장난 받지 않기 표시", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.calm === true, b.guestId);
+  assert.ok(!(await state(a)).guests.find((guest) => guest.id === a.guestId).calm, "켜지 않은 손님에게는 표시가 없다");
+  await b.keyboard.press("Escape");
+  pass(`앉아서 하는 감정 표현(${emotes.map((kind) => kind.label).join(", ")})을 세 브라우저가 모두 보고, 장난 받지 않기가 방에 전해짐`);
 
   // 3. The 3D menu and three different orders.
   const plaque = await game(a, () => window.__game.locate("menu", "tantan"));
@@ -580,9 +1035,12 @@ try {
     looker.guestId,
     { what: "옆자리 손님이 가만히 앉아 있음" },
   );
-  await a.getByRole("button", { name: "인사" }).click();
+  await a.getByRole("button", { name: "인사", exact: true }).click();
   await a.locator("#chips").getByRole("button", { name: "맛있게 드세요!" }).click();
   assert.ok(await a.locator("#chips").isHidden(), "인사를 건넨 뒤에는 다시 접혀야 한다");
+  // The bubble lives 3.4 s, so it is looked for as soon as the line is heard, before the slower head turn.
+  await heardSaid(b, a.guestId, "맛있게 드세요!");
+  assert.ok((await state(b)).bubbles >= 1, "인사는 3D 말풍선으로도 보인다");
   await until(a, (id) => Math.abs(window.__game.game.actors.get(id).headTurn.yaw) > 0.3, looker.guestId, {
     timeout: 8000,
     what: "옆자리 손님이 인사하는 손님 쪽으로 고개를 돌림",
@@ -595,8 +1053,7 @@ try {
     await heardSaid(page, a.guestId, "맛있게 드세요!");
     await logLine(page, "동규", "맛있게 드세요!").waitFor();
   }
-  assert.ok((await state(b)).bubbles >= 1, "인사는 3D 말풍선으로도 보인다");
-  await c.getByRole("button", { name: "인사" }).tap();
+  await c.getByRole("button", { name: "인사", exact: true }).tap();
   await c.locator("#chips").getByRole("button", { name: "안녕하세요!" }).tap();
   await logLine(a, "민지", "안녕하세요!").waitFor();
   pass("인사가 다른 손님에게 도착하고, 옆자리 손님이 고개를 돌렸다가 되돌림");
@@ -609,7 +1066,7 @@ try {
   for (const page of [b, c]) await logLine(page, "동규", "국물이 진하네요 **").waitFor();
   assert.equal(await remainingOf(a, a.guestId), fullBowl, "말에 든 빈칸은 한입 먹기가 아니다");
 
-  await c.getByRole("button", { name: "인사" }).tap();
+  await c.getByRole("button", { name: "인사", exact: true }).tap();
   const field = c.locator("#line-text");
   await field.tap();
   assert.equal(await field.evaluate((el) => getComputedStyle(el).fontSize), "16px", "휴대폰이 화면을 확대하지 않는 글자 크기");
@@ -643,7 +1100,7 @@ try {
   await b.getByRole("button", { name: "이 손님 말 숨기기" }).click();
   await b.locator("#toast.show").filter({ hasText: "민지 님의 말을 숨겼어요." }).waitFor();
   assert.equal(await b.locator("#log li").filter({ hasText: "민지" }).count(), 0, "숨긴 손님의 말은 기록에서도 사라진다");
-  await c.getByRole("button", { name: "인사" }).tap();
+  await c.getByRole("button", { name: "인사", exact: true }).tap();
   await c.locator("#chips").getByRole("button", { name: "따뜻하네요." }).tap();
   await logLine(a, "민지", "따뜻하네요.").waitFor();
   await until(
@@ -706,8 +1163,25 @@ try {
   );
   const ownBowl = await game(c, (stool) => window.__game.locate("bowl", stool), stoolC);
   assert.ok(ownBowl.onScreen, "휴대폰 클로즈업에 내 그릇이 보여야 한다");
+  // A request waits in the bar while C takes the bite. A yes in the middle of the mouthful is held back: the
+  // room knows nothing of bites, and the neighbour would slap the air beside a guest who is eating.
+  const fivesBefore = await fives(pal);
+  await until(pal, (id) => !window.__game.state.actors.find((actor) => actor.id === id)?.eating, pal.guestId, {
+    what: "청할 손님이 한입을 마침",
+  });
+  assert.equal(await game(pal, (id) => window.__game.game.play("highfive", id), c.guestId), true, "그릇을 받은 옆자리 손님에게 청한다");
+  await until(c, () => !document.getElementById("ask").hidden, null, { what: "그릇 앞에서 받은 청" });
+  assert.equal(await game(pal, () => window.__game.act("eat")), false, "답을 기다리는 동안에는 청한 손님도 한입을 시작하지 않는다");
+  await toastSays(pal, "청한 것의 답을 기다리는 동안에는 먹을 수 없어요.");
   await c.touchscreen.tap(ownBowl.x, ownBowl.y);
   await until(c, () => window.__game.state.me.visit.remaining === 4, null, { what: "C 그릇을 눌러 한입" });
+  await c.locator("#ask-yes").tap();
+  await toastSays(c, "한입 먹는 중이에요.");
+  assert.ok(await askOf(c), "먹는 동안 누른 받기는 보내지 않고, 알림은 그대로 남는다");
+  await c.locator("#ask-no").tap();
+  await toastSays(pal, "민지 님이 다음에 하재요.");
+  assert.equal(await fives(pal), fivesBefore, "한입 먹는 동안에는 하이파이브가 일어나지 않는다");
+  pass("한입 먹는 중에 누른 받기는 가지 않아, 옆자리 손님이 혼자 손을 내밀지 않음");
   await sleep(900);
   await shot(c, "09-bite-phone");
 
@@ -898,6 +1372,12 @@ try {
   const d = b;
   await d.goto(url + "/" + query);
   await enter(d, "새벽", "c", 3);
+  // The switch this browser turned on earlier comes back on, and the room hears it with the first hello.
+  assert.equal(await d.locator("#calm").isChecked(), true);
+  assert.equal((await state(d)).me.calm, true, "장난 받지 않기는 이 브라우저에 남아 입장할 때 방에 전해진다");
+  await until(a, (id) => window.__game.state.guests.find((guest) => guest.id === id)?.calm === true, d.guestId, {
+    what: "다시 들어온 손님의 장난 받지 않기",
+  });
   await until(d, (stool) => window.__game.state.bowls[stool]?.left, stoolB, {
     what: "새 손님이 남겨진 그릇을 본다",
   });

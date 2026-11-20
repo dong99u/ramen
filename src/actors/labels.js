@@ -214,6 +214,15 @@ export function createLabels({ overlay, camera, engine }) {
         get badge() {
           return badge;
         },
+        /**
+         * The tag as it is drawn now, in CSS pixels of the canvas:
+         * { left, right, top, bottom }, or null while it is not shown.
+         */
+        get box() {
+          if (item.opacity < 0.5) return null;
+          const { left, right, top, bottom } = item.rect;
+          return { left, right, top: top - item.raise, bottom: bottom - item.raise };
+        },
         dispose: () => item.dispose(),
       };
     },

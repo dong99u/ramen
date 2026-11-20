@@ -109,6 +109,7 @@
       <div id="talk">
         <section id="say" aria-label="다른 손님에게 말하기" hidden>
           <div id="chips" role="group" aria-label="인사말"></div>
+          <div id="emotes" role="group" aria-label="감정 표현"></div>
           <form id="line" autocomplete="off">
             <input
               id="line-text"
@@ -123,6 +124,11 @@
             <small id="line-count" aria-hidden="true"></small>
             <button id="line-send" type="submit" aria-label="보내기"><i data-i="send"></i></button>
           </form>
+          <label class="switch" for="calm">
+            <input id="calm" type="checkbox" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span>장난 받지 않기</span>
+          </label>
         </section>
         <ol id="log" aria-label="방금 나눈 말"></ol>
       </div>
@@ -142,7 +148,21 @@
 
       <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
 
+      <section id="ring" role="group" aria-labelledby="ring-name" hidden>
+        <strong id="ring-name"></strong>
+        <div id="ring-actions"></div>
+      </section>
+
       <section id="bar" aria-label="지금 할 수 있는 일" hidden>
+        <div id="ask" role="group" aria-labelledby="ask-line" hidden>
+          <strong id="ask-line"></strong>
+          <div class="ask-answers">
+            <button class="act main" id="ask-yes" type="button">
+              받기<span class="count" id="ask-count"></span><kbd>Y</kbd>
+            </button>
+            <button class="act" id="ask-no" type="button">거절<kbd>N</kbd></button>
+          </div>
+        </div>
         <div class="bar-text">
           <strong id="bar-status"></strong>
           <span id="bar-detail"></span>

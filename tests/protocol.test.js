@@ -465,8 +465,8 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   assert.ok(JSON.stringify(toClient.alley(alley)).length < 300);
   assert.deepEqual(
     Object.keys(inputFor),
-    ["hello", "move", "gaze", "act", "say"],
-    "손님 메시지에서 만들어지는 방 입력은 다섯 가지뿐이다",
+    ["hello", "move", "play", "answer", "calm", "gaze", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 여덟 가지뿐이다",
   );
 });
 
@@ -509,4 +509,131 @@ test("열두 손님과 여섯 손님의 줄이 실린 상태 메시지는 3.2KB�
   t.diagnostic(`state bytes: 12 walking ${walking}, 6 seated + line of 6 ${waiting}, with one call ${calling}`);
   for (const size of [walking, waiting, calling]) assert.ok(size < 3200, String(size));
   assert.ok(waiting - walking < 120, "줄은 손님 한 명 몫보다 적게 더한다");
+});
+
+test("놀이 메시지: 표에 있는 종류, 손님 아이디, 작은 정수, 참거짓만 받는다", () => {
+  const you = "k3j2h1g0f9";
+  const table = [
+    [{ type: "play", kind: "clap" }, null, { type: "play", kind: "clap" }],
+    [{ type: "play", kind: "rub_hands", target: you, x: 9 }, null, { type: "play", kind: "rub_hands" }, "상대가 없는 종류에 실린 상대는 버린다"],
+    [{ type: "play", kind: "highfive", target: you }, null, { type: "play", kind: "highfive", target: you }],
+    [{ type: "play", kind: "highfive", target: you, pick: 63 }, null, { type: "play", kind: "highfive", target: you, pick: 63 }],
+    [{ type: "play", kind: "highfive" }, "target"],
+    [{ type: "play", kind: "highfive", target: "bambi-2" }, "target", null, "방 이름은 손님 아이디가 아니다"],
+    [{ type: "play", kind: "highfive", target: 7 }, "target"],
+    [{ type: "play", kind: "highfive", target: ["k3j2h1g0f9"] }, "target"],
+    [{ type: "play", kind: "highfive", target: you, pick: 64 }, "pick"],
+    [{ type: "play", kind: "clap", pick: -1 }, "pick"],
+    [{ type: "play", kind: "clap", pick: 1.5 }, "pick"],
+    [{ type: "play", kind: "clap", pick: "1" }, "pick"],
+    [{ type: "play" }, "kind"],
+    [{ type: "play", kind: "fly" }, "kind"],
+    [{ type: "play", kind: "constructor" }, "kind"],
+    [{ type: "play", kind: "__proto__" }, "kind"],
+    [{ type: "play", kind: ["clap"] }, "kind"],
+
+    [{ type: "answer", n: 1, yes: true }, null, { type: "answer", n: 1, yes: true }],
+    [{ type: "answer", n: 4294967296, yes: false }, null, { type: "answer", n: 4294967296, yes: false }],
+    [{ type: "answer", n: 3, pick: 0 }, null, { type: "answer", n: 3, pick: 0 }],
+    [{ type: "answer", n: 3, yes: true, pick: 0 }, "answer", null, "받기와 고르기를 한 번에 하지 않는다"],
+    [{ type: "answer", n: 3 }, "answer"],
+    [{ type: "answer", n: 0, yes: true }, "answer"],
+    [{ type: "answer", n: 1.5, yes: true }, "answer"],
+    [{ type: "answer", n: "1", yes: true }, "answer"],
+    [{ type: "answer", n: 2 ** 60, yes: true }, "answer"],
+    [{ type: "answer", n: 1, yes: 1 }, "answer"],
+    [{ type: "answer", n: 1, pick: 64 }, "answer"],
+    [{ type: "answer", yes: true }, "answer"],
+
+    [{ type: "calm", on: true }, null, { type: "calm", on: true }],
+    [{ type: "calm", on: false, text: "덤" }, null, { type: "calm", on: false }],
+    [{ type: "calm" }, "calm"],
+    [{ type: "calm", on: 1 }, "calm"],
+    [{ type: "calm", on: "true" }, "calm"],
+
+    [{ type: "move", x: 1, z: 2, yaw: 0, moving: true, run: true }, null, { type: "move", x: 1, z: 2, yaw: 0, moving: true, t: null, run: true }],
+    [{ type: "move", x: 1, z: 2, yaw: 0, moving: true, run: false }, null, { type: "move", x: 1, z: 2, yaw: 0, moving: true, t: null }],
+    [{ type: "move", x: 1, z: 2, yaw: 0, moving: false, run: true }, null, { type: "move", x: 1, z: 2, yaw: 0, moving: false, t: null }, "서 있는 손님은 달리지 않는다"],
+    [{ type: "move", x: 1, z: 2, yaw: 0, moving: true, run: 1 }, "run"],
+    [{ type: "hello", token, calm: "yes" }, "calm"],
+  ];
+  for (const [message, code, expected, why] of table) {
+    if (code) rejected(message, code);
+    else assert.deepEqual(accepted(message), expected, why ?? JSON.stringify(message));
+  }
+  assert.equal(accepted({ type: "hello", token, calm: true }).calm, true);
+  assert.equal("calm" in accepted({ type: "hello", token, calm: false }), false);
+
+  assert.deepEqual(accepted(toServer.play("clap")), { type: "play", kind: "clap" });
+  assert.deepEqual(accepted(toServer.play("highfive", { target: you })), {
+    type: "play",
+    kind: "highfive",
+    target: you,
+  });
+  assert.deepEqual(accepted(toServer.answer(12, true)), { type: "answer", n: 12, yes: true });
+  assert.deepEqual(accepted(toServer.answer(12, 2)), { type: "answer", n: 12, pick: 2 });
+  assert.deepEqual(accepted(toServer.calm(true)), { type: "calm", on: true });
+  assert.deepEqual(inputFor.play(accepted(toServer.play("highfive", { target: you, pick: 2 })), "me"), {
+    type: "play",
+    id: "me",
+    kind: "highfive",
+    target: you,
+    pick: 2,
+  });
+  assert.deepEqual(inputFor.answer(accepted(toServer.answer(12, false)), "me"), {
+    type: "answer",
+    id: "me",
+    n: 12,
+    yes: false,
+    pick: undefined,
+  });
+  assert.deepEqual(inputFor.calm(accepted(toServer.calm(false)), "me"), { type: "calm", id: "me", on: false });
+  const widest = JSON.stringify(toServer.play("highfive", { target: "k3j2h1g0f9abcdef", pick: 63 }));
+  assert.ok(widest.length <= 80, "놀이 메시지는 80바이트를 넘지 않는다: " + widest.length);
+});
+
+test("예전 화면이 보내는 메시지는 예전과 똑같은 방 입력이 되고, 예전 화면이 받는 상태에는 새 칸이 없다", () => {
+  const old = {
+    hello: { type: "hello", v: 1, name: "예전 화면", look: { body: "a", scarf: "#c0563f" }, token, id: "abc123def4" },
+    move: { type: "move", x: 1.5, z: 12, yaw: 0.5, moving: true, t: 5120 },
+    gaze: { type: "gaze", yaw: 3, pitch: -1 },
+    sit: { type: "act", action: "sit", stool: 2 },
+    say: { type: "say", phrase: 1 },
+  };
+  assert.deepEqual(inputFor.hello(accepted(old.hello), "abc123def4"), {
+    type: "join",
+    id: "abc123def4",
+    name: "예전 화면",
+    look: { body: "a", scarf: "#c0563f" },
+    at: null,
+    carry: null,
+  });
+  assert.deepEqual(Object.keys(inputFor.hello(accepted(old.hello), "abc123def4")), ["type", "id", "name", "look", "at", "carry"]);
+  assert.deepEqual(inputFor.move(accepted(old.move), "abc123def4", 777), {
+    type: "move",
+    id: "abc123def4",
+    x: 1.5,
+    z: 12,
+    yaw: 0.5,
+    moving: true,
+    at: 777,
+  });
+  assert.deepEqual(Object.keys(inputFor.move(accepted(old.move), "abc123def4", 777)), ["type", "id", "x", "z", "yaw", "moving", "at"]);
+  assert.deepEqual(toServer.move({ x: 1, z: 2, yaw: 3, moving: true, t: 4 }), { type: "move", x: 1, z: 2, yaw: 3, moving: true, t: 4 });
+  assert.equal("calm" in toServer.hello({ name: "가", token }), false);
+
+  const room = createRoom({ code: "bambi" });
+  let now = 1763643600000;
+  const feed = (message, id) => reduce(room, inputFor[message.type](accepted(message), id, now), (now += 83));
+  feed(old.hello, "abc123def4");
+  feed(old.move, "abc123def4");
+  feed({ type: "hello", token, calm: true }, "k3j2h1g0f9");
+  feed({ type: "move", x: 0, z: 10, yaw: 0, moving: true, run: true }, "k3j2h1g0f9");
+  const view = snapshot(room);
+  assert.deepEqual(Object.keys(view), ["room", "guests", "stools", "owner", "queue", "waiting", "held", "left", "stack", "serverTime"]);
+  const keys = ["id", "name", "look", "x", "z", "yaw", "moving", "t", "stool", "visit"];
+  assert.deepEqual(Object.keys(view.guests[0]), keys, "예전 화면의 손님");
+  assert.deepEqual(Object.keys(view.guests[1]), [...keys, "run", "calm"], "달리는, 장난을 받지 않는 손님");
+  const { rules } = toClient.welcome({ id: "abc123def4", room: room.code, resumed: false, moved: false, rules: room.rules, state: view });
+  assert.deepEqual(pick(rules, ["askMs", "pickMs"]), { askMs: 8000, pickMs: 5000 });
 });

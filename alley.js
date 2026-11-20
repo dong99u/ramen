@@ -54,7 +54,7 @@ export const defaultAlley = Object.freeze({
 
 const isCount = (value) => Number.isInteger(value) && value >= 0;
 const isBare = (trace) =>
-  trace.stack === 0 && !trace.told && !trace.last && trace.left.length === 0;
+  trace.stack === 0 && !trace.told && !trace.last && trace.left.length === 0 && !trace.kept;
 
 function readMemory(value, night) {
   const memory = {

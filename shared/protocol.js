@@ -1,6 +1,7 @@
 import contract from "./contract.json" with { type: "json" };
 import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
+import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
 
@@ -19,6 +20,7 @@ export const limits = Object.freeze({
   coordinate: 500,
   roomCodeLength: 24,
   cartNumber: 999,
+  pick: 63,
 });
 
 export const closeCodes = Object.freeze({
@@ -44,6 +46,8 @@ const isCoordinate = (value) =>
   Number.isFinite(value) && Math.abs(value) <= limits.coordinate;
 const isStool = (value) =>
   Number.isInteger(value) && value >= 0 && value < stoolCount;
+const isPick = (value) =>
+  Number.isInteger(value) && value >= 0 && value <= limits.pick;
 const wrapYaw = (yaw) => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
 export function parseRoomCode(value) {
@@ -132,6 +136,7 @@ const parsers = {
     if (raw.carry !== undefined && !carry) return bad("carry");
     if (raw.adopt !== undefined && typeof raw.adopt !== "boolean")
       return bad("adopt");
+    if (raw.calm !== undefined && typeof raw.calm !== "boolean") return bad("calm");
     return ok({
       type: "hello",
       token: raw.token,
@@ -141,6 +146,7 @@ const parsers = {
       at,
       carry,
       adopt: raw.adopt === true,
+      ...(raw.calm ? { calm: true } : {}),
     });
   },
 
@@ -149,6 +155,7 @@ const parsers = {
     if (!Number.isFinite(raw.yaw)) return bad("yaw");
     if (typeof raw.moving !== "boolean") return bad("moving");
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("time");
+    if (raw.run !== undefined && typeof raw.run !== "boolean") return bad("run");
     return ok({
       type: "move",
       x: raw.x,
@@ -156,6 +163,8 @@ const parsers = {
       yaw: wrapYaw(raw.yaw),
       moving: raw.moving,
       t: raw.t ?? null,
+      // 달리기: only a guest who is moving runs, and a page from before it never says so.
+      ...(raw.run && raw.moving ? { run: true } : {}),
     });
   },
 
@@ -190,6 +199,44 @@ const parsers = {
     if (!Number.isInteger(raw.phrase) || !(raw.phrase in phrases))
       return bad("phrase");
     return ok({ type: "say", phrase: raw.phrase });
+  },
+
+  /**
+   * 놀이: a kind from the play table, at another guest when the kind takes one,
+   * with the kind's own choice in `pick`. A kind the server starts cannot be sent.
+   */
+  play(raw) {
+    const known = typeof raw.kind === "string" && Object.hasOwn(plays, raw.kind);
+    const rule = known ? plays[raw.kind] : null;
+    if (!rule || rule.auto) return bad("kind");
+    const msg = { type: "play", kind: raw.kind };
+    if (rule.target?.guest) {
+      if (typeof raw.target !== "string" || !idPattern.test(raw.target))
+        return bad("target");
+      msg.target = raw.target;
+    }
+    if (raw.pick !== undefined) {
+      if (!isPick(raw.pick)) return bad("pick");
+      msg.pick = raw.pick;
+    }
+    return ok(msg);
+  },
+
+  /** To request `n`: yes or no from the guest who was asked, or a secret pick once it is on. Never both. */
+  answer(raw) {
+    if (!Number.isSafeInteger(raw.n) || raw.n < 1) return bad("answer");
+    if (typeof raw.yes === "boolean" && raw.pick === undefined)
+      return ok({ type: "answer", n: raw.n, yes: raw.yes });
+    if (raw.yes === undefined && isPick(raw.pick))
+      return ok({ type: "answer", n: raw.n, pick: raw.pick });
+    return bad("answer");
+  },
+
+  /** 장난 받지 않기, on or off. */
+  calm(raw) {
+    return typeof raw.on === "boolean"
+      ? ok({ type: "calm", on: raw.on })
+      : bad("calm");
   },
 
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
@@ -264,6 +311,7 @@ export const inputFor = {
     look: msg.look,
     at: msg.at,
     carry: msg.carry,
+    ...(msg.calm ? { calm: true } : {}),
   }),
   move: (msg, id, at) => ({
     type: "move",
@@ -273,7 +321,17 @@ export const inputFor = {
     yaw: msg.yaw,
     moving: msg.moving,
     at,
+    ...(msg.run ? { run: true } : {}),
   }),
+  play: (msg, id) => ({
+    type: "play",
+    id,
+    kind: msg.kind,
+    target: msg.target,
+    pick: msg.pick,
+  }),
+  answer: (msg, id) => ({ type: "answer", id, n: msg.n, yes: msg.yes, pick: msg.pick }),
+  calm: (msg, id) => ({ type: "calm", id, on: msg.on }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -311,7 +369,20 @@ export const publicRules = ({
   capacity,
   callMs,
   holdMs,
-}) => ({ cookMs, serveMs, greetMs, biteMs, sayMs, capacity, callMs, holdMs });
+  askMs,
+  pickMs,
+}) => ({
+  cookMs,
+  serveMs,
+  greetMs,
+  biteMs,
+  sayMs,
+  capacity,
+  callMs,
+  holdMs,
+  askMs,
+  pickMs,
+});
 
 export const toClient = {
   welcome: ({ id, room, resumed, moved, went, rules, state, alley = null }) => ({
@@ -335,7 +406,7 @@ export const toClient = {
 };
 
 export const toServer = {
-  hello: ({ name, look, token, id, at, carry, adopt }) => ({
+  hello: ({ name, look, token, id, at, carry, adopt, calm }) => ({
     type: "hello",
     v: protocolVersion,
     name,
@@ -345,8 +416,30 @@ export const toServer = {
     ...(at ? { at } : {}),
     ...(carry ? { carry } : {}),
     ...(adopt ? { adopt } : {}),
+    ...(calm ? { calm: true } : {}),
   }),
-  move: ({ x, z, yaw, moving, t }) => ({ type: "move", x, z, yaw, moving, t }),
+  move: ({ x, z, yaw, moving, running, t }) => ({
+    type: "move",
+    x,
+    z,
+    yaw,
+    moving,
+    t,
+    ...(running ? { run: true } : {}),
+  }),
+  /** `play("clap")`, `play("highfive", { target: id })`, and `pick` where the kind takes a choice. */
+  play: (kind, { target, pick } = {}) => ({
+    type: "play",
+    kind,
+    ...(target ? { target } : {}),
+    ...(pick === undefined ? {} : { pick }),
+  }),
+  /** `reply` is yes or no to request `n`, or a number: the secret pick. */
+  answer: (n, reply) =>
+    typeof reply === "boolean"
+      ? { type: "answer", n, yes: reply }
+      : { type: "answer", n, pick: reply },
+  calm: (on) => ({ type: "calm", on }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */

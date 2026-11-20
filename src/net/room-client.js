@@ -46,13 +46,21 @@ export const defaultTuning = Object.freeze({
 const mix = (a, b, k) => a + (b - a) * k;
 const turn = (from, to, k) =>
   from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
-const poseOf = ({ x, z, yaw, moving }) => ({ x, z, yaw, moving });
+/** A pose as the page holds it. The room says `run` only for a guest who runs. */
+const poseOf = ({ x, z, yaw, moving, run, running = run === true }) => ({
+  x,
+  z,
+  yaw,
+  moving,
+  running,
+});
 const samePose = (a, b) =>
   Boolean(a && b) &&
   a.x === b.x &&
   a.z === b.z &&
   a.yaw === b.yaw &&
-  a.moving === b.moving;
+  a.moving === b.moving &&
+  a.running === b.running;
 const sameGaze = (a, b) => a.yaw === b.yaw && a.pitch === b.pitch;
 const gazeOf = (guest) => clampGaze(guest?.gaze?.[0], guest?.gaze?.[1]);
 
@@ -118,6 +126,14 @@ export function connectRoom(options = {}) {
   let playedAt = 0;
   let playedAlone = false;
   let carried = null;
+  let calm = options.calm === true;
+
+  /**
+   * Whether the room knows the play round. A server of the build before it
+   * says nothing of `askMs` in its welcome and answers `play`, `answer` and
+   * `calm` with an error nobody sees, so those are not sent to it.
+   */
+  const hasPlay = () => Number.isFinite(rules.askMs);
 
   function emit(type, payload) {
     for (const listener of [...listeners[type]]) {
@@ -210,6 +226,7 @@ export function connectRoom(options = {}) {
       token: profile.token,
       id: ownId ?? profile.id,
       adopt: playedAlone,
+      calm,
       ...mine,
     });
   }
@@ -411,6 +428,8 @@ export function connectRoom(options = {}) {
       watch(mine);
       flushMove();
       flushGaze();
+      // A guest who is taken up where they were keeps what the room had, so a switch flipped meanwhile is sent again.
+      if (hasPlay() && Boolean(self()?.calm) !== calm) post(toServer.calm(calm));
     },
     state: (message) => applyState(message.state),
     alley: (message) => applyAlley(message.alley ?? null),
@@ -499,6 +518,7 @@ export function connectRoom(options = {}) {
         z: mix(from.z, to.z, k),
         yaw: turn(from.yaw, to.yaw, k),
         moving: from.moving || to.moving,
+        running: from.running || to.running,
       };
     }
     const before = track[index - 1];
@@ -510,10 +530,11 @@ export function connectRoom(options = {}) {
       z: from.z + (from.z - before.z) * k,
       yaw: from.yaw,
       moving: late < tuning.holdMs,
+      running: from.running && late < tuning.holdMs,
     };
   }
 
-  const refused = (action, reason) =>
+  const refused = (action, reason, detail) =>
     emit("event", {
       kind: "refused",
       id: ownId,
@@ -521,6 +542,7 @@ export function connectRoom(options = {}) {
       t: wallClock(),
       action,
       reason,
+      ...detail,
     });
 
   globalThis.addEventListener?.("pagehide", sayGoodbye);
@@ -555,7 +577,8 @@ export function connectRoom(options = {}) {
     move(next) {
       const { x, z, yaw } = next;
       if (![x, z, yaw].every(Number.isFinite)) return;
-      pose = { x, z, yaw, moving: Boolean(next.moving) };
+      const moving = Boolean(next.moving);
+      pose = { x, z, yaw, moving, running: moving && Boolean(next.running) };
       posedAt = clock();
       const wait = movedAt + tuning.moveMs - clock();
       if (wait <= 0) return flushMove();
@@ -586,6 +609,36 @@ export function connectRoom(options = {}) {
     go(choice) {
       if (local) return refused("go", "offline");
       if (!post(toServer.go(choice))) refused("go", "connecting");
+    },
+    /**
+     * 놀이: something from the play table (`shared/play.js`), for example
+     * `play("clap")` or `play("highfive", { target: id })`. What comes of it
+     * arrives as an event: `played` to everyone at the cart, `requested` to the
+     * two of a request, or `refused` with the kind in `play`: `connecting`
+     * with no room yet, `noPlay` in a room that does not know the play round.
+     */
+    play(kind, detail) {
+      if (!hasPlay()) return refused("play", "noPlay", { play: kind });
+      flushMove();
+      if (!post(toServer.play(kind, detail)))
+        refused("play", "connecting", { play: kind });
+    },
+    /** Yes or no to request `n`, from the guest who was asked. False when it could not be sent. */
+    answer(n, yes) {
+      return hasPlay() && post(toServer.answer(n, Boolean(yes)));
+    },
+    /** This guest's secret choice in request `n`, once both are in it. */
+    pick(n, choice) {
+      return hasPlay() && post(toServer.answer(n, choice));
+    },
+    /**
+     * 장난 받지 않기. It is kept through a reconnect and a move to another cart,
+     * and through a room that does not know the play round: nothing can be
+     * played at the guest there, and the next room that knows is told.
+     */
+    calm(on) {
+      calm = Boolean(on);
+      if (hasPlay()) post(toServer.calm(calm));
     },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {

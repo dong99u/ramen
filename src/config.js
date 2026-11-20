@@ -10,6 +10,8 @@ export const bodies = contract.guestLooks.body;
 export const AVATAR = {
   radius: 0.27,
   walkSpeed: 1.9,
+  /** Ground speed of a run: what the run clip's feet cover at its own rate. */
+  runSpeed: contract.clips.guest.run.speed,
   /** Ground speed the walk clip covers when it plays at its own rate. */
   strideSpeed: 1.25,
   turnRate: 9,

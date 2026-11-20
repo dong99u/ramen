@@ -9,7 +9,9 @@ import {
   gazeToSteps,
   gazeTurn,
   glances,
-  headGoal,
+  bodyGoal,
+  emptiesHand,
+  holdsHead,
   neckTurn,
   springTo,
   steering,
@@ -265,7 +267,66 @@ test("고개는 한 입, 내 시선, 저절로 돌아보기, 듣는 상대의 �
     [true, null, null, null, ahead, "아무 일도 없으면 정면"],
   ];
   for (const [free, own, toward, heard, expected, why] of table)
-    assert.deepEqual(headGoal({ free, look: own, glance: toward, listen: heard }), expected, why);
+    assert.deepEqual(bodyGoal({ full: !free, look: own, glance: toward, listen: heard }).head, expected, why);
+});
+
+test("몸은 한 입과 온몸 동작, 덧입힌 동작, 내 시선, 저절로 돌아보기의 차례로 따른다", () => {
+  const look = { yaw: -1, pitch: 0.1 };
+  const glance = { yaw: 0.9, pitch: 0 };
+  const listen = { yaw: 0.3, pitch: -0.2 };
+  const ahead = { yaw: 0, pitch: 0 };
+  const { clap, bow, laugh, rub_hands: rub, wave, highfive, drink } = contract.clips.guest;
+  const table = [
+    // full, layer, look, glance, listen -> may the layered clip play, where the head goes
+    [true, clap.layer, look, glance, listen, false, ahead, "한 입이나 온몸 동작 중에는 박수가 나오지 않고 고개도 동작을 따른다"],
+    [true, wave.layer, null, glance, null, false, ahead, "온몸 동작은 팔만 쓰는 동작도 이긴다"],
+    [true, null, look, null, null, false, ahead, "온몸 동작 중에는 덧입힌 동작이 없어도 고개는 동작의 것"],
+    [false, clap.layer, look, glance, listen, true, ahead, "박수는 몸통째라 시선과 돌아보기를 이긴다"],
+    [false, bow.layer, look, null, null, true, ahead, "꾸벅 인사 중에는 옆을 보던 고개도 정면으로"],
+    [false, laugh.layer, null, glance, null, true, ahead, "웃는 중에는 돌아보지 않는다"],
+    [false, rub.layer, null, null, listen, true, ahead, "손을 비비는 중에는 주인도 쳐다보지 않는다"],
+    [false, drink.layer, look, glance, null, true, ahead, "고개까지 쓰는 한 팔 동작도 고개를 잡는다"],
+    [false, wave.layer, look, glance, listen, true, look, "손 인사는 팔만 쓰니 고개는 내 시선을 따른다"],
+    [false, highfive.layer, null, glance, listen, true, glance, "하이파이브하는 팔 위로 고개는 상대를 돌아본다"],
+    [false, highfive.layer, null, null, listen, true, listen, "돌아볼 일이 없으면 말하는 주인을 본다"],
+    [false, null, look, glance, listen, false, look, "덧입힌 동작이 없으면 내 시선이 돌아보기를 이긴다"],
+    [false, null, null, glance, listen, false, glance, "시선이 정면이면 돌아보기"],
+    [false, null, null, null, null, false, ahead, "아무 일도 없으면 정면"],
+  ];
+  for (const [full, layer, own, toward, heard, plays, head, why] of table)
+    assert.deepEqual(
+      bodyGoal({ full, layer, look: own, glance: toward, listen: heard }),
+      { layer: plays, head },
+      why,
+    );
+
+  for (const [name, clip] of Object.entries(contract.clips.guest)) {
+    if (!clip.layer) continue;
+    const parts = clip.layer.split("+");
+    assert.ok(
+      parts.every((part) => ["spine", "head", "arm_L", "arm_R"].includes(part)),
+      `${name}: 계약의 layer는 아는 부위로만 이루어진다 (${clip.layer})`,
+    );
+    assert.equal(holdsHead(clip.layer), parts.includes("spine") || parts.includes("head"), name);
+  }
+  assert.equal(holdsHead(null), false);
+  assert.equal(holdsHead(undefined), false);
+});
+
+test("젓가락: 오른손을 쓰는 덧입히는 동작 동안에는 내려놓고, 인사하며 흔드는 손에는 그대로 든다", () => {
+  const { guest } = contract.clips;
+  const table = [
+    ["clap", true, "손뼉 사이에 젓가락이 끼지 않는다"],
+    ["rub_hands", true, "비비는 손"],
+    ["bow", true, "모은 손"],
+    ["laugh", true, "배에 얹은 손"],
+    ["highfive", true, "마주치는 손바닥"],
+    ["hold_can_seated", true, "캔을 든 손"],
+    ["wave", false, "인사는 젓가락을 든 채로 한다"],
+  ];
+  for (const [clip, down, why] of table) assert.equal(emptiesHand(clip, guest[clip].layer), down, why);
+  assert.equal(emptiesHand(null, null), false, "덧입힌 동작이 없으면 든 채로 있다");
+  assert.equal(emptiesHand("nod", "spine+head"), false, "오른팔을 쓰지 않는 동작");
 });
 
 test("시선은 정면을 벗어난 순간부터 고개가 정면에 돌아올 때까지만 고개를 잡는다", () => {
@@ -314,12 +375,12 @@ function watch(script, { fps = 60, seconds, glance = null, bite = null } = {}) {
   for (let time = 0; time < seconds - 1e-9; time += dt) {
     const steps = script.findLast(([at]) => at <= time)?.[1] ?? null;
     const own = followLook(steer, gazeTurn(steps), head, dt);
-    const goal = headGoal({
-      free: !(bite && time >= bite[0] && time < bite[1]),
+    const goal = bodyGoal({
+      full: Boolean(bite && time >= bite[0] && time < bite[1]),
       look: own,
       glance: glance && time >= glance.from && time < glance.until ? glance : null,
       listen: null,
-    });
+    }).head;
     const before = head.yaw;
     head.yaw = springTo(turn.yaw, goal.yaw, dt).value;
     head.pitch = springTo(turn.pitch, goal.pitch, dt).value;

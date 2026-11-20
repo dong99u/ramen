@@ -1,5 +1,6 @@
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
+import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
@@ -33,6 +34,12 @@ export const defaultRules = Object.freeze({
   idleStandMs: 30000,
   doneAskMs: 60000,
   doneStandMs: 60000,
+  askMs: 8000,
+  pickMs: 5000,
+  asksPerMinute: 4,
+  askRestMs: 5000,
+  playsPerMinute: 30,
+  sky: null,
 });
 
 export const phrases = Object.freeze([
@@ -168,6 +175,10 @@ function readBowl(value) {
   return { stool, dish, remaining, at, away: value.away === true, clearAt };
 }
 
+/** What a cart may keep of a play kind's state while nobody is in it, and read back from a file. */
+const isPlain = (value) =>
+  ["string", "boolean"].includes(typeof value) || Number.isFinite(value);
+
 /** What a cart keeps while nobody is in it. Anything that does not fit is dropped. */
 export function readTrace(value) {
   if (!value || typeof value !== "object") return null;
@@ -179,25 +190,62 @@ export function readTrace(value) {
           id: typeof value.last.id === "string" ? value.last.id : null,
         }
       : null;
+  const kept = Object.entries(
+    value.kept && typeof value.kept === "object" ? value.kept : {},
+  ).filter(([, was]) => isPlain(was));
   return {
     stack: isCount(value.stack) ? value.stack : 0,
     told: newsTopics.includes(value.told) ? value.told : null,
     last,
     left: Array.isArray(value.left) ? value.left.map(readBowl).filter(Boolean) : [],
+    // What the kinds of the play table kept on the cart. The room that takes it up knows which of it fits its table.
+    ...(kept.length > 0 ? { kept: Object.fromEntries(kept) } : null),
   };
 }
 
-export const trace = (room) => ({
-  stack: room.stack,
-  told: room.told,
-  last: room.last && { ...room.last },
-  left: room.left.filter(Boolean).map((bowl) => ({ ...bowl })),
-});
+/** A kept value fits a field when it is of the kind the field starts as; one that starts as null takes any plain value. */
+const fitsField = (value, { start }) =>
+  isPlain(value) && (start === null || typeof value === typeof start);
 
-export function createRoom({ code = "local", rules, trace: kept, now = 0 } = {}) {
+const atStart = (holder, { name, start }) => Object.is(holder[name], start);
+
+/** What a play kind keeps on the room or on a guest, as far as it is not at its start: for the snapshot, the seen ones only. */
+const keptOn = (room, holder, mine, seenOnly) =>
+  Object.fromEntries(
+    room.fields
+      .filter((field) => mine(field) && (field.seen || !seenOnly) && !atStart(holder, field))
+      .map(({ name }) => [name, holder[name]]),
+  );
+
+const ofRoom = ({ life }) => life === "room";
+const ofGuest = ({ life }) => life !== "room";
+
+export function trace(room) {
+  const kept = keptOn(room, room, ofRoom, false);
+  return {
+    stack: room.stack,
+    told: room.told,
+    last: room.last && { ...room.last },
+    left: room.left.filter(Boolean).map((bowl) => ({ ...bowl })),
+    ...(Object.keys(kept).length > 0 ? { kept } : null),
+  };
+}
+
+export function createRoom({
+  code = "local",
+  rules,
+  trace: kept,
+  now = 0,
+  plays: table = plays,
+} = {}) {
   const room = {
     code,
     rules: { ...defaultRules, ...rules },
+    plays: table,
+    autos: Object.entries(table).filter(([, rule]) => rule.auto),
+    fields: fieldsOf(table),
+    asks: [],
+    askCount: 0,
     guests: new Map(),
     stools: Array(world.stoolCount).fill(null),
     owner: idleOwner(),
@@ -216,6 +264,12 @@ export function createRoom({ code = "local", rules, trace: kept, now = 0 } = {})
     rev: 0,
   };
   const past = readTrace(kept);
+  for (const field of room.fields.filter(ofRoom)) {
+    if (field.name in room)
+      throw new Error(`play table: the room already has "${field.name}"`);
+    const before = past?.kept?.[field.name];
+    room[field.name] = fitsField(before, field) ? before : field.start;
+  }
   if (!past) return room;
   Object.assign(room, { stack: past.stack, told: past.told, last: past.last });
   for (const bowl of past.left) {
@@ -339,6 +393,12 @@ const refuse = (events, room, id, action, reason, detail) =>
 
 const order = (guest) => ({ dish: guest.visit.dish, stool: guest.stool });
 
+/** Puts what the play kinds keep on a guest back to where it starts, for the lives that are over. */
+function startOver(room, guest, ...over) {
+  for (const { name, start, life } of room.fields)
+    if (over.includes(life)) guest[name] = start;
+}
+
 function seat(room, guest, stool) {
   room.stools[stool] = guest.id;
   Object.assign(guest, {
@@ -347,6 +407,7 @@ function seat(room, guest, stool) {
     z: stoolSpots[stool].z,
     yaw: seatYaw,
     moving: false,
+    running: false,
     posedAt: room.now,
     gaze: ahead,
   });
@@ -365,6 +426,7 @@ function release(room, guest) {
   guest.gaze = ahead;
   guest.newsAt = Infinity;
   guest.askedAt = null;
+  startOver(room, guest, "seat", "bowl");
   leaveLine(room, guest.id);
   room.queue = room.queue.filter((id) => id !== guest.id);
   const { owner } = room;
@@ -631,6 +693,135 @@ const voiceWait = (room, voice) =>
     ? Math.max(0, Math.ceil((room.rules.lineMs - voice.credit) / room.rules.lineCrowd))
     : 0;
 
+const named = (why) => (typeof why === "string" ? { reason: why } : (why ?? null));
+
+/** What the table, and then the kind's own guard, has against these two doing it right now. */
+const forbidden = (room, rule, actor, target, input) =>
+  whyNot(rule, {
+    now: room.now,
+    sky: room.rules.sky,
+    actor,
+    target,
+    pick: input.pick,
+    cart: room,
+  }) ?? named(rule.guard?.(room, actor, target, input));
+
+/**
+ * Why this guest may not do one more of a kind yet: its own pause has not
+ * passed, they did it `perMinute` times within the minute, or everything they
+ * did within the minute adds up to `playsPerMinute`.
+ */
+function tooOften(room, actor, kind, rule) {
+  const wait = (actor.playAt[kind] ?? -Infinity) - room.now;
+  if (wait > 0) return { reason: "tooSoon", wait };
+  actor.plays = actor.plays.filter(([, at]) => at > room.now - minute);
+  const same = actor.plays.filter(([played]) => played === kind);
+  const over =
+    same.length >= (rule.perMinute ?? Infinity)
+      ? same
+      : actor.plays.length >= room.rules.playsPerMinute
+        ? actor.plays
+        : null;
+  return over ? { reason: "tooMany", wait: over[0][1] + minute - room.now } : null;
+}
+
+const askOf = (room, id) => room.asks.find((ask) => ask.from === id || ask.to === id);
+
+/**
+ * A guest is in one request at a time, as the one who asked or the one who was
+ * asked. And a guest is left alone for a moment after saying no, and once
+ * `asksPerMinute` requests to them within the minute came to nothing. That is
+ * counted on the guest who is asked, because they stay: whoever asks may come
+ * back under another id, or be many.
+ */
+function taken(room, actor, target) {
+  const mine = askOf(room, actor.id);
+  if (mine)
+    return mine.from === actor.id ? { reason: "asking" } : { reason: "busy", of: "me" };
+  if (askOf(room, target.id)) return { reason: "busy", of: "them" };
+  target.misses = target.misses.filter((at) => at > room.now - minute);
+  const wait = Math.max(
+    target.restUntil - room.now,
+    target.misses.length >= room.rules.asksPerMinute ? target.misses[0] + minute - room.now : 0,
+  );
+  return wait > 0 ? { reason: "rest", wait } : null;
+}
+
+/** News of a request goes to the two it is between and to nobody else at the cart. */
+function tellPair(events, room, kind, ask, detail) {
+  for (const only of [ask.to, ask.from])
+    if (room.guests.has(only))
+      emit(events, kind, ask.from, room.now, {
+        only,
+        play: ask.play,
+        to: ask.to,
+        n: ask.n,
+        ...detail,
+      });
+}
+
+const dropAsk = (room, ask) => {
+  room.asks = room.asks.filter((other) => other !== ask);
+};
+
+function endAsk(room, ask, why, events) {
+  dropAsk(room, ask);
+  const asked = room.guests.get(ask.to);
+  if (asked) {
+    asked.misses.push(room.now);
+    if (why === "no") asked.restUntil = room.now + room.rules.askRestMs;
+  }
+  tellPair(events, room, "declined", ask, { why });
+}
+
+function unask(room, id, why, events) {
+  for (const ask of room.asks.filter((ask) => ask.from === id || ask.to === id))
+    endAsk(room, ask, why, events);
+}
+
+/**
+ * It happens. What the kind's `apply` answers is what everyone at the cart
+ * hears. A kind the server starts is about its target, or about nobody.
+ */
+function perform(room, kind, actor, target, input, events) {
+  const rule = room.plays[kind];
+  const about = (actor ?? target)?.id ?? null;
+  const told = {
+    play: kind,
+    ...(actor && target ? { to: target.id } : null),
+    ...(rule.owner ? { by: "owner" } : null),
+  };
+  const made = [rule.apply?.(room, actor, target, input) ?? {}].flat();
+  for (const { kind: other, id, ...detail } of made) {
+    if (other) emit(events, other, id ?? about, room.now, detail);
+    else emit(events, "played", about, room.now, { ...told, ...detail });
+  }
+  if (rule.owner) room.choreUntil = room.now + room.rules.newsHoldMs;
+  if (rule.apply) touch(room);
+}
+
+/** The asked guest answers. A yes is worth what the two may still do at that moment. */
+function answerAsk(room, ask, yes, events) {
+  const rule = room.plays[ask.play];
+  const actor = room.guests.get(ask.from);
+  const target = room.guests.get(ask.to);
+  const input = { pick: ask.pick };
+  const no = yes ? forbidden(room, rule, actor, target, input) : { reason: "no" };
+  if (no) return endAsk(room, ask, no.reason, events);
+  if (rule.secret) {
+    Object.assign(ask, { picks: [null, null], until: room.now + room.rules.pickMs });
+    return tellPair(events, room, "picking", ask, { until: ask.until });
+  }
+  dropAsk(room, ask);
+  perform(room, ask.play, actor, target, input, events);
+}
+
+function reveal(room, ask, events) {
+  dropAsk(room, ask);
+  const input = { pick: ask.pick, picks: ask.picks };
+  perform(room, ask.play, room.guests.get(ask.from), room.guests.get(ask.to), input, events);
+}
+
 const handlers = {
   join(room, input, events) {
     if (room.guests.has(input.id))
@@ -648,6 +839,12 @@ const handlers = {
       z: spot.z,
       yaw: input.at?.yaw ?? seatYaw,
       moving: false,
+      running: false,
+      calm: input.calm === true,
+      plays: [],
+      playAt: {},
+      misses: [],
+      restUntil: -Infinity,
       stool: null,
       gaze: ahead,
       visit: freshVisit(),
@@ -667,6 +864,7 @@ const handlers = {
       gone: false,
       from: null,
     };
+    startOver(room, guest, "guest", "seat", "bowl");
     room.guests.set(guest.id, guest);
     emit(events, "joined", guest.id, room.now, {
       name: guest.name,
@@ -689,6 +887,7 @@ const handlers = {
     if (room.owner.guestId === guest.id) room.owner = idleOwner();
     room.guests.delete(guest.id);
     emit(events, "left", guest.id, room.now, { stool, name: guest.name });
+    unask(room, guest.id, "left", events);
     touch(room);
   },
 
@@ -699,6 +898,7 @@ const handlers = {
       ...clampToWalk(input.x, input.z),
       yaw: input.yaw,
       moving: input.moving,
+      running: input.moving && input.run === true,
     };
     if (Object.keys(next).every((key) => next[key] === guest[key])) return;
     next.posedAt = clamp(input.at ?? room.now, guest.posedAt, room.now);
@@ -722,6 +922,7 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.gone) return;
     guest.gone = true;
+    unask(room, guest.id, "away", events);
     const stool = heldFor(room, guest.id);
     if (stool < 0) return;
     room.held[stool] = null;
@@ -782,6 +983,68 @@ const handlers = {
       phrase: input.phrase,
       text: phrases[input.phrase],
     });
+  },
+
+  /** Something from the play table. What forbids it is told to that guest alone, with the reason. */
+  play(room, input, events) {
+    const actor = room.guests.get(input.id);
+    const { kind } = input;
+    const rule = Object.hasOwn(room.plays, kind) ? room.plays[kind] : null;
+    if (!actor || !rule || rule.auto) return;
+    const target = rule.target?.guest ? (room.guests.get(input.target) ?? null) : null;
+    // Asking back for what one was just asked is a yes.
+    const theirs = room.asks.find(
+      (ask) =>
+        ask.play === kind && !ask.picks && ask.from === target?.id && ask.to === actor.id,
+    );
+    if (theirs) return answerAsk(room, theirs, true, events);
+    const no =
+      forbidden(room, rule, actor, target, input) ??
+      tooOften(room, actor, kind, rule) ??
+      (rule.consent ? taken(room, actor, target) : null);
+    if (no) {
+      const { reason, ...detail } = no;
+      return refuse(events, room, actor.id, "play", reason, { play: kind, ...detail });
+    }
+    actor.plays.push([kind, room.now]);
+    actor.playAt[kind] = room.now + (rule.cooldownMs ?? 0);
+    if (!rule.consent) return perform(room, kind, actor, target, input, events);
+    const ask = {
+      n: (room.askCount += 1),
+      play: kind,
+      from: actor.id,
+      to: target.id,
+      until: room.now + room.rules.askMs,
+      pick: input.pick,
+      picks: null,
+    };
+    room.asks.push(ask);
+    tellPair(events, room, "requested", ask, { until: ask.until });
+  },
+
+  /** Yes or no from the guest who was asked; or, once it is on, the secret pick of either of the two. */
+  answer(room, input, events) {
+    const guest = room.guests.get(input.id);
+    if (!guest) return;
+    const ask = room.asks.find((entry) => entry.n === input.n);
+    const side = ask ? [ask.from, ask.to].indexOf(guest.id) : -1;
+    const fits = ask?.picks
+      ? side >= 0 && input.pick !== undefined
+      : side === 1 && input.yes !== undefined;
+    if (!fits) return refuse(events, room, guest.id, "answer", "gone", { n: input.n });
+    if (!ask.picks) return answerAsk(room, ask, input.yes, events);
+    if (!(input.pick < room.plays[ask.play].secret))
+      return refuse(events, room, guest.id, "answer", "pick", { n: input.n });
+    ask.picks[side] = input.pick;
+    if (!ask.picks.includes(null)) reveal(room, ask, events);
+  },
+
+  /** 장난 받지 않기: the guest's switch. It is state, so the snapshot carries it and nothing is emitted. */
+  calm(room, input) {
+    const guest = room.guests.get(input.id);
+    if (!guest || guest.calm === input.on) return;
+    guest.calm = input.on;
+    touch(room);
   },
 
   /** What the server knows about the whole alley tonight. A room that never hears it tells no news. */
@@ -875,6 +1138,8 @@ const ownerSteps = {
     const guest = room.guests.get(room.owner.guestId);
     guest.visit = advance(guest.visit, "serve");
     guest.biteAt = -Infinity;
+    guest.restAt = at;
+    startOver(room, guest, "bowl");
     room.owner = idleOwner();
     emit(events, "served", guest.id, at, order(guest));
   },
@@ -978,6 +1243,27 @@ function call(room, events) {
   }
 }
 
+/** A request nobody answered is over. Picks that are not both in by their time are shown as they are. */
+function lapseAsks(room, events) {
+  for (const ask of [...room.asks]) {
+    if (room.now < ask.until) continue;
+    if (ask.picks) reveal(room, ask, events);
+    else endAsk(room, ask, "expired", events);
+  }
+}
+
+/** The kinds nobody sends: each says who it is due for. What the owner does waits until he is free. */
+function selfStart(room, events) {
+  for (const [kind, rule] of room.autos) {
+    if (rule.owner && !ownerFree(room)) continue;
+    for (const { target = null, ...input } of rule.auto(room)) {
+      if (!mayStart(rule, { now: room.now, sky: room.rules.sky, target })) continue;
+      perform(room, kind, null, target, input, events);
+      if (rule.owner) break;
+    }
+  }
+}
+
 export function reduce(room, input, now) {
   const events = [];
   room.now = Math.max(room.now, now);
@@ -985,10 +1271,12 @@ export function reduce(room, input, now) {
   handlers[input.type]?.(room, input, events);
   settle(room, events);
   lapse(room, events);
+  lapseAsks(room, events);
   // Stools that are open already go to the line before anyone is stood up for it.
   call(room, events);
   nudge(room, events);
   call(room, events);
+  selfStart(room, events);
   tidy(room, events);
   tell(room, events);
   return events;
@@ -1010,10 +1298,13 @@ export function snapshot(room) {
       t: round(guest.posedAt),
       stool: guest.stool,
       visit: { ...guest.visit },
-      // Most guests look straight ahead most of the time, and that is sent as nothing at all.
+      // Most guests walk, take a prank and look straight ahead, and all of that is sent as nothing at all.
+      ...(guest.running ? { run: true } : null),
+      ...(guest.calm ? { calm: true } : null),
       ...(guest.gaze.yaw || guest.gaze.pitch
         ? { gaze: [guest.gaze.yaw, guest.gaze.pitch] }
         : null),
+      ...keptOn(room, guest, ofGuest, true),
     })),
     stools: [...room.stools],
     owner: { ...room.owner },
@@ -1030,6 +1321,7 @@ export function snapshot(room) {
         away,
       })),
     stack: room.stack,
+    ...keptOn(room, room, ofRoom, true),
     serverTime: room.now,
   };
 }

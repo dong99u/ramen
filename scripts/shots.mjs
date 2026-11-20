@@ -12,6 +12,7 @@
 //
 //   node scripts/shots.mjs alley   (a second cart, the owner's news, a typed line, the bowl left behind and the stack)
 //   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the cart sheet, and twelve guests in one cart)
+//   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the ring, the request prompt and 하이파이브)
 //
 // WEATHER_KINDS=snow limits a weather run to those skies. SHOTS_OUT=/some/dir saves there instead of test-results/shots/.
 // FOOD_DISHES=tantan,kimchi limits a food run to those dishes. SHOTS_DPR=2 shoots the desktop at two device pixels
@@ -36,7 +37,7 @@ mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "line", "food", "perf"];
+const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "line", "play", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -653,6 +654,188 @@ async function line() {
 }
 
 /** Turns the seated camera to a side ("left" | "right") or back to the bowl (null). */
+/** Seconds into each play clip at which it reads best: the palms together, the deepest bow, the fold of a laugh. */
+const PLAY_MOMENT = { clap: 0.6, bow: 0.72, laugh: 1.25, rub_hands: 1.0, highfive: 0.5 };
+
+/** Waits until `watcher` shows guest `id` at `second` of the layered clip `clip`, then holds every page still. */
+async function holdAtClip(pages, watcher, id, clip, second) {
+  await until(
+    watcher,
+    ([guest, name, at]) => {
+      const actor = window.__game.game.actors.get(guest);
+      const staged = window.__game.state.play.staged.findLast((item) => item.play === name && (item.id === guest || item.to === guest));
+      if (actor?.animator.state.layer !== name || !staged) return false;
+      return (window.__game.game.serverNow() - staged.t) / 1000 >= at;
+    },
+    [id, clip, second],
+    { what: `${clip} ${second}초`, timeout: 15000 },
+  );
+  await Promise.all(pages.map((page) => hold(page, true)));
+}
+const letGo = (pages) => Promise.all(pages.map((page) => hold(page, false)));
+const plain = (page, name) =>
+  page
+    .screenshot({ path: `${out}${page.tag}-${name}.jpg`, type: "jpeg", quality: 88 })
+    .then(() => console.log(`SHOT ${page.tag}-${name}.jpg`));
+
+/**
+ * 놀이: a desktop on the high tier and a 390 px phone on the low one, so each
+ * emote is seen once on a full model (the phone's guest, on the desktop) and
+ * once on a light one (the desktop's guest, on the phone), standing in front
+ * of the cart and seated at the counter. Then the ring, the request prompt
+ * and the slap of a 하이파이브, and a run.
+ */
+async function play() {
+  const room = roomCode();
+  const desk = await open("play-desktop", DESKTOP, `room=${room}&quality=high`);
+  const phone = await open("play-phone", PHONE, `room=${room}&quality=low`);
+  await enter(desk, "동규", "a", 0);
+  await enter(phone, "하루", "d", 3);
+  await start(desk);
+  await start(phone);
+  const pages = [desk, phone];
+  await until(desk, () => window.__game.state.guests.length === 2, null, { what: "두 손님" });
+  const doPlay = (page, kind, target) =>
+    page.evaluate(([k, t]) => window.__game.game.play(k, t ?? null), [kind, target]);
+  const lookAlong = async (page, yaw) => {
+    await page.evaluate((along) => window.__game.game.director.faceAlong(along), yaw);
+    await settle(page);
+  };
+  /** Each plays every emote in turn while the other watches, and the watcher's page is shot at its best moment. */
+  async function emotes(where, arrange = async () => {}) {
+    for (const [doer, watcher] of [
+      [phone, desk],
+      [desk, phone],
+    ]) {
+      await arrange(doer, watcher);
+      for (const kind of ["clap", "bow", "laugh", "rub_hands"]) {
+        await until(doer, (k) => window.__game.game.play(k), kind, { what: `${kind} 하기`, timeout: 10000 });
+        await holdAtClip(pages, watcher, doer.guestId, kind, PLAY_MOMENT[kind]);
+        await plain(watcher, `${where}-${kind}`);
+        await letGo(pages);
+        await sleep(2600);
+      }
+    }
+  }
+
+  // Standing in front of the cart: the one who plays faces the other's camera from beside the other's shoulder.
+  await emotes("standing", async (doer, watcher) => {
+    await place(watcher, 0.75, 6.4, Math.PI);
+    await place(doer, -0.3, 4.9, 0.25);
+    await lookAlong(watcher, Math.PI);
+    await sleep(1200);
+  });
+
+  // Face to face a metre apart, each camera looking at the pair from the side.
+  await place(desk, 0.55, 4.6, -Math.PI / 2);
+  await place(phone, -0.55, 4.6, Math.PI / 2);
+  for (const page of pages) await lookAlong(page, Math.PI);
+  await sleep(800);
+
+  // The emote row in the greeting panel, and the switch under it.
+  await desk.getByRole("button", { name: "인사", exact: true }).click();
+  await sleep(300);
+  await shot(desk, "emote-row");
+  await desk.keyboard.press("Escape");
+  await phone.getByRole("button", { name: "인사", exact: true }).tap();
+  await sleep(300);
+  await shot(phone, "emote-row");
+  await phone.locator("#world").tap({ position: { x: 195, y: 700 } });
+  await place(phone, -0.55, 4.6, Math.PI / 2);
+
+  // The ring: a click on the body on the desktop, a tap on the name tag on the phone.
+  const body = await desk.evaluate((id) => window.__game.locate("body", id), phone.guestId);
+  await desk.mouse.click(body.x, body.y);
+  await until(desk, () => !document.getElementById("ring").hidden, null, { what: "고리" });
+  await sleep(200);
+  await shot(desk, "ring");
+  const tag = await phone.evaluate((id) => window.__game.locate("tag", id), desk.guestId);
+  await phone.touchscreen.tap(tag.x, tag.y);
+  await until(phone, () => !document.getElementById("ring").hidden, null, { what: "휴대폰 고리" });
+  await sleep(200);
+  await shot(phone, "ring");
+  await phone.evaluate(() => window.__game.game.closeRing());
+
+  // 하이파이브: asked from the ring, the prompt on the phone, and the slap on both screens.
+  await desk.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  await until(phone, () => !document.getElementById("ask").hidden, null, { what: "청하는 알림" });
+  await sleep(300);
+  await shot(phone, "request");
+  await shot(desk, "requested");
+  await phone.locator("#ask-yes").tap();
+  await holdAtClip(pages, desk, phone.guestId, "highfive", PLAY_MOMENT.highfive);
+  await plain(desk, "standing-highfive");
+  await plain(phone, "standing-highfive");
+  await letGo(pages);
+  await sleep(3200);
+
+  // The prompt on a wide screen.
+  await doPlay(phone, "highfive", desk.guestId);
+  await until(desk, () => !document.getElementById("ask").hidden, null, { what: "데스크톱 알림" });
+  await sleep(300);
+  await shot(desk, "request");
+  await desk.locator("#ask-no").click();
+  await sleep(600);
+
+  // A run past the other guest: the run clip, the larger splashes.
+  await place(desk, 0.35, 13, Math.PI);
+  await place(phone, -0.45, 6.2, 0.4);
+  await lookAlong(phone, Math.PI);
+  await lookAlong(desk, Math.PI);
+  await desk.locator("#world").focus();
+  await desk.keyboard.down("ShiftLeft");
+  await desk.keyboard.down("KeyW");
+  await until(desk, () => window.__game.state.pose.z < 6.4, null, { what: "달리기" });
+  await Promise.all(pages.map((page) => hold(page, true)));
+  await plain(desk, "run");
+  await plain(phone, "run-seen");
+  await letGo(pages);
+  await desk.keyboard.up("KeyW");
+  await desk.keyboard.up("ShiftLeft");
+
+  // Seated on neighbouring stools, looking at each other.
+  await sitAt(desk, 2);
+  await sitAt(phone, 3);
+  for (const page of pages) await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  await sleep(1200);
+  for (const page of pages) {
+    await act(page, "glance");
+    await until(page, () => window.__game.state.camera === "glance", null, { what: "옆자리 보기" });
+    await settle(page);
+  }
+  await emotes("seated");
+  const seat = await desk.evaluate((id) => window.__game.locate("body", id), phone.guestId);
+  await desk.mouse.click(seat.x, seat.y);
+  await until(desk, () => !document.getElementById("ring").hidden, null, { what: "앉아서 고리" });
+  await sleep(200);
+  await shot(desk, "seated-ring");
+  await desk.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  await until(phone, () => !document.getElementById("ask").hidden, null, { what: "앉아서 청하는 알림" });
+  await sleep(300);
+  await shot(phone, "seated-request");
+  await phone.locator("#ask-yes").tap();
+  await holdAtClip(pages, desk, phone.guestId, "highfive", PLAY_MOMENT.highfive);
+  await plain(desk, "seated-highfive");
+  await plain(phone, "seated-highfive");
+  await letGo(pages);
+  await sleep(1500);
+
+  // The request in the eating close-up: in the bar, the bowl clear of it.
+  for (const page of pages) await act(page, "glance");
+  await choose(phone, "shoyu");
+  await act(phone, "order");
+  await until(phone, () => window.__game.state.me.visit.phase === "served", null, { what: "라멘 나옴", timeout: 90000 });
+  await until(phone, () => window.__game.state.camera === "bowl", null, { what: "그릇 클로즈업" });
+  await settle(phone);
+  await sleep(2500);
+  await doPlay(desk, "highfive", phone.guestId);
+  await until(phone, () => !document.getElementById("ask").hidden, null, { what: "클로즈업 알림" });
+  await sleep(600);
+  await shot(phone, "closeup-request");
+  await phone.locator("#ask-no").tap();
+  for (const page of pages) await page.context().close();
+}
+
 async function glanceTo(page, side) {
   for (let i = 0; i < 4 && (await state(page)).glance !== side; i++) {
     await act(page, "glance");
@@ -896,6 +1079,7 @@ try {
   if (runs.includes("trio")) await trio();
   if (runs.includes("alley")) await alley();
   if (runs.includes("line")) await line();
+  if (runs.includes("play")) await play();
   for (const run of runs) {
     const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);

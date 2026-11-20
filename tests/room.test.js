@@ -1940,3 +1940,170 @@ test("혼자 도는 방에서 한 입 먹고 돌아온 손님: 서버가 의자�
     assert.deepEqual(waiter?.of("called") ?? [], [], label);
   }
 });
+
+const playKinds = (g) =>
+  g.events.filter((event) => ["played", "requested", "declined", "picking"].includes(event.kind));
+
+test("놀이: 박수와 하이파이브는 같은 포장마차의 손님에게만 닿고, 옆 포장마차와 다른 방에는 닿지 않는다", async (t) => {
+  const cart = await openCart(t, { ...lively, rules: { ...fast, capacity: 3 } });
+  const a = await cart.enter({ room: "hand", name: "하나" });
+  const b = await cart.enter({ room: "hand", name: "둘" });
+  const c = await cart.enter({ room: "hand", name: "셋" });
+  const next = await cart.enter({ room: "hand", name: "옆 포장마차" });
+  const other = await cart.enter({ room: "else", name: "다른 방" });
+  assert.deepEqual([a.room, b.room, c.room, next.room, other.room], ["hand", "hand", "hand", "hand-2", "else"]);
+  a.walk(0, 10);
+  b.walk(1, 10);
+  c.walk(0, 14);
+  next.walk(1, 10);
+  other.walk(1, 10);
+  await cart.settle(a, b, c, next, other);
+  await sleep(2000 / tickHz);
+  const states = [a, b, c].map((g) => g.states);
+
+  a.send({ type: "play", kind: "clap" });
+  for (const g of [a, b, c])
+    assert.deepEqual(
+      pick(await g.event("played", a.id), "kind", "id", "play", "to", "only"),
+      { kind: "played", id: a.id, play: "clap", to: undefined, only: undefined },
+      "같은 포장마차의 모두가 듣는다",
+    );
+
+  a.send({ type: "play", kind: "highfive", target: next.id });
+  assert.deepEqual(
+    pick(await a.event("refused"), "action", "play", "reason", "only"),
+    { action: "play", play: "highfive", reason: "target", only: a.id },
+    "같은 자리에 서 있어도 옆 포장마차의 손님은 상대가 될 수 없다",
+  );
+
+  a.send({ type: "play", kind: "highfive", target: b.id });
+  const asked = await b.event("requested", a.id);
+  assert.deepEqual(pick(asked, "id", "only", "play", "to", "n"), {
+    id: a.id,
+    only: b.id,
+    play: "highfive",
+    to: b.id,
+    n: 1,
+  });
+  assert.equal(asked.until - asked.t, 8000);
+  assert.equal((await a.event("requested")).only, a.id);
+  b.send({ type: "answer", n: asked.n, yes: true });
+  for (const g of [a, b, c])
+    assert.deepEqual(
+      pick(await g.until(() => g.of("played", a.id)[1], "하이파이브"), "play", "to", "only"),
+      { play: "highfive", to: b.id, only: undefined },
+    );
+
+  await cart.settle(a, b, c, next, other);
+  await sleep(2000 / tickHz);
+  assert.deepEqual(playKinds(c).map((event) => event.play), ["clap", "highfive"], "셋째 손님은 청을 듣지 않고 일어난 일만 듣는다");
+  assert.deepEqual(playKinds(next), [], "옆 포장마차");
+  assert.deepEqual(playKinds(other), [], "다른 방");
+  assert.deepEqual(next.of("refused", a.id), []);
+  assert.deepEqual([a, b, c].map((g) => g.states), states, "노는 것만으로는 상태 메시지가 가지 않는다");
+  for (const g of [a, b, c, next, other]) assert.deepEqual(g.errors, []);
+});
+
+test("놀이: 예전 화면은 모르는 이벤트를 받으며 하던 일을 계속하고, 받지 못한 청은 시간이 지나 끝난다", async (t) => {
+  const cart = await openCart(t, { rules: { ...fast, askMs: 150 } });
+  const fresh = await cart.enter({ room: "mixed", name: "새 화면" });
+  const old = await cart.enter({ room: "mixed", name: "예전 화면" });
+  fresh.walk(stoolSpots[1].x, 2);
+  old.send({ type: "move", x: stoolSpots[2].x, z: 2, yaw: Math.PI, moving: false, t: 5120 });
+  await cart.settle(fresh, old);
+  assert.deepEqual(pick(old.welcome.rules, "cookMs", "capacity"), { cookMs: fast.cookMs, capacity: 12 });
+  assert.equal("run" in old.seen(fresh.id), false);
+
+  fresh.send({ type: "play", kind: "laugh" });
+  fresh.send({ type: "play", kind: "highfive", target: old.id });
+  await old.event("played", fresh.id);
+  const asked = await old.event("requested", fresh.id);
+  assert.equal(asked.until - asked.t, 150);
+  const lapsed = await fresh.event("declined");
+  assert.deepEqual(pick(lapsed, "play", "to", "n", "why", "only"), {
+    play: "highfive",
+    to: old.id,
+    n: asked.n,
+    why: "expired",
+    only: fresh.id,
+  });
+  assert.ok(lapsed.t - asked.t >= 150);
+
+  old.act("sit", { stool: 2 });
+  await old.event("sat");
+  old.act("order");
+  await old.event("served");
+  old.act("eat");
+  assert.equal((await fresh.event("bite", old.id)).remaining, fullBowl - 1);
+  assert.deepEqual(old.errors, []);
+
+  for (const [message, code] of [
+    [{ type: "play", kind: "fly" }, "kind"],
+    [{ type: "play", kind: "highfive" }, "target"],
+    [{ type: "answer", n: 1 }, "answer"],
+    [{ type: "calm", on: "yes" }, "calm"],
+  ]) {
+    const before = fresh.errors.length;
+    fresh.send(message);
+    await fresh.until(() => fresh.errors.length > before, "오류 " + code);
+    assert.equal(fresh.errors.at(-1), code);
+  }
+});
+
+test("장난 받지 않기: 다른 손님의 스냅숏에 실리고, 들어올 때 켜 둘 수 있고, 포장마차를 옮겨도 끊겼다 돌아와도 남는다", async (t) => {
+  const cart = await openCart(t, { ...lively, graceMs: 3000, rules: { ...fast, capacity: 2 } });
+  const a = await cart.enter({ room: "calm", name: "조용한 손님" });
+  const b = await cart.enter({ room: "calm", name: "둘" });
+  const c = await cart.enter({ room: "calm", name: "옆 포장마차", extra: { calm: true } });
+  assert.equal(c.room, "calm-2");
+  assert.equal(c.seen().calm, true, "입장 인사에 실어 처음부터 켠다");
+  assert.equal("calm" in a.seen(), false);
+
+  a.send({ type: "calm", on: true });
+  await b.until(() => b.seen(a.id).calm === true, "조용한 손님이 스냅숏에 보임");
+  assert.deepEqual(b.events.filter((event) => event.id === a.id && event.kind !== "joined"), [], "이벤트는 없다");
+
+  a.ws.close();
+  await b.roundtrip();
+  const back = await cart.enter({ room: "calm", name: "조용한 손님", token: a.token });
+  assert.equal(back.welcome.resumed, true);
+  assert.equal(back.seen().calm, true, "잠깐 끊겼다 돌아와도 켜져 있다");
+
+  c.send({ type: "calm", on: false });
+  await c.until(() => !("calm" in c.seen()), "끔");
+  c.send({ type: "go", cart: 1 });
+  await c.until(() => c.closed === null && c.of("refused").length === 1, "꽉 찬 포장마차");
+  back.send({ type: "go", cart: 2 });
+  await back.until(() => back.room === "calm-2", "옆 포장마차로 옮김");
+  assert.equal(back.seen().calm, true, "옮겨 간 포장마차에서도 켜져 있다");
+  await c.until(() => c.seen(back.id)?.calm === true, "그곳의 손님에게도 보임");
+});
+
+test("열두 손님이 한꺼번에 박수를 쳐도 모두가 열두 번을 듣고, 달리는 손님은 모두에게 run으로 보인다", async (t) => {
+  const cart = await openCart(t, lively);
+  const dozen = [];
+  for (let n = 0; n < 12; n += 1)
+    dozen.push(await cart.enter({ room: "claps", name: "열두글자이름의손님" + String(n).padStart(3, "0") }));
+  assert.equal(new Set(dozen.map((g) => g.room)).size, 1);
+  for (const g of dozen) g.send({ type: "play", kind: "clap" });
+  for (const g of dozen) {
+    await g.until(() => g.events.filter((event) => event.kind === "played").length === 12, "박수 열두 번");
+    assert.deepEqual(
+      g.events.filter((event) => event.kind === "played").map((event) => event.id).sort(),
+      dozen.map((clapper) => clapper.id).sort(),
+    );
+  }
+  for (const [n, g] of dozen.entries())
+    g.send({ type: "move", x: 0.137 * n - 0.9, z: 6.6 + 0.123 * n, yaw: 2.957, moving: true });
+  const [runner, watcher] = dozen;
+  await watcher.until(() => dozen.every((g) => watcher.seen(g.id).moving), "모두 걷는 중");
+  const walking = Buffer.byteLength(JSON.stringify({ type: "state", state: watcher.state }));
+  runner.send({ type: "move", x: -0.9, z: 6.3, yaw: 2.957, moving: true, run: true });
+  for (const g of dozen) await g.until(() => g.seen(runner.id).run === true, "달리는 손님");
+  assert.deepEqual(dozen.filter((g) => "run" in watcher.seen(g.id)), [runner]);
+  const running = Buffer.byteLength(JSON.stringify({ type: "state", state: watcher.state }));
+  t.diagnostic(`state bytes over the wire: 12 walking ${walking}, one of them running ${running}`);
+  assert.ok(walking < 3200 && running - walking <= 12, `${walking} ${running}`);
+  runner.send({ type: "move", x: -0.9, z: 6.2, yaw: 2.957, moving: false });
+  await watcher.until(() => !("run" in watcher.seen(runner.id)), "멈춤");
+});
