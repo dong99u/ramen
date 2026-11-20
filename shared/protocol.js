@@ -18,6 +18,7 @@ export const limits = Object.freeze({
   graphemeUnits: 12,
   coordinate: 500,
   roomCodeLength: 24,
+  cartNumber: 999,
 });
 
 export const closeCodes = Object.freeze({
@@ -184,6 +185,18 @@ const parsers = {
     return ok({ type: "say", phrase: raw.phrase });
   },
 
+  /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
+  go(raw) {
+    if (raw.open === true && raw.cart === undefined)
+      return ok({ type: "go", open: true, cart: null });
+    const known =
+      raw.open === undefined &&
+      Number.isInteger(raw.cart) &&
+      raw.cart >= 1 &&
+      raw.cart <= limits.cartNumber;
+    return known ? ok({ type: "go", open: false, cart: raw.cart }) : bad("cart");
+  },
+
   ping(raw) {
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("ping");
     return ok({ type: "ping", t: raw.t ?? 0 });
@@ -281,22 +294,26 @@ export function createClockGap({ drift = 0.25, snap = 500 } = {}) {
 export const poseTime = (msg, now, gapOf) =>
   msg.t === null ? now : msg.t + gapOf(now - msg.t);
 
-export const publicRules = ({ cookMs, serveMs, greetMs, biteMs, sayMs }) => ({
+export const publicRules = ({
   cookMs,
   serveMs,
   greetMs,
   biteMs,
   sayMs,
-});
+  capacity,
+  callMs,
+  holdMs,
+}) => ({ cookMs, serveMs, greetMs, biteMs, sayMs, capacity, callMs, holdMs });
 
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, rules, state, alley = null }) => ({
+  welcome: ({ id, room, resumed, moved, went, rules, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
     room,
     resumed,
     moved,
+    ...(went ? { went } : {}),
     rules: publicRules(rules),
     serverTime: state.serverTime,
     alley,
@@ -326,6 +343,8 @@ export const toServer = {
   /** `said` is a greeting's number, or a string for a typed line. */
   say: (said) =>
     typeof said === "string" ? { type: "say", text: said } : { type: "say", phrase: said },
+  /** `{ cart: 2 }` for that cart of the chain, `{ open: true }` for one with a stool to sit on. */
+  go: ({ cart, open }) => (open ? { type: "go", open: true } : { type: "go", cart }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

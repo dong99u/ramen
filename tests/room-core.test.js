@@ -23,8 +23,10 @@ const minute = 60 * second;
 
 const alleyOf = (extra) => ({
   cart: 1,
-  chain: [{ cart: 1, guests: 1 }],
+  chain: [{ cart: 1, guests: 1, seated: 1, waiting: 0 }],
   capacity: 6,
+  places: 12,
+  canOpen: false,
   open: 1,
   bowls: 0,
   yesterday: 0,
@@ -113,6 +115,7 @@ function cart(rules, room = createRoom({ code: "test", rules })) {
 
 const kinds = (events, id) =>
   events.filter((event) => !id || event.id === id).map((event) => event.kind);
+const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
 
 for (const [index, dish] of dishes.entries()) {
   test(dish.name + ": 골목에서 걸어와 인사받고, 앉아 주문하고, 다섯 입 먹고 일어선다", () => {
@@ -249,7 +252,7 @@ test("의자를 고르지 않으면 서 있는 곳에서 가장 가까운 빈 �
 });
 
 test("여섯 의자가 모두 차면 앉기는 거절되고 그 손님만 이유를 듣는다", () => {
-  const c = cart({ capacity: 7 });
+  const c = cart();
   for (let stool = 0; stool < 6; stool += 1) c.arrive("g" + stool, stool);
   assert.ok(c.view.stools.every((holder) => holder !== null));
   c.join("seventh");
@@ -262,6 +265,7 @@ test("여섯 의자가 모두 차면 앉기는 거절되고 그 손님만 이유
       only: "seventh",
       action: "sit",
       reason: "full",
+      ahead: 0,
     },
   ]);
   assert.equal(c.guest("seventh").visit.phase, "street");
@@ -278,14 +282,27 @@ test("포장마차에서 멀리 떨어져서는 앉을 수 없다", () => {
   assert.deepEqual(c.view.stools, Array(6).fill(null));
 });
 
-test("일곱 번째 손님과 같은 아이디의 손님은 방에 들어오지 못한다", () => {
+test("포장마차는 열두 손님을 받고, 열세 번째 손님과 같은 아이디의 손님은 들어오지 못한다", () => {
   const c = cart();
-  for (let n = 0; n < 6; n += 1) c.join("g" + n);
-  const spots = c.view.guests.map((guest) => guest.x + "," + guest.z);
-  assert.equal(new Set(spots).size, 6, "서로 다른 자리에서 출발한다");
-  assert.equal(c.join("g7")[0].reason, "full");
+  assert.equal(defaultRules.capacity, 12);
+  for (let n = 0; n < 12; n += 1) c.join("g" + n);
+  assert.equal(c.join("g12")[0].reason, "full");
   assert.equal(c.join("g0")[0].reason, "duplicate");
-  assert.equal(c.view.guests.length, 6);
+  assert.equal(c.view.guests.length, 12);
+  assert.equal(cart({ capacity: 2 }).room.rules.capacity, 2, "정원은 규칙이다");
+});
+
+test("열두 손님은 골목 안에서 서로 한 걸음 넘게 떨어져 출발한다", () => {
+  const c = cart();
+  for (let n = 0; n < 12; n += 1) c.join("g" + n);
+  const { guests } = c.view;
+  const { alleyRun, spawnZ } = world;
+  for (const [n, a] of guests.entries()) {
+    assert.ok(a.x > alleyRun.minX + 0.5 && a.x < alleyRun.maxX - 0.5, a.id);
+    assert.ok(a.z >= spawnZ[0] && a.z <= spawnZ[1], a.id);
+    for (const b of guests.slice(n + 1))
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.8, `${a.id}와 ${b.id}`);
+  }
 });
 
 test("주인은 주문을 받은 순서대로 한 번에 한 그릇씩 만든다", () => {
@@ -792,6 +809,8 @@ test("스냅숏은 방과 분리된 복사본이고, 바뀐 것이 없으면 판
     "stools",
     "owner",
     "queue",
+    "waiting",
+    "held",
     "left",
     "stack",
     "serverTime",
@@ -879,15 +898,32 @@ const newsRows = [
     {
       cart: 2,
       chain: [
-        { cart: 1, guests: 6 },
-        { cart: 2, guests: 1 },
-        { cart: 4, guests: 6 },
+        { cart: 1, guests: 9, seated: 6 },
+        { cart: 2, guests: 1, seated: 1 },
+        { cart: 4, guests: 6, seated: 6 },
       ],
     },
     null,
     { topic: "nextFull", cart: 1 },
   ],
-  ["내 포장마차가 만석인 것은 소식이 아니다", { chain: [{ cart: 1, guests: 6 }] }, null, null],
+  [
+    "서 있는 손님이 많아도 의자가 남은 포장마차는 만석이 아니다",
+    {
+      cart: 2,
+      chain: [
+        { cart: 1, guests: 11, seated: 5 },
+        { cart: 2, guests: 1, seated: 1 },
+      ],
+    },
+    null,
+    null,
+  ],
+  [
+    "내 포장마차가 만석인 것은 소식이 아니다",
+    { chain: [{ cart: 1, guests: 6, seated: 6 }] },
+    null,
+    null,
+  ],
   ["오늘 밤 골목에서 나간 그릇", { bowls: 37 }, null, { topic: "bowls", count: 37 }],
   ["골목에 열린 포장마차", { open: 5 }, null, { topic: "carts", count: 5 }],
   ["어제 나간 그릇", { yesterday: 212 }, null, { topic: "yesterday", count: 212 }],
@@ -924,8 +960,8 @@ test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을
     alley: alleyOf({
       cart: 1,
       chain: [
-        { cart: 1, guests: 2 },
-        { cart: 2, guests: 6 },
+        { cart: 1, guests: 2, seated: 2 },
+        { cart: 2, guests: 6, seated: 6 },
       ],
       open: 2,
       bowls: 8,
@@ -1383,4 +1419,721 @@ test("포장마차의 흔적: 밤이 바뀌면 그릇 탑은 다시 0부터 쌓�
   c.alley({ night: 101 });
   assert.equal(c.view.stack, 0);
   assert.notEqual(c.room.rev, rev);
+});
+
+/** Sitters are left in peace, so a test about the line sees only the line. */
+const patient = { idleAskMs: 600 * minute, doneAskMs: 600 * minute };
+const { callMs, holdMs } = defaultRules;
+
+/** Every stool taken by g0..g5, and `standing` on their feet within reach of the counter. */
+function fullCart(rules, standing = []) {
+  const c = cart(rules);
+  for (let stool = 0; stool < 6; stool += 1) c.arrive("g" + stool, stool);
+  for (const id of standing) {
+    c.join(id);
+    c.walk(id, 2.1, 3);
+  }
+  c.log.length = 0;
+  return c;
+}
+
+/** Who waits and who was called, after checking what must always hold of both. */
+function lineOf(c) {
+  const { waiting, held, stools, guests } = c.view;
+  const ids = [...waiting, ...held.map((hold) => hold.id)];
+  assert.equal(new Set(ids).size, ids.length, "한 손님은 줄에 한 번만 있다");
+  for (const id of ids)
+    assert.equal(guests.find((guest) => guest.id === id)?.stool, null, id + "는 방에 서 있다");
+  for (const { stool } of held) assert.equal(stools[stool], null, "맡아 둔 의자는 비어 있다");
+  return { waiting, held: held.map(({ stool, id }) => [stool, id]) };
+}
+
+const refusal = (c, id, action, reason, detail) => ({
+  kind: "refused",
+  id,
+  t: c.now,
+  only: id,
+  action,
+  reason,
+  ...detail,
+});
+
+test("줄: 의자가 모두 차면 한 번 눌러 줄을 서고, 의자가 날 때마다 선 순서대로 불린다", () => {
+  const c = fullCart(patient, ["w1", "w2", "w3"]);
+  assert.deepEqual(lineOf(c), { waiting: [], held: [] });
+
+  for (const [place, id] of ["w1", "w2", "w3"].entries())
+    assert.deepEqual(c.act(id, "wait"), [
+      { kind: "waited", id, t: c.now, place: place + 1 },
+    ]);
+  assert.deepEqual(lineOf(c), { waiting: ["w1", "w2", "w3"], held: [] });
+
+  c.move("w3", -4, 4.2);
+  assert.deepEqual(c.view.waiting, ["w1", "w2", "w3"], "어디에 서 있든 차례는 그대로다");
+
+  assert.deepEqual(c.act("g2", "stand"), [
+    { kind: "stood", id: "g2", t: c.now, stool: 2 },
+    { kind: "called", id: "w1", t: c.now, stool: 2, until: c.now + callMs, name: "w1" },
+  ]);
+  assert.deepEqual(c.view.held, [
+    { stool: 2, id: "w1", until: c.now + callMs, accepted: false },
+  ]);
+  assert.deepEqual(c.view.stools[2], null, "부른 의자는 비어 있고, 맡아 둔 것으로만 표시된다");
+
+  const steps = [
+    ["다른 손님이 떠나면 다음 손님이 불린다", () => c.feed({ type: "leave", id: "g4" }), ["left", "called"], ["w3"], [[2, "w1"], [4, "w2"]]],
+    ["불린 손님이 답한다", () => c.act("w2", "accept"), ["accepted"], ["w3"], [[2, "w1"], [4, "w2"]]],
+    ["답한 손님이 앉는다", () => c.act("w2", "sit", { stool: 4 }), ["sat"], ["w3"], [[2, "w1"]]],
+    ["답하지 않은 손님의 의자는 다음 손님에게 넘어간다", () => c.wait(callMs), ["unwaited", "called"], [], [[2, "w3"]]],
+    ["멀리 있던 손님도 답하고 걸어와 앉으면 줄이 빈다", () => [...c.act("w3", "accept"), ...c.walk("w3", 2.1, 3), ...c.act("w3", "sit")], ["accepted", "sat"], [], []],
+  ];
+  for (const [name, step, expected, waiting, held] of steps) {
+    assert.deepEqual(kinds(step()), expected, name);
+    assert.deepEqual(lineOf(c), { waiting, held }, name);
+  }
+  assert.deepEqual(c.view.stools, ["g0", "g1", "w3", "g3", "w2", "g5"]);
+});
+
+test("줄: 답하면 의자를 25초 더 맡아 두고, 의자 둘이 한꺼번에 나면 두 손님이 한꺼번에 불린다", () => {
+  const c = fullCart(patient, ["w1", "w2", "w3", "w4"]);
+  for (const id of ["w1", "w2", "w3", "w4"]) c.act(id, "wait");
+  c.act("g0", "stand");
+  c.act("g5", "stand");
+  assert.deepEqual(lineOf(c).waiting, ["w3", "w4"]);
+  assert.deepEqual(c.act("w1", "accept", {}, 19000), [
+    { kind: "accepted", id: "w1", t: c.now, stool: 0, until: c.now + holdMs },
+  ]);
+  assert.deepEqual(c.view.held, [
+    { stool: 0, id: "w1", until: c.now + holdMs, accepted: true },
+    { stool: 5, id: "w2", until: c.now + 1000, accepted: false },
+  ]);
+
+  assert.deepEqual(kinds(c.act("w1", "unwait")), ["unwaited", "called"]);
+  assert.deepEqual(
+    c.wait(1000).map(({ kind, id, stool, why }) => [kind, id, stool, why]),
+    [
+      ["unwaited", "w2", 5, "expired"],
+      ["called", "w4", 5, undefined],
+    ],
+    "w1이 내놓은 의자는 이미 w3 몫이고, 기한이 지난 의자가 다음 손님을 부른다",
+  );
+  assert.deepEqual(lineOf(c).waiting, []);
+  assert.deepEqual(c.view.held.map(({ id }) => id).sort(), ["w3", "w4"]);
+
+  c.act("g1", "stand");
+  c.act("g2", "stand");
+  for (const id of ["w1", "w2"]) c.act(id, "wait");
+  assert.deepEqual(lineOf(c).waiting, [], "의자가 비어 있으면 줄을 설 일이 없다");
+  assert.equal(c.act("w1", "sit")[0].kind, "sat");
+});
+
+const waitRows = [
+  ["빈 의자가 있으면 줄을 서지 않는다", [], (c) => c.act("g0", "stand"), "w1", "wait", "free"],
+  ["이미 줄에 서 있다", ["w1"], () => {}, "w1", "wait", "already"],
+  ["이미 불렸다", ["w1"], (c) => c.act("g0", "stand"), "w1", "wait", "already"],
+  ["앉아 있는 손님은 줄을 서지 않는다", [], () => {}, "g0", "wait", "phase"],
+  ["줄에 없는 손님은 줄에서 나갈 수 없다", ["w2"], () => {}, "w1", "unwait", "notWaiting"],
+  ["불리지 않은 손님은 답할 수 없다", ["w1"], () => {}, "w1", "accept", "notCalled"],
+  ["이미 답한 부름에 다시 답할 수 없다", ["w1"], (c) => (c.act("g0", "stand"), c.act("w1", "accept")), "w1", "accept", "already"],
+  ["앉아 있는 손님은 부름에 답할 일이 없다", [], () => {}, "g3", "accept", "phase"],
+];
+
+for (const [name, waiters, prepare, id, action, reason] of waitRows) {
+  test("줄: 거절 · " + name, () => {
+    const c = fullCart(patient, ["w1", "w2"]);
+    for (const waiter of waiters) c.act(waiter, "wait");
+    prepare(c);
+    const before = lineOf(c);
+    const rev = c.room.rev;
+    assert.deepEqual(c.act(id, action), [refusal(c, id, action, reason)]);
+    assert.deepEqual(lineOf(c), before, "거절된 행동은 줄을 바꾸지 않는다");
+    assert.equal(c.room.rev, rev);
+  });
+}
+
+const called = (c) => c.act("g3", "stand");
+const exitRows = [
+  [
+    "줄에 선 손님이 스스로 나간다",
+    (c) => c.act("w1", "unwait"),
+    [{ kind: "unwaited", id: "w1", stool: null, why: "self" }],
+    { waiting: ["w2"], held: [] },
+  ],
+  [
+    "줄에 선 손님이 포장마차를 떠난다",
+    (c) => c.feed({ type: "leave", id: "w1" }),
+    [{ kind: "left", id: "w1", stool: null, name: "w1" }],
+    { waiting: ["w2"], held: [] },
+  ],
+  [
+    "불린 손님이 20초 안에 답하지 않는다",
+    (c) => {
+      called(c);
+      assert.deepEqual(c.wait(callMs - 1), [], "20초가 되기 전에는 맡아 둔 그대로다");
+      return c.wait(1);
+    },
+    [
+      { kind: "unwaited", id: "w1", stool: 3, why: "expired" },
+      { kind: "called", id: "w2", stool: 3, name: "w2" },
+    ],
+    { waiting: [], held: [[3, "w2"]] },
+  ],
+  [
+    "답한 손님이 25초 안에 앉지 않는다",
+    (c) => {
+      called(c);
+      c.act("w1", "accept", {}, callMs - 1);
+      assert.deepEqual(c.wait(holdMs - 1), [], "답한 뒤 25초는 의자가 기다린다");
+      return c.wait(1);
+    },
+    [
+      { kind: "unwaited", id: "w1", stool: 3, why: "late" },
+      { kind: "called", id: "w2", stool: 3, name: "w2" },
+    ],
+    { waiting: [], held: [[3, "w2"]] },
+  ],
+  [
+    "불린 손님이 자리를 사양한다",
+    (c) => (called(c), c.act("w1", "unwait")),
+    [
+      { kind: "unwaited", id: "w1", stool: 3, why: "self" },
+      { kind: "called", id: "w2", stool: 3, name: "w2" },
+    ],
+    { waiting: [], held: [[3, "w2"]] },
+  ],
+  [
+    "불린 손님이 포장마차를 떠난다",
+    (c) => (called(c), c.feed({ type: "leave", id: "w1" })),
+    [
+      { kind: "left", id: "w1", stool: null, name: "w1" },
+      { kind: "called", id: "w2", stool: 3, name: "w2" },
+    ],
+    { waiting: [], held: [[3, "w2"]] },
+  ],
+  [
+    "불린 손님이 답하고 앉는다",
+    (c) => (called(c), c.act("w1", "accept"), c.act("w1", "sit")),
+    [{ kind: "sat", id: "w1", stool: 3 }],
+    { waiting: ["w2"], held: [] },
+  ],
+];
+
+for (const [name, leave, expected, after] of exitRows) {
+  test("줄에서 나가는 길: " + name, () => {
+    const c = fullCart(patient, ["w1", "w2"]);
+    c.act("w1", "wait");
+    c.act("w2", "wait");
+    const events = leave(c).map(({ t, until, ...event }) => {
+      assert.equal(t, c.now);
+      if (event.kind === "called") assert.equal(until, c.now + callMs);
+      return event;
+    });
+    assert.deepEqual(events, expected);
+    assert.deepEqual(lineOf(c), after);
+    if (c.guest("w1")?.stool !== null) return;
+    assert.equal(
+      c.act("w1", "wait")[0].place,
+      after.waiting.length + 1,
+      "줄에서 나간 손님은 맨 뒤에 다시 설 수 있다",
+    );
+  });
+}
+
+const jumpRows = [
+  [
+    "불린 손님 몫으로 비워 둔 의자에 새로 온 손님은 앉지 못한다",
+    (c) => (c.act("w1", "wait"), c.act("g0", "stand")),
+    ["n1", { stool: 0 }],
+    { reason: "full", ahead: 1 },
+  ],
+  [
+    "줄에 서 있는 손님도 제 차례 전에는 앉지 못한다",
+    (c) => (c.act("w1", "wait"), c.act("w2", "wait"), c.act("g0", "stand")),
+    ["w2", { stool: 0 }],
+    { reason: "full", ahead: 1 },
+  ],
+  [
+    "방금 일어선 손님도 줄이 있으면 도로 앉지 못한다",
+    (c) => (c.act("w1", "wait"), c.act("w2", "wait"), c.act("g0", "stand")),
+    ["g0", { stool: 0 }],
+    { reason: "full", ahead: 2 },
+  ],
+  [
+    "줄 선 손님의 연결이 끊겨 의자가 비어 있어도 줄 밖의 손님은 앉지 못한다",
+    (c) => (c.act("w1", "wait"), c.feed({ type: "drop", id: "w1" }), c.act("g0", "stand")),
+    ["n1", { stool: 0 }],
+    { reason: "full", ahead: 1 },
+  ],
+  [
+    "불린 손님도 포장마차에서 멀면 앉지 못한다",
+    (c) => (c.act("w1", "wait"), c.act("g0", "stand"), c.walk("w1", 0, 12)),
+    ["w1", { stool: 0 }],
+    { reason: "far" },
+  ],
+  [
+    "불린 손님은 어느 의자를 눌러도 맡아 둔 의자에 앉는다",
+    (c) => (c.act("w1", "wait"), c.act("g3", "stand")),
+    ["w1", { stool: 5 }],
+    { stool: 3 },
+  ],
+  [
+    "불린 손님은 답하지 않고 바로 앉아도 된다",
+    (c) => (c.act("w1", "wait"), c.act("g3", "stand")),
+    ["w1", {}],
+    { stool: 3 },
+  ],
+  [
+    "줄이 비었으면 맡아 둔 의자 말고 남은 빈 의자에는 바로 앉는다",
+    (c) => (c.act("w1", "wait"), c.act("g0", "stand"), c.act("g1", "stand")),
+    ["n1", { stool: 0 }],
+    { stool: 1 },
+  ],
+];
+
+for (const [name, prepare, [id, payload], expected] of jumpRows) {
+  test("새치기: " + name, () => {
+    const c = fullCart(patient, ["w1", "w2", "n1"]);
+    prepare(c);
+    const before = lineOf(c);
+    const [event, ...rest] = c.act(id, "sit", payload);
+    if (expected.reason) {
+      assert.deepEqual(event, refusal(c, id, "sit", expected.reason, "ahead" in expected ? { ahead: expected.ahead } : {}));
+      assert.deepEqual(rest, []);
+      assert.equal(c.guest(id).stool, null);
+      assert.deepEqual(lineOf(c), before);
+      return;
+    }
+    assert.deepEqual(event, { kind: "sat", id, t: c.now, stool: expected.stool });
+    assert.equal(c.view.stools[expected.stool], id);
+    assert.ok(!c.view.held.some((hold) => hold.id === id), "앉으면 맡아 둔 표시는 사라진다");
+    lineOf(c);
+  });
+}
+
+const meal = { phase: "served", dish: "miso", remaining: 3 };
+const comingBack = (c, stool, visit = meal) =>
+  c.join("back", {
+    at: { x: stoolSpots[stool].x, z: stoolSpots[stool].z, yaw: Math.PI },
+    carry: { stool, visit },
+  });
+const standingBehind = (stool) => ({
+  stool: null,
+  x: stoolSpots[stool].x,
+  z: world.stoolZ + 0.55,
+  visit: { phase: "street", dish: "miso", remaining: fullBowl },
+});
+const restoreRows = [
+  [
+    "줄도 맡아 둔 의자도 없으면 제 의자에 앉아 이어 먹는다",
+    (c) => c.feed({ type: "leave", id: "g2" }),
+    ["joined", "sat"],
+    { stool: 2, visit: meal },
+  ],
+  [
+    "줄이 있으면 빈 의자가 났어도 서서 돌아온다",
+    (c) => {
+      c.act("w1", "wait");
+      c.act("w2", "wait");
+      c.feed({ type: "leave", id: "g2" });
+    },
+    ["joined", "refused"],
+    standingBehind(2),
+    2,
+  ],
+  [
+    "줄 선 손님이 자리를 비운 사이 의자가 비어 있어도 서서 돌아온다",
+    (c) => {
+      c.act("w1", "wait");
+      c.feed({ type: "drop", id: "w1" });
+      c.feed({ type: "leave", id: "g2" });
+    },
+    ["joined", "refused"],
+    standingBehind(2),
+    1,
+  ],
+  [
+    "줄은 비었어도 제 의자가 불린 손님 몫이면 옆의 빈 의자에 앉는다",
+    (c) => {
+      c.act("w1", "wait");
+      c.feed({ type: "leave", id: "g2" });
+      c.act("g3", "stand");
+    },
+    ["joined", "sat"],
+    { stool: 3, visit: meal },
+  ],
+  [
+    "빈 의자가 불린 손님 몫뿐이면 서서 돌아온다",
+    (c) => {
+      c.act("w1", "wait");
+      c.feed({ type: "leave", id: "g2" });
+    },
+    ["joined", "refused"],
+    standingBehind(2),
+    1,
+  ],
+  [
+    "의자가 모두 찼으면 줄이 없어도 서서 돌아온다",
+    () => {},
+    ["joined", "refused"],
+    standingBehind(2),
+    0,
+  ],
+];
+
+for (const [name, prepare, expected, guest, ahead] of restoreRows) {
+  test("돌아온 손님: " + name, () => {
+    const c = fullCart(patient, ["w1", "w2"]);
+    prepare(c);
+    const before = lineOf(c);
+    const events = comingBack(c, 2);
+    assert.deepEqual(kinds(events), expected);
+    assert.deepEqual(pick(c.guest("back"), Object.keys(guest)), guest);
+    assert.deepEqual(lineOf(c), before, "돌아온 손님이 줄을 건드리지 않는다");
+    if (guest.stool !== null) return;
+    assert.deepEqual(
+      events[1],
+      refusal(c, "back", "sit", "full", { ahead, returning: true }),
+      "서서 돌아온 까닭을 그 손님만 듣는다",
+    );
+    assert.deepEqual(
+      c.act("back", "wait")[0],
+      { kind: "waited", id: "back", t: c.now, place: before.waiting.length + 1 },
+      "서서 돌아온 손님은 줄 맨 뒤에 설 수 있다",
+    );
+  });
+}
+
+test("돌아온 손님: 서서 돌아오면 남기고 간 그릇은 자리에 남아, 불린 손님이 앉을 때 치워진다", () => {
+  const c = cart(patient);
+  c.serve("eater", "miso", 2);
+  for (const stool of [0, 1, 3, 4, 5]) c.arrive("g" + stool, stool);
+  c.join("w1");
+  c.walk("w1", 2.1, 3);
+  c.act("w1", "wait");
+  c.act("eater", "eat", {}, defaultRules.biteMs);
+  c.feed({ type: "leave", id: "eater" });
+  assert.deepEqual(lineOf(c), { waiting: [], held: [[2, "w1"]] });
+
+  comingBack(c, 2, { phase: "served", dish: "miso", remaining: 4 });
+  assert.equal(c.guest("back").stool, null);
+  assert.deepEqual(
+    c.view.left.map(({ stool, dish, remaining }) => [stool, dish, remaining]),
+    [[2, "miso", 4]],
+  );
+  assert.deepEqual(kinds(c.act("w1", "sit")), ["sat", "cleared"]);
+  assert.deepEqual(c.view.left, []);
+});
+
+test("끊긴 손님: 불린 손님의 연결이 끊기면 곧바로 부름을 잃고, 줄 맨 앞에서 돌아오기를 기다린다", () => {
+  const c = fullCart(patient, ["w1", "w2", "w3"]);
+  for (const id of ["w1", "w2", "w3"]) c.act(id, "wait");
+  c.act("g3", "stand");
+  assert.deepEqual(lineOf(c), { waiting: ["w2", "w3"], held: [[3, "w1"]] });
+
+  assert.deepEqual(c.feed({ type: "drop", id: "w1" }), [
+    { kind: "uncalled", id: "w1", t: c.now, stool: 3, why: "dropped" },
+    { kind: "called", id: "w2", t: c.now, stool: 3, until: c.now + callMs, name: "w2" },
+  ]);
+  assert.deepEqual(lineOf(c), { waiting: ["w1", "w3"], held: [[3, "w2"]] });
+  assert.deepEqual(c.feed({ type: "drop", id: "w1" }), [], "끊겼다는 말을 두 번 들어도 같다");
+
+  assert.deepEqual(kinds(c.act("g4", "stand"), "w3"), ["called"], "자리에 없는 손님은 건너뛰어 부른다");
+  assert.deepEqual(lineOf(c), { waiting: ["w1"], held: [[3, "w2"], [4, "w3"]] });
+  assert.deepEqual(kinds(c.act("g5", "stand")), ["stood"], "남은 손님이 없는 동안에는 아무도 부르지 않는다");
+  assert.equal(c.act("g5", "sit")[0].reason, "full", "그사이에도 그 의자는 줄의 것이다");
+
+  assert.deepEqual(c.feed({ type: "back", id: "w1" }), [
+    { kind: "called", id: "w1", t: c.now, stool: 5, until: c.now + callMs, name: "w1" },
+  ]);
+  assert.deepEqual(lineOf(c).waiting, []);
+});
+
+test("끊긴 손님: 답하고 걸어오던 손님도 끊기면 부름을 잃는다", () => {
+  const c = fullCart(patient, ["w1"]);
+  c.act("w1", "wait");
+  c.act("g0", "stand");
+  c.act("w1", "accept");
+  assert.deepEqual(kinds(c.feed({ type: "drop", id: "w1" })), ["uncalled"]);
+  assert.deepEqual(lineOf(c), { waiting: ["w1"], held: [] });
+  assert.deepEqual(c.wait(callMs + holdMs), [], "잃은 부름은 다시 끝나지 않는다");
+});
+
+test("끊긴 손님: 줄에 선 손님은 기다려 주는 동안 차례를 지키고, 그 시간이 지나 방을 떠나면 잃는다", () => {
+  const c = fullCart(patient, ["w1", "w2"]);
+  c.act("w1", "wait");
+  c.act("w2", "wait");
+  assert.deepEqual(c.feed({ type: "drop", id: "w1" }), []);
+  assert.deepEqual(c.wait(19000), []);
+  assert.deepEqual(lineOf(c).waiting, ["w1", "w2"], "끊긴 동안에도 차례는 그대로다");
+
+  assert.deepEqual(kinds(c.feed({ type: "leave", id: "w1" })), ["left"]);
+  assert.deepEqual(lineOf(c), { waiting: ["w2"], held: [] });
+  assert.deepEqual(kinds(c.act("g1", "stand"), "w2"), ["called"]);
+});
+
+const stayRows = [
+  [
+    "주문하지 않고 앉아 있는 손님",
+    (c) => {
+      c.arrive("s", 5);
+      return c.now - defaultRules.greetMs;
+    },
+    defaultRules.idleAskMs,
+    defaultRules.idleStandMs,
+    "idle",
+    [],
+  ],
+  [
+    "다 먹고 앉아 있는 손님",
+    (c) => {
+      c.serve("s", "tantan", 5);
+      c.eat("s", fullBowl);
+      return c.now;
+    },
+    defaultRules.doneAskMs,
+    defaultRules.doneStandMs,
+    "done",
+    [[5, "tantan", 0]],
+  ],
+];
+
+/** Five guests at their bowls, who are never asked for their stools, and a guest `w` on their feet. */
+function busyCart(rules) {
+  const c = cart(rules);
+  for (let stool = 0; stool < 5; stool += 1) c.serve("e" + stool, "shoyu", stool);
+  c.join("w");
+  c.walk("w", 2.1, 3);
+  return c;
+}
+
+for (const [name, prepare, askMs, standMs, why, bowls] of stayRows) {
+  test(`자리 부탁: ${name}은 기다리는 손님이 있으면 ${askMs / second}초 뒤 부탁을 듣고 ${standMs / second}초 뒤 일으켜진다`, () => {
+    assert.deepEqual([askMs, standMs], why === "idle" ? [60000, 30000] : [60000, 60000]);
+    const c = busyCart();
+    const rested = prepare(c);
+    assert.deepEqual(kinds(c.act("w", "wait")), ["waited"]);
+    assert.deepEqual(c.wait(askMs - (c.now - rested) - 1), []);
+    assert.deepEqual(c.wait(1), [
+      { kind: "asked", id: "s", t: c.now, stool: 5, why, until: c.now + standMs },
+    ]);
+    assert.deepEqual(c.wait(standMs - 1), []);
+    assert.deepEqual(c.wait(1), [
+      { kind: "stood", id: "s", t: c.now, stool: 5, by: "owner", why },
+      { kind: "called", id: "w", t: c.now, stool: 5, until: c.now + callMs, name: "w" },
+    ]);
+    assert.deepEqual(pick(c.guest("s"), ["stool", "z"]), { stool: null, z: world.stoolZ + 0.55 });
+    assert.equal(c.guest("s").visit.phase, "street");
+    assert.deepEqual(
+      c.view.left.map(({ stool, dish, remaining }) => [stool, dish, remaining]),
+      bowls,
+    );
+    assert.equal(c.act("s", "sit")[0].reason, "full", "일으켜진 손님이 도로 앉지는 못한다");
+    assert.deepEqual(kinds(c.act("s", "wait")), ["waited"], "다시 앉으려면 줄을 선다");
+  });
+
+  test(`자리 부탁: ${name}도 기다리는 손님이 없으면 그대로 둔다`, () => {
+    const c = busyCart();
+    prepare(c);
+    assert.deepEqual(c.wait(10 * minute), []);
+    assert.deepEqual(c.act("w", "wait").map(({ kind, id }) => [kind, id]), [
+      ["waited", "w"],
+      ["asked", "s"],
+    ], "오래 앉아 있던 손님은 줄이 생기는 대로 부탁을 듣는다");
+    assert.deepEqual(kinds(c.act("w", "unwait")), ["unwaited"]);
+    assert.deepEqual(c.wait(10 * minute), [], "줄이 사라지면 부탁도 없던 일이 된다");
+    assert.equal(c.guest("s").stool, 5);
+
+    assert.deepEqual(kinds(c.act("w", "wait")), ["waited", "asked"]);
+    assert.deepEqual(c.wait(standMs - 1), [], "다시 부탁하면 시간도 처음부터 다시 준다");
+    assert.deepEqual(kinds(c.wait(1)), ["stood", "called"]);
+  });
+}
+
+test("자리 부탁: 라멘을 기다리거나 먹고 있는 손님은 줄이 길어도 일으키지 않는다", () => {
+  const c = busyCart();
+  c.serve("s", "miso", 5);
+  c.act("w", "wait");
+  assert.deepEqual(c.wait(30 * minute), []);
+  assert.ok(c.view.stools.every((holder) => holder !== null));
+
+  c.act("s", "stand");
+  c.act("w", "sit");
+  assert.deepEqual(kinds(c.act("w", "order")), ["ordered", "cooking"]);
+  assert.deepEqual(kinds(c.act("s", "wait")), ["waited"]);
+  assert.deepEqual(
+    kinds(c.wait(5 * minute)),
+    ["serving", "served"],
+    "주문해 둔 손님도 라멘이 나올 때까지, 나온 뒤에도 그대로다",
+  );
+  assert.equal(c.guest("w").stool, 5);
+});
+
+test("자리 부탁: 부탁을 듣고 주문한 손님은 일으키지 않는다", () => {
+  const c = busyCart();
+  c.arrive("s", 5);
+  c.act("w", "wait");
+  assert.deepEqual(kinds(c.wait(defaultRules.idleAskMs)), ["asked"]);
+  assert.deepEqual(kinds(c.act("s", "order")), ["ordered", "cooking"]);
+  assert.deepEqual(kinds(c.wait(10 * minute)), ["serving", "served"]);
+  assert.equal(c.guest("s").stool, 5);
+});
+
+test("자리 부탁: 기다리는 손님 수만큼만, 오래 앉은 손님부터 한 사람씩 부탁한다", () => {
+  const { idleAskMs, idleStandMs, newsHoldMs } = defaultRules;
+  const brief = (events) => events.map(({ kind, id }) => [kind, id]);
+  const one = fullCart(undefined, ["w1"]);
+  one.wait(idleAskMs);
+  assert.deepEqual(brief(one.act("w1", "wait")), [
+    ["waited", "w1"],
+    ["asked", "g0"],
+  ]);
+  assert.deepEqual(one.wait(idleStandMs - 1), [], "한 손님이 기다리면 한 손님에게만 부탁한다");
+  assert.deepEqual(brief(one.wait(1)), [
+    ["stood", "g0"],
+    ["called", "w1"],
+  ]);
+  assert.deepEqual(brief(one.wait(10 * minute)), [["unwaited", "w1"]], "줄이 비면 더는 부탁하지 않는다");
+  assert.deepEqual(one.view.stools, [null, "g1", "g2", "g3", "g4", "g5"]);
+
+  const two = fullCart(undefined, ["w1", "w2"]);
+  two.wait(idleAskMs);
+  assert.deepEqual(brief(two.act("w1", "wait")), [
+    ["waited", "w1"],
+    ["asked", "g0"],
+  ]);
+  assert.deepEqual(brief(two.act("w2", "wait")), [["waited", "w2"]]);
+  assert.deepEqual(two.wait(newsHoldMs - 1), [], "앞의 말이 끝난 뒤에 다음 손님에게 부탁한다");
+  assert.deepEqual(brief(two.wait(1)), [["asked", "g1"]]);
+  assert.deepEqual(two.wait(idleStandMs - newsHoldMs - 1), [], "두 손님이 기다리면 두 손님에게만 부탁한다");
+  assert.deepEqual(brief(two.wait(1)), [
+    ["stood", "g0"],
+    ["called", "w1"],
+  ]);
+  assert.deepEqual(brief(two.act("w2", "unwait")), [["unwaited", "w2"]]);
+  assert.deepEqual(brief(two.wait(10 * minute)), [["unwaited", "w1"]], "줄이 비면 부탁받은 손님도 그대로 앉아 있다");
+  assert.deepEqual(two.view.stools, [null, "g1", "g2", "g3", "g4", "g5"]);
+});
+
+test("자리 부탁: 일으킬 시간에 다른 의자가 나면 기다리던 손님은 그 의자로 불리고, 부탁받은 손님은 그대로 앉아 있다", () => {
+  const c = busyCart();
+  c.arrive("s", 5);
+  c.act("w", "wait");
+  assert.deepEqual(kinds(c.wait(defaultRules.idleAskMs)), ["asked"]);
+  assert.deepEqual(
+    c.act("e0", "stand", {}, defaultRules.idleStandMs).map(({ kind, id, stool, by }) => [kind, id, stool, by]),
+    [
+      ["stood", "e0", 0, undefined],
+      ["called", "w", 0, undefined],
+    ],
+  );
+  assert.equal(c.guest("s").stool, 5);
+  assert.deepEqual(
+    kinds(c.wait(10 * minute)),
+    ["unwaited", "cleared"],
+    "부탁은 없던 일이 되어, 부름이 끝나고 빈 그릇이 치워질 뿐 아무도 일으켜지지 않는다",
+  );
+  assert.equal(c.guest("s").stool, 5);
+});
+
+test("자리 부탁: 기다리는 손님이 자리를 비운 동안에는 부탁하지 않고, 돌아오면 한다", () => {
+  const c = busyCart();
+  c.arrive("s", 5);
+  c.act("w", "wait");
+  c.feed({ type: "drop", id: "w" });
+  assert.deepEqual(c.wait(10 * minute), []);
+  assert.deepEqual(kinds(c.feed({ type: "back", id: "w" })), ["asked"]);
+  c.feed({ type: "drop", id: "w" }, defaultRules.idleStandMs - 1);
+  assert.deepEqual(c.wait(10 * minute), [], "앉힐 손님이 없는데 일으키지 않는다");
+  assert.equal(c.guest("s").stool, 5);
+});
+
+test("한 그릇 더: 기다리는 손님이 있는 동안에는 거절된다", () => {
+  const c = busyCart(patient);
+  c.serve("s", "miso", 5);
+  c.eat("s", fullBowl);
+  c.act("w", "wait");
+  assert.deepEqual(c.act("s", "again"), [refusal(c, "s", "again", "waiting")]);
+  assert.equal(c.guest("s").visit.phase, "finished");
+  c.act("w", "unwait");
+  assert.deepEqual(c.act("s", "again"), []);
+  assert.equal(c.guest("s").visit.phase, "menu");
+});
+
+const addressRows = [
+  ["같은 주소에서 셋까지는 줄을 선다", ["a", "a"], "a", null],
+  ["같은 주소의 네 번째 손님은 줄을 서지 못한다", ["a", "a", "a"], "a", "address"],
+  ["다른 주소의 손님은 그대로 줄을 선다", ["a", "a", "a"], "b", null],
+  ["주소를 모르는 손님은 세지 않는다", [null, null, null, null], null, null],
+  ["주소를 모르는 손님이 많아도 아는 주소는 따로 센다", [null, null, null, "a"], "a", null],
+];
+
+for (const [name, inLine, from, reason] of addressRows) {
+  test("줄: 한 주소에 세 자리 · " + name, () => {
+    const ids = inLine.map((_, n) => "w" + n);
+    const c = fullCart(patient, [...ids, "last"]);
+    inLine.forEach((address, n) => c.act(ids[n], "wait", { from: address ?? undefined }));
+    const [event] = c.act("last", "wait", { from: from ?? undefined });
+    assert.deepEqual(
+      event,
+      reason
+        ? refusal(c, "last", "wait", reason)
+        : { kind: "waited", id: "last", t: c.now, place: inLine.length + 1 },
+    );
+  });
+}
+
+test("줄: 한 주소에 세 자리 · 불린 손님도 자리로 세고, 한 손님이 나가면 다시 설 수 있다", () => {
+  const c = fullCart(patient, ["w0", "w1", "w2", "last"]);
+  for (const id of ["w0", "w1", "w2"]) c.act(id, "wait", { from: "a" });
+  c.act("g0", "stand");
+  assert.deepEqual(lineOf(c), { waiting: ["w1", "w2"], held: [[0, "w0"]] });
+  assert.equal(c.act("last", "wait", { from: "a" })[0].reason, "address");
+  c.act("w0", "sit");
+  assert.equal(c.act("last", "wait", { from: "a" })[0].place, 3);
+  assert.equal(defaultRules.waitPerAddress, 3);
+  assert.ok(!JSON.stringify(c.view).includes('"from"'), "주소는 방 밖으로 나가지 않는다");
+});
+
+test("줄이 있는 동안에는 다른 포장마차의 그릇을 가져다 놓지 않는다", () => {
+  const c = cart({ ...patient, capacity: 3 });
+  c.join("a");
+  c.join("b");
+  c.feed({ type: "away", dish: "miso", at: c.now - minute, stool: 1 });
+  assert.equal(c.view.left.length, 1, "아무도 앉지 않고 줄도 없으면 놓인다");
+  const d = fullCart(patient, ["w1"]);
+  d.act("w1", "wait");
+  for (let stool = 1; stool < 6; stool += 1) d.feed({ type: "leave", id: "g" + stool });
+  d.feed({ type: "leave", id: "g0" });
+  assert.deepEqual(lineOf(d), { waiting: [], held: [[1, "w1"]] });
+  d.feed({ type: "away", dish: "miso", at: d.now - minute, stool: 4 });
+  assert.deepEqual(d.view.left, [], "불린 손님이 지켜보는 빈 포장마차에 그릇이 생기지 않는다");
+});
+
+test("다른 포장마차에서 건너온 손님은 골목 어귀에, 인사가 닿지 않는 곳에 선다", () => {
+  const c = cart();
+  for (let n = 0; n < 8; n += 1)
+    assert.deepEqual(kinds(c.join("m" + n, { mouth: true })), ["joined"]);
+  const { guests } = c.view;
+  const { alleyRun, greetRadius, spawnZ } = world;
+  for (const [n, a] of guests.entries()) {
+    assert.ok(a.x > alleyRun.minX + 0.9 && a.x < alleyRun.maxX - 0.9, a.id);
+    assert.ok(a.z > alleyRun.minZ + 1 && a.z < 10, "골목 끝이 아니라 어귀다");
+    assert.ok(a.z < spawnZ[0]);
+    assert.ok(Math.hypot(a.x, a.z) > greetRadius, "걸어 들어올 때 인사를 받는다");
+    assert.ok(Math.abs(a.yaw - Math.PI) < 0.001, "포장마차를 보고 선다");
+    for (const b of guests.slice(n + 1))
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.8, `${a.id}와 ${b.id}`);
+  }
+  assert.deepEqual(kinds(c.walk("m0", 0, 2)), ["greeted"]);
+});
+
+test("혼자 도는 방에는 줄이 없다: 빈 방의 줄과 맡아 둔 의자는 비어 있고, 혼자서는 줄을 설 수 없다", () => {
+  assert.deepEqual(pick(snapshot(createRoom()), ["waiting", "held"]), { waiting: [], held: [] });
+  const c = cart();
+  c.join("solo");
+  assert.deepEqual(c.act("solo", "wait"), [refusal(c, "solo", "wait", "free")]);
+  c.serve("solo2", "miso", 1);
+  c.eat("solo2", fullBowl);
+  assert.deepEqual(c.wait(30 * minute).filter(({ kind }) => kind !== "cleared"), [], "혼자 오래 앉아 있어도 일으키지 않는다");
+  assert.deepEqual(c.act("solo2", "again"), []);
 });

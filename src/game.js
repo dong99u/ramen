@@ -22,9 +22,14 @@ import {
   announce,
   bowlFor,
   cameraMode,
+  cartSheet,
   FIRST_PERSON,
+  greetingFor,
   hushed,
   leftBowl,
+  lineBadge,
+  lineOf,
+  lineSpot,
 } from "./present/tables.js";
 import { glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
@@ -62,6 +67,10 @@ const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  */
 const OWN_BODY = { hideWithin: 0.85, showBeyond: 0.5 };
 const BITE_ANSWER_MS = 700;
+/** Events whose sentence is shown to the guest they are about, over the scene, as well as read out. */
+const TOLD = ["refused", "moved", "cleared", "unwaited", "went"];
+/** A second tap this soon after "줄 서기" is the same press: "줄에서 나가기" takes that button's place under the finger. */
+const SAME_PRESS_MS = 700;
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -275,13 +284,20 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     return sides;
   }
 
-  /** The free stool nearest `pose`, or null when none is within `reach` metres. */
-  function nearestFreeStool(pose, reach = Infinity) {
+  /** Where this guest stands with the stools and the line, from the snapshot. */
+  const myLine = () => lineOf(snapshot, client?.id);
+
+  /**
+   * The stool nearest `pose` that the room would let this guest sit on, or
+   * null when none is within `reach` metres. An empty stool kept for a called
+   * guest is nobody else's, and while guests wait no empty stool is.
+   */
+  function nearestFreeStool(pose, reach = Infinity, open = myLine().stools) {
     if (!snapshot) return null;
     let best = null;
     let bestDistance = reach;
     for (const seat of world.seats) {
-      if (snapshot.stools[seat.index] !== null) continue;
+      if (!open.includes(seat.index)) continue;
       const distance = Math.hypot(seat.position.x - pose.x, seat.position.z - pose.z);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -311,7 +327,43 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (behind || (pose.z < k.maxZ && pose.x > k.maxX))
       points.push({ x: lane, z: front }, { x: seat.position.x * 0.6, z: front });
     else if (pose.z > front + 0.4) points.push({ x: seat.position.x * 0.6, z: front });
+    // From beside the stools the straight way runs along their row and into the first of them:
+    // the guest steps out behind the row, no farther out than its last stool, where a post stands.
+    else if (pose.z > k.maxZ && pose.z < seat.position.z + 0.5)
+      points.push({
+        x: Math.min(W.stoolX.at(-1), Math.max(W.stoolX[0], pose.x)),
+        z: seat.position.z + 0.62,
+      });
     points.push({ x: seat.position.x, z: seat.position.z + 0.62 });
+    return points;
+  }
+
+  /**
+   * What ends a walk to a stool: the guest sits down. A walk to the stool a call keeps
+   * can outlast the call, and the room. Alone, after the link dropped, no stool is kept
+   * for anyone: a guest who sat down there would be stood up again on coming back to
+   * the line, so that walk ends standing.
+   */
+  function sitOnArrival(stool) {
+    const called = myLine().call?.stool === stool;
+    return () => {
+      if (!called || myLine().call?.stool === stool) client.act("sit", { stool });
+    };
+  }
+
+  /** Waypoints to the `n`th place of the line outside the right-hand post, by the way a stool is walked to. */
+  function routeToLine(n) {
+    const spot = lineSpot(n);
+    const pose = loco.pose;
+    const points = [];
+    const mouth = W.pocket.maxZ;
+    const k = W.cartBody;
+    const lane = k.maxX + 1.2;
+    const back = k.minZ - 0.6;
+    if (pose.z < k.minZ + 0.5 && pose.x < lane - 0.3)
+      points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back });
+    else if (pose.z > mouth + 0.5 && spot.z < mouth) points.push({ x: spot.x * 0.6, z: mouth + 0.3 });
+    points.push(spot);
     return points;
   }
 
@@ -337,12 +389,30 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         loco.stop();
         return true;
       }
-      const stool = nearestFreeStool(loco.pose);
-      if (stool === null) {
-        hud.toast("지금은 빈 자리가 없어요. 조금만 기다려 주세요.");
-        return false;
+      const line = myLine();
+      const stool = nearestFreeStool(loco.pose, Infinity, line.stools);
+      // With no stool to walk to, the walk ends where a line would form.
+      if (stool === null) loco.walkTo(routeToLine(line.place ? line.place - 1 : line.count));
+      else loco.walkTo(routeToStool(stool));
+      return true;
+    }
+    if (id === "wait" || id === "unwait") {
+      const now = performance.now();
+      if (now - (local.waitPressedAt ?? -Infinity) < SAME_PRESS_MS) return false;
+      if (id === "wait") local.waitPressedAt = now;
+      if (id === "unwait") loco.stop();
+      client.act(id);
+      return true;
+    }
+    if (id === "accept") {
+      const { call } = myLine();
+      if (!call) return false;
+      // The snapshot that says "accepted" can be a moment behind the press.
+      if (!call.accepted && local.accepted !== call.until) {
+        local.accepted = call.until;
+        client.act("accept");
       }
-      loco.walkTo(routeToStool(stool));
+      loco.walkTo(routeToStool(call.stool), sitOnArrival(call.stool));
       return true;
     }
     if (id === "sit") {
@@ -410,8 +480,9 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     raycaster.setFromCamera(pointer, camera);
     let stool = null;
     let nearest = 0.34 ** 2;
+    const line = myLine();
     for (const seat of world.seats) {
-      if (snapshot.stools[seat.index] !== null) continue;
+      if (!line.stools.includes(seat.index)) continue;
       const gap = raycaster.ray.distanceSqToPoint(seat.position);
       if (gap < nearest) {
         nearest = gap;
@@ -423,10 +494,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const k = W.cartBody;
     const intoCart =
       onGround && hit.x > k.minX && hit.x < k.maxX && hit.z < W.stoolZ + 0.3 && hit.z > k.minZ - 2;
-    if (stool === null && intoCart) stool = nearestFreeStool({ x: hit.x, z: W.stoolZ });
+    if (stool === null && intoCart) stool = nearestFreeStool({ x: hit.x, z: W.stoolZ }, Infinity, line.stools);
     local.lastTap.stool = stool;
     if (stool !== null) {
-      loco.walkTo(routeToStool(stool), () => client.act("sit", { stool }));
+      loco.walkTo(routeToStool(stool), sitOnArrival(stool));
       return;
     }
     loco.walkTo([{ x: hit.x, z: hit.z }]);
@@ -456,6 +527,31 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (mine) lastOwnStool = mine.stool;
     reconcile();
     hud.setGuests(state.guests.length, status);
+    hud.setLine(lineOf(state, client?.id).count);
+  }
+
+  /**
+   * The guest chose another cart and stands at its alley mouth now. Their body
+   * is built again there, so it does not slide off a stool of the cart they left,
+   * and what was being said in that cart is not heard in this one.
+   */
+  function arrive() {
+    labels.hushAll();
+    owner.forget();
+    actors.get(client.id)?.dispose();
+    actors.delete(client.id);
+    actorKeys.delete(client.id);
+    reconcile();
+    const pose = client.sample(client.id) ?? me();
+    if (pose) {
+      loco.place(pose);
+      director.cutTo(pose);
+    }
+    lastOwnStool = null;
+    newRoom = true;
+    local.glance = local.peek = null;
+    local.insideNoren = undefined;
+    hud.closeCarts();
   }
 
   function fedBeforeStanding(id) {
@@ -491,6 +587,16 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
+    if (event.kind === "greeted") event = { ...event, greeting: greetingFor(snapshot, event.id) };
+    if (event.kind === "went" && mine) arrive();
+    // The walk to a stool that is no longer kept for the guest would end in a refused sit.
+    if (["unwaited", "uncalled"].includes(event.kind) && mine) loco.stop();
+    if (event.kind === "called" && mine) {
+      hud.closeCarts();
+      audio.chime();
+    }
+    if (event.kind === "asked" && mine) local.asked = { why: event.why, until: event.until };
+    if (["sat", "stood", "ordered", "went"].includes(event.kind) && mine) local.asked = null;
     // A hidden guest still waves; only the words are left out.
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
@@ -532,7 +638,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         delay: 3.3,
       });
     if (event.kind === "sat" && mine) local.glance = null;
-    if (["refused", "moved", "cleared"].includes(event.kind) && mine && line) hud.toast(line);
+    const told = event.kind === "stood" ? event.by === "owner" : TOLD.includes(event.kind);
+    if (told && mine && line) hud.toast(line);
     if (line && event.kind !== "greeted") hud.announce(line);
     if (line && !mine && ["joined", "left"].includes(event.kind)) hud.toast(line);
     if (event.kind === "left") names.delete(event.id);
@@ -712,6 +819,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         lookTarget,
         hideTag: Boolean(guest.preview),
         hideLift: own && mode !== "bowl",
+        badge: lineBadge(snapshot, guest.id),
       });
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
@@ -837,10 +945,18 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
           (snapshot.owner.mode === "cooking" || snapshot.owner.mode === "serving");
         ahead = index >= 0 ? index + (busy ? 1 : 0) : 0;
       }
+      const line = myLine();
+      hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       hud.setBar(
         actionBar({
           me: mine,
-          nearStool: mine && !seated ? nearestFreeStool(loco.pose, AVATAR.sitReach) : null,
+          nearStool: mine && !seated ? nearestFreeStool(loco.pose, AVATAR.sitReach, line.stools) : null,
+          line,
+          callSeconds: line.call ? Math.ceil((line.call.until - serverNow()) / 1000) : 0,
+          asked: local.asked && {
+            why: local.asked.why,
+            seconds: Math.ceil((local.asked.until - serverNow()) / 1000),
+          },
           cartDistance: Math.hypot(loco.pose.x - world.entry.position.x, loco.pose.z - world.entry.position.z),
           autoWalking: loco.routing,
           eating: chewing(mine),
@@ -879,6 +995,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       if (!sent) hud.toast(REFUSAL.connecting);
       return sent;
     },
+    /** Asks for another cart of the chain: `{ cart }` by its number, or `{ open: true }`. The answer is an event. */
+    go(choice) {
+      client?.go(choice);
+    },
     /** Stops showing what a guest says, for this viewer, until the page is left. */
     hide(guestId) {
       if (!guestId || guestId === client?.id || hidden.has(guestId)) return;
@@ -896,6 +1016,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     board,
     director,
     loco,
+    routeToStool,
     actors,
     events,
     labels,

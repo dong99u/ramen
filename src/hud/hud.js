@@ -3,7 +3,7 @@ import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
 import { LOG } from "../present/speech.js";
-import { LAMPS, cartPill } from "../present/tables.js";
+import { LAMPS, NEW_CART, PICK_CART, cartPill, confirmMove } from "../present/tables.js";
 
 const $ = (id) => document.getElementById(id);
 const LAMP_OUT_MS = 2000;
@@ -45,14 +45,15 @@ function readStored() {
 
 /**
  * The HTML controls: loading, start card, action bar, greeting chips and the
- * line field, the log of what was said, mute, invite link, quality select,
- * toasts and the live region. It draws what it is given and reports clicks and
- * keys. It keeps no visit state.
+ * line field, the log of what was said, the cart pill and its sheet, mute,
+ * invite link, quality select, toasts and the live region. It draws what it is
+ * given and reports clicks and keys. It keeps no visit state.
  *
  * `onSay(said)` gets a greeting's number or a typed line and answers false when
- * it could not be sent; `onHide(guestId)` is the viewer asking not to hear a guest.
+ * it could not be sent; `onHide(guestId)` is the viewer asking not to hear a guest;
+ * `onGo(choice)` is a cart picked in the sheet, `{ cart }` or `{ open: true }`.
  */
-export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, onQuality, onInvite }) {
+export function createHud({ onStart, onLook, onAction, onSay, onHide, onGo, onMute, onQuality, onInvite }) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
   document.querySelectorAll("[data-i]").forEach((el) => (el.outerHTML = icon(el.dataset.i)));
@@ -100,9 +101,16 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
     onStart({ name, look: { ...look } });
   });
 
+  const narrow = matchMedia("(max-width: 720px)");
   let toastTimer;
+  /** On a phone the cart sheet lies where a toast would: while it is open the toast goes under it. */
+  function placeToast() {
+    const under = !$("carts").hidden && narrow.matches;
+    $("toast").style.top = under ? `${Math.round($("carts").getBoundingClientRect().bottom + 8)}px` : "";
+  }
   /** `pick` keeps the message up longer and lets the guest select its text. */
   function toast(message, { pick = false } = {}) {
+    placeToast();
     $("toast").textContent = message;
     $("toast").classList.add("show");
     $("toast").classList.toggle("pick", pick);
@@ -121,11 +129,21 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
     if (button && !button.disabled) onAction(button.dataset.act);
   });
 
+  /** A countdown changes every second; the buttons are rebuilt only when something else does, so a press is never lost between two of them. */
+  const counted = (seconds) => `${seconds}초`;
   function setBar(model) {
-    const key = JSON.stringify(model);
-    if (key === barKey) return;
+    const key = JSON.stringify(model, (name, value) => (name === "seconds" ? undefined : value));
+    if (key === barKey) {
+      for (const action of model.actions) {
+        if (action.seconds === undefined) continue;
+        const count = $("bar-actions").querySelector(`[data-act="${action.id}"] .count`);
+        if (count && count.textContent !== counted(action.seconds)) count.textContent = counted(action.seconds);
+      }
+      return;
+    }
     barKey = key;
     actions = model.actions;
+    $("bar").classList.toggle("call", Boolean(model.call));
     $("bar-status").textContent = model.status;
     $("bar-detail").textContent = model.detail;
     $("bar-dots").innerHTML =
@@ -142,7 +160,8 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
         const pressed = action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`;
         const label = action.glyph ? ` aria-label="${action.label}" title="${action.label}"` : "";
         const hint = action.glyph ? "" : `<kbd>${action.hint}</kbd>`;
-        return `<button class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}>${action.glyph ?? action.label}${hint}</button>`;
+        const count = action.seconds === undefined ? "" : `<span class="count">${counted(action.seconds)}</span>`;
+        return `<button class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}>${action.glyph ?? action.label}${count}${hint}</button>`;
       })
       .join("");
     if (focused)
@@ -152,7 +171,7 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
   window.addEventListener("keydown", (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
-    if (typing || $("bar").hidden) return;
+    if (typing || $("bar").hidden || !$("carts").hidden) return;
     if (event.code === "KeyM") {
       $("audio").click();
       return;
@@ -182,6 +201,7 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
   /** The greetings and the line field under the 인사 button. While it is open the log shows its older lines too. */
   function setSayOpen(open, { focus = false } = {}) {
     if (open) {
+      setCartsOpen(false);
       const edge = $("talk").getBoundingClientRect().right;
       const chat = $("chat").getBoundingClientRect().right;
       $("say").style.setProperty("--say-right", `${Math.max(0, Math.round(edge - chat))}px`);
@@ -198,11 +218,13 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
   };
   game.addEventListener("pointerdown", (event) => {
     if (!event.target.closest("#say, #chat, #log")) setSayOpen(false);
+    if (!event.target.closest("#carts, #guests")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
   });
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || event.isComposing) return;
     setSayOpen(false);
+    setCartsOpen(false);
     closeOffer();
   });
   $("chips").addEventListener("click", (event) => {
@@ -299,10 +321,86 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
     setTimeout(() => item.classList.add("gone"), (LOG.seconds + LOG.fade) * 1000);
   }
 
+  /** The cart sheet's model (present/tables.js cartSheet), and the choice it is asking about. */
+  let sheet = null;
+  let asking = null;
+  let sheetKey = "";
+  function drawCarts() {
+    if ($("carts").hidden || !sheet) return;
+    const key = JSON.stringify([sheet, asking]);
+    if (key === sheetKey) return;
+    sheetKey = key;
+    const list = $("carts-list");
+    const kept = [...list.querySelectorAll("button")];
+    const same =
+      kept.length === sheet.rows.length && kept.every((row, i) => row.dataset.cart === String(sheet.rows[i].cart));
+    if (!same)
+      list.replaceChildren(
+        ...sheet.rows.map((row) => {
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "cart";
+          button.dataset.cart = String(row.cart);
+          button.append(document.createElement("span"), document.createElement("small"));
+          item.append(button);
+          return item;
+        }),
+      );
+    list.querySelectorAll("button").forEach((button, i) => {
+      const row = sheet.rows[i];
+      button.disabled = row.mine || row.full;
+      button.toggleAttribute("aria-current", row.mine);
+      if (row.mine) button.setAttribute("aria-current", "true");
+      button.setAttribute("aria-label", row.label);
+      button.firstElementChild.textContent = row.text;
+      button.lastElementChild.textContent = row.note ?? "";
+    });
+    $("carts-new").hidden = !sheet.open;
+    $("carts-new").textContent = NEW_CART;
+    $("carts").classList.toggle("asking", Boolean(asking));
+    $("carts-confirm").hidden = !asking;
+    $("carts-ask").textContent = asking
+      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase })
+      : "";
+    placeToast();
+  }
+  function setCartsOpen(open, { focus = false } = {}) {
+    if (open === !$("carts").hidden || (open && !sheet)) return;
+    if (open) setSayOpen(false);
+    asking = null;
+    sheetKey = "";
+    $("carts").hidden = !open;
+    $("guests").setAttribute("aria-expanded", String(open));
+    drawCarts();
+    placeToast();
+    if (open && focus) $("carts").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+    if (!open && $("carts").contains(document.activeElement)) focusWorld();
+  }
+  /** A guest who would give up a stool or a place in the line is asked first. */
+  function pick(choice) {
+    if (sheet?.leaving && !asking) {
+      asking = choice;
+      drawCarts();
+      $("carts-yes").focus({ preventScroll: true });
+      return;
+    }
+    setCartsOpen(false);
+    onGo(choice);
+  }
+  // `detail` is 0 for a press of Enter or Space: the keyboard is then walked into the sheet.
+  $("guests").onclick = (event) => setCartsOpen($("carts").hidden, { focus: event.detail === 0 });
+  $("carts-list").addEventListener("click", (event) => {
+    const row = event.target.closest("button[data-cart]");
+    if (row && !row.disabled) pick({ cart: Number(row.dataset.cart) });
+  });
+  $("carts-new").onclick = () => pick({ open: true });
+  $("carts-yes").onclick = () => pick(asking);
+  $("carts-no").onclick = () => setCartsOpen(false);
+
   const spoken = [];
   let speaking = false;
-  const pill = { count: 1, status: "connecting", alley: null };
-  const narrow = matchMedia("(max-width: 720px)");
+  const pill = { count: 1, status: "connecting", alley: null, waiting: 0 };
   const lampOf = new Map();
   /**
    * One lantern per cart, kept by cart number so a cart that opens fades in
@@ -345,7 +443,9 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
     const guests = $("guests");
     guests.dataset.status = pill.status;
     guests.toggleAttribute("data-lamps", model.lamps.length > 0);
-    guests.setAttribute("aria-label", model.label);
+    guests.setAttribute("aria-label", model.pick ? `${model.label} · ${PICK_CART}` : model.label);
+    guests.disabled = !model.pick;
+    if (!model.pick) setCartsOpen(false);
     $("guests-text").innerHTML = model.parts
       .map((part) => `<span${part.long ? ' class="long"' : ""}>${part.text}</span>`)
       .join("");
@@ -393,6 +493,21 @@ export function createHud({ onStart, onLook, onAction, onSay, onHide, onMute, on
     setAlley(alley) {
       pill.alley = alley;
       drawPill();
+    },
+    /** How many guests of this cart wait for a stool: the pill's "대기 N". */
+    setLine(waiting) {
+      if (pill.waiting === waiting) return;
+      pill.waiting = waiting;
+      drawPill();
+    },
+    /** The cart sheet's rows (present/tables.js cartSheet), or null when there is nothing to choose. */
+    setCarts(model) {
+      sheet = model;
+      if (!model) setCartsOpen(false);
+      else drawCarts();
+    },
+    closeCarts() {
+      setCartsOpen(false);
     },
     /** The line under the cart's name: the weather right now. */
     setSky(text) {

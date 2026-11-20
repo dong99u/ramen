@@ -75,6 +75,9 @@ const hud = createHud({
   onHide(guestId) {
     game?.hide(guestId);
   },
+  onGo(choice) {
+    game?.go(choice);
+  },
   async onMute() {
     muted = audio.running;
     await audio.setMuted(muted);

@@ -26,7 +26,8 @@ function angleLerp(a, b, k) {
  *
  * sync(guest, pose, dt, t, env) every frame:
  *   pose { x, z, yaw, moving }  live street pose (own prediction or net sample)
- *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift }
+ *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge }
+ *        badge is what the name tag carries about the line (present/tables.js lineBadge)
  * onEvent(event, env) for events that name this guest.
  * glanceAt(glance) turns the head to a Glance from present/gaze.js; the actor
  * reports the two moments only it can see through ctx.onGuestMoment.
@@ -125,6 +126,10 @@ export function createGuestActor({ guest, model, ctx }) {
     },
     get seatBlend() {
       return seat;
+    },
+    /** What the name tag carries about the line right now, or null. */
+    get badge() {
+      return tag.badge;
     },
     get eating() {
       return bite !== null;
@@ -286,6 +291,7 @@ export function createGuestActor({ guest, model, ctx }) {
         tag.setVisible(!firstPerson && !env.hideTag);
       }
       rig.shadow.material.opacity = 0.5 - 0.2 * seat;
+      tag.setBadge(env.badge ?? null);
     },
     onEvent(event, env = {}) {
       const map = GUEST_EVENT_CLIP[event.kind];
