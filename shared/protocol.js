@@ -290,7 +290,7 @@ export const publicRules = ({ cookMs, serveMs, greetMs, biteMs, sayMs }) => ({
 });
 
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, rules, state }) => ({
+  welcome: ({ id, room, resumed, moved, rules, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
@@ -299,9 +299,11 @@ export const toClient = {
     moved,
     rules: publicRules(rules),
     serverTime: state.serverTime,
+    alley,
     state,
   }),
   state: (state) => ({ type: "state", state }),
+  alley: (alley) => ({ type: "alley", alley }),
   event: (event) => ({ type: "event", event }),
   pong: (t, serverTime) => ({ type: "pong", t, serverTime }),
   error: (code) => ({ type: "error", code }),

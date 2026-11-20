@@ -1,5 +1,7 @@
+import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
-import { createRoom, reduce, snapshot } from "./shared/room-core.js";
+import { createAlley } from "./alley.js";
+import { createRoom, reduce, snapshot, trace } from "./shared/room-core.js";
 import {
   closeCodes,
   createClockGap,
@@ -32,6 +34,10 @@ export const defaultOptions = Object.freeze({
   strikes: 150,
   staleBytes: 64 * 1024,
   backlogBytes: 512 * 1024,
+  dataDir: undefined,
+  alley: undefined,
+  alleyMs: 1000,
+  awayGapMs: 180000,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -99,16 +105,54 @@ export function attachRoom(server, options = {}) {
 
   const tell = (conn, message) => send(conn, JSON.stringify(message));
 
-  function openHall(code, open) {
+  const alley = createAlley({
+    ...config.alley,
+    now: config.now,
+    file: config.dataDir ? join(config.dataDir, "alley.json") : null,
+  });
+  const chains = new Map();
+  let alleyStale = false;
+
+  function link(hall, root, n) {
+    Object.assign(hall, { root, n });
+    if (!chains.has(root)) chains.set(root, new Map());
+    chains.get(root).set(n, hall);
+    alleyStale = true;
+  }
+
+  function unlink(hall) {
+    const carts = chains.get(hall.root);
+    if (carts.get(hall.n) === hall) carts.delete(hall.n);
+    if (carts.size === 0) chains.delete(hall.root);
+    alleyStale = true;
+  }
+
+  function openHall(code, open, root = code, n = 1) {
     const hall = {
       code,
       open,
-      core: createRoom({ code, rules: config.rules }),
+      core: createRoom({
+        code,
+        rules: config.rules,
+        trace: alley.recall(code),
+        now: config.now(),
+      }),
       seats: new Map(),
       sentRev: 0,
+      alley: null,
+      alleyText: null,
+      awayAt: -Infinity,
+      awayBowlAt: -Infinity,
     };
     halls.set(code, hall);
+    link(hall, root, n);
     return hall;
+  }
+
+  function closeHall(hall) {
+    alley.remember(hall.code, trace(hall.core));
+    halls.delete(hall.code);
+    unlink(hall);
   }
 
   const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
@@ -125,17 +169,74 @@ export function attachRoom(server, options = {}) {
     return code.slice(0, limits.roomCodeLength - suffix.length) + suffix;
   }
 
+  /** A code nobody is in may still be a cart of a chain that is open, when it carries that chain's overflow name. */
+  function placeOf(code) {
+    const n = Number(/-(\d+)$/.exec(code)?.[1]);
+    if (n >= 2)
+      for (const [root, carts] of chains)
+        if (!carts.has(n) && overflowCode(root, n) === code) return [root, n];
+    return [code, 1];
+  }
+
+  const standsAlone = (hall) =>
+    hall.n === 1 && hall.root === hall.code && chains.get(hall.root).size === 1;
+
   function pickHall(code) {
     if (code === null) {
       for (const hall of halls.values()) if (hall.open && hasRoom(hall)) return hall;
       return openHall(freshCode(), true);
     }
-    const open = halls.get(code)?.open ?? false;
+    const home = halls.get(code);
+    if (home && hasRoom(home)) return home;
+    const [root, place] = home ? [home.root, home.n] : placeOf(code);
+    const open = (home ?? halls.get(root))?.open ?? false;
+    if (!home && place > 1) return openHall(code, open, root, place);
     for (let n = 1; ; n += 1) {
-      const name = n === 1 ? code : overflowCode(code, n);
-      const hall = halls.get(name) ?? openHall(name, open);
+      const name = n === 1 ? root : overflowCode(root, n);
+      const hall = halls.get(name) ?? openHall(name, open, root, n);
+      if (hall.root !== root && standsAlone(hall)) {
+        unlink(hall);
+        link(hall, root, n);
+      }
       if (hasRoom(hall)) return hall;
     }
+  }
+
+  function viewOf(hall) {
+    const carts = [...chains.get(hall.root).values()].sort((a, b) => a.n - b.n);
+    const { night, bowls, yesterday, top } = alley.facts();
+    return {
+      cart: hall.n,
+      chain: carts.map((cart) => ({ cart: cart.n, guests: cart.core.guests.size })),
+      capacity: hall.core.rules.capacity,
+      open: halls.size,
+      bowls,
+      yesterday,
+      top,
+      night,
+    };
+  }
+
+  /** Tells a cart, and its reducer, what the alley looks like from there, when that changed. */
+  function brief(hall) {
+    const view = viewOf(hall);
+    const text = JSON.stringify(toClient.alley(view));
+    if (text === hall.alleyText) return;
+    Object.assign(hall, { alley: view, alleyText: text });
+    feed(hall, { type: "alley", alley: view });
+    for (const { conn } of hall.seats.values()) send(conn, text);
+  }
+
+  function offerBowl(hall) {
+    const now = config.now();
+    if (now - hall.awayAt < config.awayGapMs) return;
+    const bowl = alley.borrow(hall.code, hall.awayBowlAt);
+    if (!bowl) return;
+    const { left, stools } = hall.core;
+    const stool = Math.floor(Math.random() * stools.length);
+    feed(hall, { type: "away", ...bowl, stool });
+    if (!left.some((placed) => placed?.away && placed.at === bowl.at)) return;
+    Object.assign(hall, { awayAt: now, awayBowlAt: bowl.at });
   }
 
   function publishState(hall) {
@@ -160,6 +261,9 @@ export function attachRoom(server, options = {}) {
 
   function publishEvents(hall, events) {
     for (const event of events) {
+      if (event.kind === "served") alley.served(event.dish);
+      if (event.kind === "finished") alley.finished(event.dish, hall.code, event.t);
+      if (!event.only) alleyStale = true;
       const text = JSON.stringify(toClient.event(event));
       if (event.only) deliver(hall.seats.get(event.only), event, text);
       else for (const seat of hall.seats.values()) deliver(seat, event, text);
@@ -181,6 +285,7 @@ export function attachRoom(server, options = {}) {
         room: seat.hall.code,
         rules: seat.hall.core.rules,
         state: snapshot(seat.hall.core),
+        alley: seat.hall.alley,
         ...detail,
       }),
     );
@@ -205,7 +310,7 @@ export function attachRoom(server, options = {}) {
 
   function drop(seat) {
     retire(seat);
-    if (seat.hall.core.guests.size === 0) halls.delete(seat.hall.code);
+    if (seat.hall.core.guests.size === 0) closeHall(seat.hall);
   }
 
   function resume(conn, seat) {
@@ -242,6 +347,8 @@ export function attachRoom(server, options = {}) {
     const id = msg.id && !guestIds.has(msg.id) ? msg.id : randomText(10);
     const seat = { token: msg.token, id, hall, conn, graceTimer: null, missed: [] };
     const events = reduce(hall.core, inputFor.hello(msg, id), config.now());
+    offerBowl(hall);
+    brief(hall);
     publishState(hall);
     seats.set(seat.token, seat);
     guestIds.add(id);
@@ -403,6 +510,18 @@ export function attachRoom(server, options = {}) {
   }, 1000 / tickHz);
   ticker.unref();
 
+  const rounds = setInterval(() => {
+    if (alley.roll()) alleyStale = true;
+    for (const hall of halls.values()) offerBowl(hall);
+    if (!alleyStale) return;
+    alleyStale = false;
+    for (const hall of halls.values()) {
+      brief(hall);
+      alley.remember(hall.code, trace(hall.core));
+    }
+  }, config.alleyMs);
+  rounds.unref();
+
   const pulse = setInterval(() => {
     forgetQuietAddresses();
     for (const conn of conns) {
@@ -423,6 +542,10 @@ export function attachRoom(server, options = {}) {
     delete server[attached];
     clearInterval(ticker);
     clearInterval(pulse);
+    clearInterval(rounds);
+    for (const hall of halls.values())
+      alley.remember(hall.code, trace(hall.core));
+    alley.save();
     server.off("upgrade", onUpgrade);
     for (const seat of seats.values()) clearTimeout(seat.graceTimer);
     for (const conn of conns) {

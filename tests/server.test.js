@@ -174,6 +174,59 @@ test("server.js: 빌드가 없거나 포트가 쓰이는 중이면 이유를 말
   assert.deepEqual(second.output.err, [`포트 ${port}은 이미 사용 중입니다. PORT를 바꿔 주세요.`]);
 });
 
+test("server.js: DATA_DIR을 주면 끌 때 골목 기록을 남겨 다시 뜬 서버가 이어받고, 쓸 수 없는 폴더면 이유를 말하고 뜨지 않는다", async (t) => {
+  const data = mkdtempSync(join(tmpdir(), "ramen-data-"));
+  t.after(() => {
+    chmodSync(data, 0o700);
+    rmSync(data, { recursive: true, force: true });
+  });
+  const env = {
+    PORT: "0",
+    HOST: "127.0.0.1",
+    STATIC_DIR: site(t),
+    ROOM_RULES: JSON.stringify(fastRules),
+    DATA_DIR: join(data, "alley"),
+  };
+  const start = async (token) => {
+    const server = run(t, "server.js", [], env);
+    const port = (await server.line(/localhost/)).match(/:(\d+)$/)[1];
+    const guest = join_(`ws://127.0.0.1:${port}/room?room=records`, token);
+    return { server, guest, welcome: await guest.until("welcome") };
+  };
+
+  const first = await start("server-test-token-02");
+  assert.equal(first.welcome.alley.bowls, 0);
+  let bowls = 0;
+  first.guest.ws.on("message", (raw) => {
+    const message = JSON.parse(raw);
+    if (message.type === "alley") bowls = message.alley.bowls;
+  });
+  for (const message of [
+    { type: "move", x: 0, z: 2, yaw: 3, moving: false },
+    { type: "act", action: "sit", stool: 2 },
+    { type: "act", action: "order" },
+  ])
+    first.guest.ws.send(JSON.stringify(message));
+  for (let n = 0; n < 500 && bowls < 1; n += 1) await sleep(10);
+  assert.equal(bowls, 1, "라멘이 나가면 골목 소식이 온다");
+  first.server.child.kill("SIGTERM");
+  assert.equal(await first.server.exited, 0);
+  const saved = readFileSync(join(data, "alley", "alley.json"), "utf8");
+  assert.deepEqual(JSON.parse(saved).dishes, { shoyu: 1 });
+  assert.ok(!saved.includes("records"), "방 코드는 파일에 적지 않는다");
+
+  const second = await start("server-test-token-03");
+  assert.equal(second.welcome.alley.bowls, 1, "다시 뜬 서버가 오늘 밤 그릇 수를 이어받는다");
+  second.server.child.kill("SIGTERM");
+  await second.server.exited;
+
+  if (process.getuid?.() === 0) return;
+  chmodSync(data, 0o500);
+  const locked = run(t, "server.js", [], { ...env, DATA_DIR: join(data, "elsewhere") });
+  assert.notEqual(await locked.exited, 0);
+  assert.ok(locked.output.err.some((line) => line.includes("DATA_DIR에 쓸 수 없습니다")));
+});
+
 function fakeCloudflared(t) {
   const directory = mkdtempSync(join(tmpdir(), "ramen-tunnel-"));
   const binary = join(directory, "cloudflared");
@@ -264,7 +317,7 @@ test("online.mjs: 터널 없이도 뜨고, 잘못된 옵션과 없는 cloudflare
 
 function projectCopy(t, buildScript) {
   const directory = mkdtempSync(join(tmpdir(), "ramen-project-"));
-  for (const entry of ["server.js", "room.js", "shared", "scripts"])
+  for (const entry of ["server.js", "room.js", "alley.js", "shared", "scripts"])
     cpSync(join(root, entry), join(directory, entry), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(directory, "node_modules"));
   writeFileSync(join(directory, "build.mjs"), buildScript);

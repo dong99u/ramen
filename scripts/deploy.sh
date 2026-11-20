@@ -1,6 +1,9 @@
 #!/bin/sh
 # Builds the image on a server from the HEAD commit and swaps the running container.
 # The container listens on the server's loopback only; a reverse proxy in front adds HTTPS.
+# The alley's memory (tonight's bowls, each cart's stack) lives in the named volume
+# bambi-ramen-data and so outlives the swap; the old container is stopped, not killed,
+# so that it writes its last changes first.
 #
 #   scripts/deploy.sh <ssh-host> [port]
 set -eu
@@ -15,9 +18,11 @@ fi
 
 git archive --format=tar HEAD | ssh "$host" "docker build -q -t bambi-ramen:$sha -"
 ssh "$host" "
+  docker stop -t 5 bambi-ramen >/dev/null 2>&1
   docker rm -f bambi-ramen >/dev/null 2>&1
   docker run -d --name bambi-ramen --restart unless-stopped \
     --memory 512m --cpus 1 --pids-limit 256 --log-opt max-size=10m --log-opt max-file=3 \
+    -v bambi-ramen-data:/data \
     -p 127.0.0.1:$port:4173 bambi-ramen:$sha >/dev/null || exit 1
   for try in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1

@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dishIds } from "../shared/dishes.js";
+import { createRoom, snapshot } from "../shared/room-core.js";
 import {
   cleanName,
   createClockGap,
   defaultName,
+  inputFor,
   limits,
   parseClientMessage,
   parseRoomCode,
@@ -37,7 +39,7 @@ test("JSON이 아니거나 모양이 틀린 메시지는 이유와 함께 거절
     assert.deepEqual(parseClientMessage(raw), { ok: false, code: "json" }, raw);
   for (const value of [null, 7, "bye", true, [], [{ type: "bye" }]])
     rejected(value, "shape");
-  for (const type of [undefined, 3, "", "fly", "__proto__", "constructor", "toString", "join", "tick", "leave"])
+  for (const type of [undefined, 3, "", "fly", "__proto__", "constructor", "toString", "join", "tick", "leave", "alley", "away", "news"])
     rejected({ type }, "type");
   assert.deepEqual(parseClientMessage(Buffer.from([0xff, 0xfe, 0x00])), {
     ok: false,
@@ -265,6 +267,45 @@ test("서버와 손님이 만드는 메시지는 서로의 검사기를 통과�
   );
   assert.equal(parseServerMessage("nope"), null);
   assert.equal(parseServerMessage("[1]"), null);
+});
+
+test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메시지에 실리고, 손님 메시지로는 만들 수 없다", () => {
+  const alley = {
+    cart: 2,
+    chain: [
+      { cart: 1, guests: 6 },
+      { cart: 2, guests: 3 },
+    ],
+    capacity: 6,
+    open: 5,
+    bowls: 37,
+    yesterday: 212,
+    top: { dish: "miso", count: 12 },
+    night: 20777,
+  };
+  const room = createRoom({ code: "lane-2" });
+  const welcome = (extra) =>
+    toClient.welcome({
+      id: "abc123def4",
+      room: room.code,
+      resumed: false,
+      moved: true,
+      rules: room.rules,
+      state: snapshot(room),
+      ...extra,
+    });
+  assert.deepEqual(parseServerMessage(JSON.stringify(toClient.alley(alley))), {
+    type: "alley",
+    alley,
+  });
+  assert.deepEqual(welcome({ alley }).alley, alley);
+  assert.equal(welcome().alley, null, "골목을 모르는 서버의 인사에는 비어 있다");
+  assert.ok(JSON.stringify(toClient.alley(alley)).length < 256);
+  assert.deepEqual(
+    Object.keys(inputFor),
+    ["hello", "move", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 네 가지뿐이다",
+  );
 });
 
 test("걸음에 찍힌 손님 시계는 가장 빨리 도착한 메시지를 기준으로 서버 시각이 된다", () => {

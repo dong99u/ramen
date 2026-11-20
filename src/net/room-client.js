@@ -73,12 +73,18 @@ export function connectRoom(options = {}) {
     id: randomText(10),
   };
 
-  const listeners = { state: new Set(), event: new Set(), status: new Set() };
+  const listeners = {
+    state: new Set(),
+    event: new Set(),
+    status: new Set(),
+    alley: new Set(),
+  };
   const tracks = new Map();
 
   let wantedRoom = roomCodeFor(options.room);
   let status = "connecting";
   let state = emptyState();
+  let alley = null;
   let ownId = null;
   let rules = publicRules(createRoom().rules);
   let link = null;
@@ -149,6 +155,12 @@ export function connectRoom(options = {}) {
     if (self()?.stool != null) pose = sentPose = null;
     record(next);
     emit("state", state);
+  }
+
+  function applyAlley(next) {
+    if (alley === next) return;
+    alley = next;
+    emit("alley", alley);
   }
 
   function announce(event) {
@@ -236,6 +248,7 @@ export function connectRoom(options = {}) {
     stampOffset = playOffset = null;
     tracks.clear();
     local = mine;
+    applyAlley(null);
     receive(hello());
     playedAlone = true;
     mine.timer = setInterval(
@@ -344,6 +357,7 @@ export function connectRoom(options = {}) {
       tracks.clear();
       sentPose = null;
       setStatus("online");
+      applyAlley(message.alley ?? null);
       applyState(message.state);
       if (message.moved)
         announce({
@@ -352,11 +366,13 @@ export function connectRoom(options = {}) {
           t: message.serverTime,
           from: asked,
           room: message.room,
+          cart: message.alley?.cart ?? null,
         });
       watch(mine);
       flushMove();
     },
     state: (message) => applyState(message.state),
+    alley: (message) => applyAlley(message.alley ?? null),
     event: (message) => announce(message.event),
     pong(message) {
       const latency = clock() - message.t;
@@ -461,6 +477,9 @@ export function connectRoom(options = {}) {
     },
     get status() {
       return status;
+    },
+    get alley() {
+      return alley;
     },
     get room() {
       return status === "online" ? state.room : null;
