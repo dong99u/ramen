@@ -1,0 +1,116 @@
+/**
+ * What a visit tells PostHog. Each room event of this guest's own maps to one
+ * analytics event; what anyone typed, and anyone else's events, never leave.
+ * The library is its own chunk, fetched beside the models when the page opens,
+ * so a visitor who leaves during loading still counts as a visit.
+ */
+
+const KEY = "phc_tPFaFd9kqHzzY4pFpn2YZXJjZvLK6xqKQYFte7586DyX";
+const HOST = "https://us.i.posthog.com";
+const PERF_EVERY_MS = 60000;
+
+/** Room event kind → [analytics event, its properties]. `view` is the room as this page sees it. */
+const fromRoom = {
+  joined: (event, view) => ["joined_cart", { others: view.guests - 1, carried: event.carried }],
+  sat: () => ["sat", {}],
+  ordered: (event) => ["ordered", { dish: event.dish, ahead: event.ahead }],
+  finished: (event) => ["ate", { dish: event.dish }],
+  waited: (event) => ["queued", { place: event.place }],
+  unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
+  played: (event) => ["played", { play: event.play, with_other: Boolean(event.to) }],
+  said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
+  went: () => ["changed_cart", {}],
+};
+
+/** The analytics event a room event makes for the guest `myId`, or null. */
+export function eventFor(event, myId, view) {
+  if (event.id !== myId || !Object.hasOwn(fromRoom, event.kind)) return null;
+  return fromRoom[event.kind](event, view);
+}
+
+/** Tracking runs on the public site only, unless the address asks with ?track=1 or ?track=0. */
+export function wantsTracking({ search, hostname, prod, webdriver }) {
+  const asked = new URLSearchParams(search).get("track");
+  if (asked !== null) return asked === "1";
+  const local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(hostname);
+  return prod && !webdriver && !local;
+}
+
+function gpuName(gl) {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+}
+
+/**
+ * `canvas` records the alley itself into the replay, one frame a second. That
+ * needs the renderer to keep each frame (preserveDrawingBuffer) and uploads
+ * about 3.5 MB a minute at 1280×800, so phones leave it out and replay the HUD only.
+ */
+export function createAnalytics({ enabled, canvas = false }) {
+  const queue = [];
+  let posthog = null;
+
+  function capture(name, props = {}) {
+    if (!enabled) return;
+    if (posthog) posthog.capture(name, props);
+    else queue.push([name, props]);
+  }
+
+  async function load() {
+    if (!enabled || posthog) return;
+    try {
+      ({ default: posthog } = await import("posthog-js"));
+    } catch {
+      enabled = false;
+      return;
+    }
+    posthog.init(KEY, {
+      api_host: HOST,
+      person_profiles: "always",
+      capture_exceptions: true,
+      session_recording: {
+        maskAllInputs: true,
+        captureCanvas: { recordCanvas: canvas, canvasFps: 1, canvasQuality: "0.3" },
+      },
+    });
+    for (const [name, props] of queue.splice(0)) posthog.capture(name, props);
+  }
+
+  return {
+    capture,
+    load,
+    recordsCanvas: enabled && canvas,
+
+    loaded({ startedAt, tier, firstTier, phone, gl }) {
+      capture("alley_loaded", {
+        load_ms: Math.round(performance.now() - startedAt),
+        tier,
+        first_tier: firstTier,
+        phone,
+        gpu: gpuName(gl),
+      });
+    },
+
+    failed(error) {
+      capture("load_failed", { error: String(error?.message ?? error).slice(0, 200) });
+    },
+
+    /** Follows one room connection: this guest's own events, and the moments it drops. */
+    watch(client) {
+      client.on("event", (event) => {
+        const made = eventFor(event, client.id, { guests: client.state?.guests.length ?? 1 });
+        if (made) capture(...made);
+      });
+      client.on("status", (status) => {
+        if (status === "offline") capture("went_offline");
+      });
+    },
+
+    /** One frame-rate sample a minute while the guest plays and the page is in view. */
+    sampleFps({ fps, tier, playing }) {
+      setInterval(() => {
+        if (playing() && !document.hidden) capture("fps_sample", { fps: fps(), tier: tier() });
+      }, PERF_EVERY_MS);
+    },
+  };
+}

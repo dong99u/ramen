@@ -1,4 +1,5 @@
 import "./style.css";
+import { createAnalytics, wantsTracking } from "./analytics.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
@@ -18,7 +19,18 @@ import {
 import { createGame } from "./game.js";
 import { createHud } from "./hud/hud.js";
 
+const bootAt = performance.now();
 const params = new URLSearchParams(location.search);
+const analytics = createAnalytics({
+  canvas: !isPhone(),
+  enabled: wantsTracking({
+    search: location.search,
+    hostname: location.hostname,
+    prod: import.meta.env.PROD,
+    webdriver: navigator.webdriver,
+  }),
+});
+analytics.load();
 const base = import.meta.env.BASE_URL ?? "/";
 const audio = createAudio({ base, onState: () => renderSound() });
 let game = null;
@@ -63,6 +75,8 @@ const hud = createHud({
   async onStart({ name, look }) {
     if (!muted) audio.unlock().then(renderSound);
     game.start({ name, look, room, url: params.get("server") ?? undefined, calm: hud.calm });
+    analytics.watch(game.client);
+    analytics.capture("entered", { invited: params.has("room"), calm: hud.calm });
     boot.stage = "play";
     renderSound();
   },
@@ -113,6 +127,7 @@ const hud = createHud({
     } catch {
       copied = copyByHand(link.href);
     }
+    analytics.capture("invite_copied", { copied });
     if (copied) hud.toast("초대 링크를 복사했어요. 친구에게 보내 보세요.");
     else hud.toast(link.href, { pick: true });
   },
@@ -124,6 +139,7 @@ function renderSound() {
 renderSound();
 
 const engine = createEngine(document.getElementById("world"), {
+  keepFrame: analytics.recordsCanvas,
   onContext(lost) {
     hud.setNotice(
       lost ? "화면을 다시 그리는 중이에요.\n잠시 뒤에도 그대로면 새로고침해 주세요." : null,
@@ -259,6 +275,14 @@ async function main() {
   hud.setLoading(1, "어서 오세요.");
   hud.showStart();
   boot.stage = "start";
+  analytics.loaded({
+    startedAt: bootAt,
+    tier: engine.tier,
+    firstTier: start,
+    phone: isPhone(),
+    gl: engine.renderer.getContext(),
+  });
+  analytics.sampleFps({ fps: () => fps, tier: () => engine.tier, playing: () => game.started });
 
   let last = performance.now();
   let time = 0;
@@ -293,6 +317,7 @@ main().catch((error) => {
   console.error(error);
   boot.stage = "error";
   boot.error = String(error?.message ?? error);
+  analytics.failed(error);
   hud.showError(
     "골목을 불러오지 못했어요.\n" + boot.error + "\n\n새로고침해 다시 시도해 주세요.",
   );
