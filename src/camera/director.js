@@ -116,6 +116,8 @@ export function createDirector({ engine, world }) {
   let shoulder = 0;
   let shoulderSide = 1;
   let closeUp = 0;
+  const look = { yaw: 0, pitch: 0 };
+  let looking = false;
 
   function portrait() {
     return camera.aspect < 0.8;
@@ -320,6 +322,27 @@ export function createDirector({ engine, world }) {
     peek(dt, scene, 0.5, 0.3, 0.3);
   }
 
+  /**
+   * 시선: what the view from a stool says about where the guest looks. What a
+   * view frames by itself (the menu, the owner, the bowl) is straight ahead.
+   * The look is what the guest adds to it: the drag, and in the neighbour view
+   * the turn from the stool toward what that view aims at. A neighbour's face
+   * is level with the guest's own, so up and down is the drag there too. The
+   * close-up already looks down into the bowl and its drag only lifts the view
+   * back to level, so there only the turn to the side counts.
+   */
+  function readLook(scene) {
+    looking = scene.mode === "seat" || scene.mode === "bowl" || scene.mode === "glance";
+    if (!looking) return;
+    look.yaw = peekYaw;
+    look.pitch = scene.mode === "bowl" ? 0 : -peekPitch;
+    if (scene.mode !== "glance") return;
+    const anchor = scene.seat;
+    const bearing =
+      Math.atan2(shot.target.x - anchor.position.x, shot.target.z - anchor.position.z) - anchor.yaw;
+    look.yaw = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+  }
+
   function propose(dt, t, scene) {
     if (scene.mode === "portrait") portraitShot(scene);
     else if (scene.mode === "follow") follow(dt, scene);
@@ -337,6 +360,14 @@ export function createDirector({ engine, world }) {
     },
     get blending() {
       return blend < 1;
+    },
+    /**
+     * Where the seated guest looks, as a turn of the head from facing the
+     * counter: radians, yaw toward the guest's left and pitch down. Null in a
+     * view that is not from a stool.
+     */
+    get look() {
+      return looking ? look : null;
     },
     /** True on a portrait screen, where neighbours never fit beside the guest's own bowl. */
     get tall() {
@@ -366,6 +397,7 @@ export function createDirector({ engine, world }) {
         first = false;
       }
       propose(dt, t, scene);
+      readLook(scene);
       if (blend >= 1) smoothTarget.lerp(shot.target, Math.min(1, dt * 12));
       else smoothTarget.copy(shot.target);
       matrix.lookAt(shot.position, smoothTarget, up);

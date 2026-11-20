@@ -26,7 +26,7 @@ import {
   hushed,
   leftBowl,
 } from "./present/tables.js";
-import { glances } from "./present/gaze.js";
+import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -778,6 +778,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       sceneView.insets = hud.insets();
     }
     director.update(dt, t, sceneView);
+    if (seated && director.look) client.gaze(gazeToSteps(director.look));
 
     const focus = sceneView.avatar.position;
     followSky(dt);

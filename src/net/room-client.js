@@ -1,4 +1,5 @@
 import {
+  clampGaze,
   createRoom,
   emptyState,
   reduce,
@@ -26,6 +27,7 @@ export { phrases };
 export const defaultTuning = Object.freeze({
   delayMs: 120,
   moveMs: 1000 / tickHz,
+  gazeMs: 250,
   trailMs: 30,
   offlineAfterMs: 3500,
   retryMinMs: 500,
@@ -51,6 +53,8 @@ const samePose = (a, b) =>
   a.z === b.z &&
   a.yaw === b.yaw &&
   a.moving === b.moving;
+const sameGaze = (a, b) => a.yaw === b.yaw && a.pitch === b.pitch;
+const gazeOf = (guest) => clampGaze(guest?.gaze?.[0], guest?.gaze?.[1]);
 
 function endpoint(url, room) {
   const page = globalThis.location?.href;
@@ -101,6 +105,11 @@ export function connectRoom(options = {}) {
   let sentPose = null;
   let movedAt = -Infinity;
   let moveTimer = null;
+  let wantedGaze = null;
+  let sentGaze = gazeOf(null);
+  let gazedAt = -Infinity;
+  let gazeTimer = null;
+  let seatedAt;
   let stampOffset = null;
   let stampGap = createClockGap();
   let serverSkew = wallClock() - clock();
@@ -153,7 +162,14 @@ export function connectRoom(options = {}) {
 
   function applyState(next) {
     state = next;
-    if (self()?.stool != null) pose = sentPose = null;
+    const me = self();
+    if (me?.stool != null) pose = sentPose = null;
+    // The room forgets a look when the guest sits down or stands up, and a
+    // room just joined may hold an older one: what it says is what was sent.
+    if (seatedAt !== (me?.stool ?? null)) {
+      seatedAt = me?.stool ?? null;
+      sentGaze = gazeOf(me);
+    }
     record(next);
     emit("state", state);
   }
@@ -248,6 +264,7 @@ export function connectRoom(options = {}) {
     stampGap = createClockGap();
     stampOffset = playOffset = null;
     tracks.clear();
+    seatedAt = undefined;
     local = mine;
     applyAlley(null);
     receive(hello());
@@ -279,6 +296,16 @@ export function connectRoom(options = {}) {
     if (!post(toServer.move({ ...pose, t: Math.round(posedAt) }))) return;
     sentPose = pose;
     movedAt = clock();
+  }
+
+  function flushGaze() {
+    clearTimeout(gazeTimer);
+    gazeTimer = null;
+    if (!wantedGaze || sameGaze(wantedGaze, sentGaze) || self()?.stool == null)
+      return;
+    if (!post(toServer.gaze(wantedGaze))) return;
+    sentGaze = wantedGaze;
+    gazedAt = clock();
   }
 
   function goOffline() {
@@ -357,6 +384,7 @@ export function connectRoom(options = {}) {
       stampOffset = playOffset = null;
       tracks.clear();
       sentPose = null;
+      seatedAt = undefined;
       setStatus("online");
       applyAlley(message.alley ?? null);
       applyState(message.state);
@@ -371,6 +399,7 @@ export function connectRoom(options = {}) {
         });
       watch(mine);
       flushMove();
+      flushGaze();
     },
     state: (message) => applyState(message.state),
     alley: (message) => applyAlley(message.alley ?? null),
@@ -511,6 +540,18 @@ export function connectRoom(options = {}) {
       if (wait <= 0) return flushMove();
       moveTimer ??= setTimeout(flushMove, wait + tuning.trailMs);
     },
+    /**
+     * 시선: where the seated guest looks, in the room's steps. It is sent when
+     * it changes and at most once every `gazeMs`; the last one always arrives.
+     */
+    gaze(next) {
+      wantedGaze = clampGaze(next.yaw, next.pitch);
+      if (sameGaze(wantedGaze, sentGaze)) return;
+      const wait = gazedAt + tuning.gazeMs - clock();
+      if (wait <= 0) return flushGaze();
+      gazeTimer ??= setTimeout(flushGaze, wait);
+      gazeTimer.unref?.();
+    },
     act(action, payload) {
       flushMove();
       if (post(toServer.act(action, payload))) return;
@@ -533,7 +574,7 @@ export function connectRoom(options = {}) {
       sayGoodbye();
       closed = true;
       globalThis.removeEventListener?.("pagehide", sayGoodbye);
-      for (const timer of [retryTimer, offlineTimer, moveTimer])
+      for (const timer of [retryTimer, offlineTimer, moveTimer, gazeTimer])
         clearTimeout(timer);
       unlink();
       stopLocal();

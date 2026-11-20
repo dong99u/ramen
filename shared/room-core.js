@@ -206,6 +206,23 @@ function pushOut(rect, spot) {
   return { ...spot, [axis]: edge };
 }
 
+/**
+ * 시선: where a seated guest looks, counted in steps of `degrees` from facing
+ * the counter. Yaw is positive toward the guest's left and pitch is positive
+ * downward; `yaw`, `up` and `down` are the steps a neck can go.
+ */
+export const gazeSteps = Object.freeze({ degrees: 5, yaw: 12, up: 5, down: 5 });
+const ahead = Object.freeze({ yaw: 0, pitch: 0 });
+
+// `|| 0` because a small turn to the right rounds to -0, and the room keeps one zero.
+const wholeSteps = (value, low, high) =>
+  Number.isFinite(value) ? clamp(Math.round(value), low, high) || 0 : 0;
+
+export const clampGaze = (yaw, pitch) => ({
+  yaw: wholeSteps(yaw, -gazeSteps.yaw, gazeSteps.yaw),
+  pitch: wholeSteps(pitch, -gazeSteps.up, gazeSteps.down),
+});
+
 export function clampToWalk(x, z) {
   let best = null;
   let bestGap = Infinity;
@@ -270,12 +287,14 @@ function seat(room, guest, stool) {
     yaw: seatYaw,
     moving: false,
     posedAt: room.now,
+    gaze: ahead,
   });
 }
 
 function release(room, guest) {
   if (guest.stool !== null) room.stools[guest.stool] = null;
   guest.stool = null;
+  guest.gaze = ahead;
   guest.newsAt = Infinity;
   room.queue = room.queue.filter((id) => id !== guest.id);
   const { owner } = room;
@@ -495,6 +514,7 @@ const handlers = {
       yaw: input.at?.yaw ?? seatYaw,
       moving: false,
       stool: null,
+      gaze: ahead,
       visit: freshVisit(),
       near: false,
       greetedAt: -Infinity,
@@ -546,6 +566,16 @@ const handlers = {
     Object.assign(guest, next);
     touch(room);
     greetOnApproach(room, guest, events);
+  },
+
+  /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */
+  gaze(room, input) {
+    const guest = room.guests.get(input.id);
+    if (!guest || guest.stool === null) return;
+    const next = clampGaze(input.yaw, input.pitch);
+    if (next.yaw === guest.gaze.yaw && next.pitch === guest.gaze.pitch) return;
+    guest.gaze = next;
+    touch(room);
   },
 
   act(room, input, events) {
@@ -733,6 +763,10 @@ export function snapshot(room) {
       t: round(guest.posedAt),
       stool: guest.stool,
       visit: { ...guest.visit },
+      // Most guests look straight ahead most of the time, and that is sent as nothing at all.
+      ...(guest.gaze.yaw || guest.gaze.pitch
+        ? { gaze: [guest.gaze.yaw, guest.gaze.pitch] }
+        : null),
     })),
     stools: [...room.stools],
     owner: { ...room.owner },

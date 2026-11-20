@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dishes, dishIds, fullBowl } from "../shared/dishes.js";
+import { toClient } from "../shared/protocol.js";
 import {
+  clampGaze,
   createRoom,
   defaultRules,
+  gazeSteps,
   newsFor,
   newsTopics,
   phrases,
@@ -597,6 +600,83 @@ test("걷기는 골목과 포장마차 앞마당 안으로 제한되고 앉아 �
   const seated = c.guest("ha");
   assert.deepEqual(c.move("ha", 3, 3), []);
   assert.deepEqual(c.guest("ha"), seated);
+});
+
+test("시선은 5도 걸음으로 세고 목이 닿는 데까지만 간다", () => {
+  const { yaw, up, down } = gazeSteps;
+  assert.equal(gazeSteps.degrees, 5);
+  assert.ok(yaw * gazeSteps.degrees < 90, "어깨를 넘어가면 안 된다");
+  const table = [
+    [0, 0, { yaw: 0, pitch: 0 }, "정면"],
+    [3, -2, { yaw: 3, pitch: -2 }, "닿는 곳은 그대로"],
+    [-yaw, down, { yaw: -yaw, pitch: down }, "오른쪽 끝, 가장 아래"],
+    [yaw, -up, { yaw, pitch: -up }, "왼쪽 끝, 가장 위"],
+    [yaw + 1, down + 1, { yaw, pitch: down }, "한 걸음 넘으면 끝에서 멈춘다"],
+    [-400, -400, { yaw: -yaw, pitch: -up }, "한참 넘어도 끝에서 멈춘다"],
+    [2.4, 2.6, { yaw: 2, pitch: 3 }, "걸음 사이는 가까운 걸음으로"],
+    [-0.4, -0.2, { yaw: 0, pitch: 0 }, "반 걸음이 안 되면 정면이고, 0은 하나뿐이다"],
+    [NaN, Infinity, { yaw: 0, pitch: 0 }, "수가 아니거나 끝이 없으면 정면"],
+    [undefined, "3", { yaw: 0, pitch: 0 }, "없는 값과 글자도 정면"],
+  ];
+  for (const [side, tilt, expected, why] of table)
+    assert.deepEqual(clampGaze(side, tilt), expected, why);
+});
+
+test("앉은 손님의 시선은 스냅숏에 실려 모두에게 가고, 정면을 보거나 일어서면 사라진다", () => {
+  const c = cart();
+  c.arrive("ha", 1);
+  c.arrive("ru", 2);
+  const gaze = (id, yaw, pitch) => c.feed({ type: "gaze", id, yaw, pitch }, 100);
+
+  assert.deepEqual(gaze("ha", -9, 2), [], "시선은 이벤트가 아니라 상태다");
+  assert.deepEqual(c.guest("ha").gaze, [-9, 2]);
+  assert.equal("gaze" in c.guest("ru"), false, "정면을 보는 손님에게는 아무것도 붙지 않는다");
+  const rev = c.room.rev;
+  gaze("ha", -9, 2);
+  assert.equal(c.room.rev, rev, "같은 시선을 다시 보내도 스냅숏은 다시 나가지 않는다");
+  gaze("ha", -99, 99);
+  assert.deepEqual(c.guest("ha").gaze, [-gazeSteps.yaw, gazeSteps.down], "방이 목이 닿는 데까지로 줄인다");
+  c.serve("mi", "miso", 4);
+  c.act("mi", "eat");
+  assert.deepEqual(c.guest("ha").gaze, [-gazeSteps.yaw, gazeSteps.down], "다른 손님이 무엇을 해도 그대로다");
+  gaze("ha", 0, 0);
+  assert.equal("gaze" in c.guest("ha"), false, "정면으로 돌아오면 사라진다");
+
+  gaze("ha", 12, 0);
+  assert.deepEqual(c.guest("ha").gaze, [12, 0]);
+  c.act("ha", "stand");
+  assert.equal("gaze" in c.guest("ha"), false, "일어서면 사라진다");
+  const standing = c.room.rev;
+  gaze("ha", 12, 0);
+  assert.equal(c.room.rev, standing, "서 있는 손님의 시선은 받지 않는다");
+  c.act("ha", "sit", { stool: 1 });
+  assert.equal(c.guest("ha").stool, 1);
+  assert.equal("gaze" in c.guest("ha"), false, "다시 앉아도 예전 시선은 남아 있지 않다");
+
+  gaze("ru", 6, -1);
+  c.feed({ type: "leave", id: "ru" });
+  assert.deepEqual(gaze("ru", 6, -1), [], "떠난 손님의 시선은 버린다");
+  assert.deepEqual(gaze("nobody", 6, -1), []);
+});
+
+test("시선이 스냅숏에 더하는 것은 고개를 돌린 손님 한 명에 16바이트까지고, 정면을 보면 0이다", () => {
+  const sized = (count) => {
+    const c = cart({ capacity: count });
+    for (let n = 0; n < count; n += 1) {
+      if (n < world.stoolCount) c.sitNow("g" + n, n);
+      else c.join("g" + n);
+    }
+    const bytes = () => Buffer.byteLength(JSON.stringify(toClient.state(c.view)));
+    const all = (yaw, pitch) => {
+      for (const { id } of c.view.guests) c.feed({ type: "gaze", id, yaw, pitch });
+      return bytes();
+    };
+    assert.equal(c.view.guests.length, count);
+    const base = bytes();
+    return [all(-12, 0) - base, all(-12, -5) - base, all(0, 0) - base];
+  };
+  assert.deepEqual(sized(6), [6 * 15, 6 * 16, 0], "여섯 명이 모두 앉아 옆을 볼 때");
+  assert.deepEqual(sized(12), [6 * 15, 6 * 16, 0], "열두 명이어도 의자는 여섯이고, 서 있는 손님은 시선을 보내지 않는다");
 });
 
 test("걸음의 시각은 보낸 쪽 시각을 따르되 앞뒤가 뒤집히거나 미래로 가지 않는다", () => {

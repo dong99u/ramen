@@ -297,6 +297,57 @@ test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹�
   assert.equal((await eighth.sit(0)).stool, 2, "빈 의자는 떠난 손님의 자리뿐");
 });
 
+test("앉은 손님이 옆자리를 보면 같은 포장마차의 모두가 그 시선을 받고, 일어서면 사라진다", async (t) => {
+  const cart = await openCart(t);
+  const [looker, neighbour, passerby] = await Promise.all(
+    ["보는", "옆", "서"].map((name) => cart.enter({ room: "gaze", name })),
+  );
+  const other = await cart.enter({ room: "elsewhere" });
+  await looker.sit(2);
+  await neighbour.sit(3);
+  const everyone = [looker, neighbour, passerby];
+  const gazeSeen = (g) => g.seen(looker.id)?.gaze ?? null;
+  const allSee = (wanted, label) =>
+    Promise.all(
+      everyone.map((g) =>
+        g.until(() => JSON.stringify(gazeSeen(g)) === JSON.stringify(wanted), `${label} (${g.id})`),
+      ),
+    );
+
+  await Promise.all(everyone.map((g) => g.event("sat", neighbour.id)));
+  const eventsBefore = everyone.map((g) => g.events.length);
+  looker.send({ type: "gaze", yaw: -12, pitch: 1 });
+  await allSee([-12, 1], "오른쪽 옆자리 보기");
+  assert.equal(neighbour.seen(neighbour.id).gaze, undefined, "보는 손님의 시선만 바뀐다");
+  assert.equal(passerby.seen(neighbour.id).gaze, undefined);
+
+  looker.send({ type: "gaze", yaw: 500, pitch: -500 });
+  await allSee([12, -5], "목이 닿는 데까지만");
+  looker.send({ type: "gaze", yaw: 1.5, pitch: 0 });
+  await looker.until(() => looker.errors.includes("gaze"), "걸음 사이의 값은 거절");
+  await cart.settle(...everyone);
+  assert.deepEqual(gazeSeen(neighbour), [12, -5], "거절된 메시지는 시선을 바꾸지 않는다");
+
+  passerby.send({ type: "gaze", yaw: 6, pitch: 0 });
+  await cart.settle(...everyone);
+  assert.equal(looker.seen(passerby.id).gaze, undefined, "서 있는 손님의 시선은 실리지 않는다");
+
+  looker.send({ type: "gaze", yaw: 0, pitch: 0 });
+  await allSee(null, "정면으로 돌아옴");
+  looker.send({ type: "gaze", yaw: 9, pitch: 0 });
+  await allSee([9, 0], "왼쪽 보기");
+  looker.act("stand");
+  await looker.event("stood");
+  await allSee(null, "일어서면 사라짐");
+  assert.deepEqual(
+    everyone.map((g, n) => g.events.slice(eventsBefore[n]).map((event) => event.kind)),
+    [["stood"], ["stood"], ["stood"]],
+    "시선은 이벤트로 오지 않는다",
+  );
+  await cart.settle(other);
+  assert.ok(other.state.guests.every((entry) => entry.gaze === undefined), "다른 포장마차에는 가지 않는다");
+});
+
 test("방 코드가 다르면 서로 보이지 않고, 빈 방은 사라진다", async (t) => {
   const cart = await openCart(t);
   const a = await cart.enter({ name: "가", room: "alpha" });
@@ -573,6 +624,28 @@ test("끊긴 손님은 잠시 자리를 지키다가 같은 토큰으로 돌아�
   const stranger = await cart.enter({ token: first.token, room: watcher.room });
   assert.equal(stranger.welcome.resumed, false, "기다림이 끝난 뒤에는 새 손님이다");
   assert.equal(stranger.seen().visit.phase, "street");
+});
+
+test("옆자리를 보다가 끊긴 손님은 자리를 지키는 동안 정면을 보고, 돌아오면 다시 본다", async (t) => {
+  const cart = await openCart(t, { graceMs: 900 });
+  const neighbour = await cart.enter({ name: "옆자리" });
+  const looker = await cart.enter({ name: "보는 손님", room: neighbour.room });
+  await looker.sit(2);
+  await neighbour.sit(3);
+  const seen = () => neighbour.seen(looker.id);
+  looker.send({ type: "gaze", yaw: -12, pitch: 1 });
+  await neighbour.until(() => String(seen().gaze) === "-12,1", "옆자리 보기");
+
+  looker.ws.terminate();
+  await neighbour.until(() => seen() && seen().gaze === undefined, "끊기자마자 정면", 400);
+  assert.equal(neighbour.state.stools[2], looker.id, "자리는 남아 있다");
+  assert.deepEqual(neighbour.of("left", looker.id), []);
+
+  const back = await cart.enter({ token: looker.token });
+  assert.equal(back.welcome.resumed, true);
+  assert.equal(back.seen().gaze, undefined, "돌아온 손님도 방이 시선을 잊은 것을 안다");
+  back.send({ type: "gaze", yaw: -12, pitch: 1 });
+  await neighbour.until(() => String(seen().gaze) === "-12,1", "돌아와서 다시 보기");
 });
 
 test("적은 말은 같은 포장마차의 손님에게만, 다듬고 가린 글로 들린다", async (t) => {

@@ -163,6 +163,36 @@ test("걷기는 유한한 좌표와 방향, 참거짓 값만 받는다", () => {
   );
 });
 
+test("시선은 옆으로 몇 걸음, 위아래로 몇 걸음인지 정수 두 개만 받는다", () => {
+  const table = [
+    [{ yaw: 0, pitch: 0 }, null, "정면"],
+    [{ yaw: -12, pitch: 5 }, null, "오른쪽 끝, 아래"],
+    [{ yaw: 9, pitch: -3 }, null, "왼쪽, 위"],
+    [{ yaw: 400, pitch: -400 }, null, "목이 닿지 않는 곳은 방이 줄인다"],
+    [{ yaw: 2.5, pitch: 0 }, "gaze", "걸음 사이의 값"],
+    [{ yaw: 0, pitch: 0.1 }, "gaze", "걸음 사이의 값"],
+    [{ yaw: "3", pitch: 0 }, "gaze", "글자"],
+    [{ yaw: null, pitch: 0 }, "gaze", "빈 값"],
+    [{ yaw: 3 }, "gaze", "위아래가 없음"],
+    [{ pitch: 3 }, "gaze", "옆이 없음"],
+    [{ yaw: [3], pitch: 0 }, "gaze", "배열"],
+    [{}, "gaze", "아무것도 없음"],
+  ];
+  for (const [look, code, why] of table) {
+    const message = { type: "gaze", ...look };
+    if (code) rejected(message, code);
+    else assert.deepEqual(accepted({ ...message, x: 9, text: "덤" }), message, why);
+  }
+  for (const number of ["1e999", "-1e999"])
+    assert.deepEqual(parseClientMessage(`{"type":"gaze","yaw":${number},"pitch":0}`), {
+      ok: false,
+      code: "gaze",
+    });
+  const widest = JSON.stringify(toServer.gaze({ yaw: -12, pitch: -5 }));
+  assert.equal(widest, '{"type":"gaze","yaw":-12,"pitch":-5}');
+  assert.ok(widest.length <= 40, "시선 메시지는 40바이트를 넘지 않는다");
+});
+
 test("행동은 손님이 할 수 있는 여섯 가지뿐이고 의자와 메뉴 범위를 지킨다", () => {
   for (const action of ["order", "eat", "again", "stand"])
     assert.deepEqual(accepted({ type: "act", action, dish: "x", stool: 99 }), {
@@ -276,6 +306,11 @@ test("서버와 손님이 만드는 메시지는 서로의 검사기를 통과�
     moving: false,
     t: 9,
   });
+  assert.deepEqual(accepted(toServer.gaze({ yaw: -12, pitch: 3 })), {
+    type: "gaze",
+    yaw: -12,
+    pitch: 3,
+  });
   assert.deepEqual(accepted(toServer.act("sit", { stool: 2 })), {
     type: "act",
     action: "sit",
@@ -328,8 +363,8 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   assert.ok(JSON.stringify(toClient.alley(alley)).length < 256);
   assert.deepEqual(
     Object.keys(inputFor),
-    ["hello", "move", "act", "say"],
-    "손님 메시지에서 만들어지는 방 입력은 네 가지뿐이다",
+    ["hello", "move", "gaze", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 다섯 가지뿐이다",
   );
 });
 

@@ -394,6 +394,7 @@ export function attachRoom(server, options = {}) {
       const at = poseTime(msg, config.now(), conn.gapOf);
       feed(conn.seat.hall, inputFor.move(msg, conn.seat.id, at));
     },
+    gaze: relay,
     act: relay,
     say: (conn, msg) =>
       feed(conn.seat.hall, { ...inputFor.say(msg, conn.seat.id), from: conn.address }),
@@ -450,6 +451,9 @@ export function attachRoom(server, options = {}) {
         yaw: guest.yaw,
         moving: false,
       });
+    // Nobody is behind those eyes while the stool is held. The page that
+    // comes back reads this in its welcome and sends its look again.
+    feed(seat.hall, { type: "gaze", id: seat.id, yaw: 0, pitch: 0 });
     seat.graceTimer = setTimeout(drop, config.graceMs, seat);
     seat.graceTimer.unref();
   }

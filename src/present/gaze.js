@@ -10,9 +10,14 @@
 // Seat   { id, stool, eating, busy, sinceGlance }  a seated guest: in a bite, in a
 //        one-shot clip, and the seconds since their last glance began
 // Glance { guest, target: { head: id } | { bowl: stool }, delay, duration }
+// Turn   { yaw, pitch }  radians in the body's frame: yaw 0 is straight ahead and
+//        positive toward the guest's left, positive pitch is down
 import contract from "../../shared/contract.json" with { type: "json" };
+import { clampGaze, gazeSteps } from "../../shared/room-core.js";
 
 const { stoolX } = contract.world;
+const STEP = (gazeSteps.degrees * Math.PI) / 180;
+const AHEAD = Object.freeze({ yaw: 0, pitch: 0 });
 
 export const GAZE = {
   /** Seconds from one glance beginning until the same guest may begin another. */
@@ -23,6 +28,24 @@ export const GAZE = {
   neck: { yaw: 1.1, up: 0.45, down: 0.5 },
   /** Stiffness of the turn, 1/s. A full turn takes about half a second each way. */
   rate: 9,
+  /**
+   * Radians a second the head goes after the guest's own look. A look arrives
+   * a few times a second in steps, and can ask for the far shoulder at once:
+   * at this speed that swing takes a second and never looks thrown.
+   */
+  sweep: 3,
+  /**
+   * Radians from straight ahead within which a head that followed a look is
+   * back. A glance that began from further out would add its own swing to the
+   * one in progress and throw the head across both shoulders in one go.
+   */
+  home: 0.1,
+  /**
+   * A view that pans slower than the head sweeps arrives one step at a time
+   * with a wait between. A change of at most `reach` radians that comes within
+   * `wait` seconds of the one before is that pan going on.
+   */
+  pan: { reach: 2 * STEP, wait: 1.5 },
 };
 
 /**
@@ -119,4 +142,77 @@ export function springTo(state, goal, dt, rate = GAZE.rate) {
   state.value = goal + (offset + drive * dt) * decay;
   state.speed = (drive - rate * (offset + drive * dt)) * decay;
   return state;
+}
+
+/** The player's own look, a Turn, as the whole steps the room keeps: { yaw, pitch }. */
+export const gazeToSteps = (look) => clampGaze(look.yaw / STEP, look.pitch / STEP);
+
+/** A snapshot guest's `gaze` ([yaw, pitch] in steps, absent when straight ahead) as a Turn. */
+export function gazeTurn(steps) {
+  if (!steps) return AHEAD;
+  return { yaw: steps[0] * STEP, pitch: steps[1] * STEP };
+}
+
+/** `value` moved toward `goal` for `dt` seconds at the speed a head follows a look. */
+export function sweepTo(value, goal, dt, speed = GAZE.sweep) {
+  const reach = speed * dt;
+  const gap = goal - value;
+  return Math.abs(gap) <= reach ? goal : value + Math.sign(gap) * reach;
+}
+
+/**
+ * What followLook keeps of one head between frames: the Turn it has steered
+ * to, whether the look has the head (`on`), the look it is after (`aim`), the
+ * seconds since that look last changed and the speed it goes there at.
+ */
+export const steering = () => ({
+  yaw: 0,
+  pitch: 0,
+  on: false,
+  aim: AHEAD,
+  quiet: Infinity,
+  speed: GAZE.sweep,
+});
+
+/**
+ * Takes `steer` (from steering) after the guest's own look for `dt` seconds
+ * and returns it for as long as that look has the head: from the moment
+ * `wanted` leaves centre until the head is back there. Null while the guest
+ * looks straight ahead. It sets off from `head`, the Turn the head has now, so
+ * a look that takes over from a glance is one movement and not two.
+ */
+export function followLook(steer, wanted, head, dt) {
+  const away = wanted.yaw !== 0 || wanted.pitch !== 0;
+  if (away && !steer.on) {
+    steer.yaw = head.yaw;
+    steer.pitch = head.pitch;
+  }
+  if (wanted.yaw !== steer.aim.yaw || wanted.pitch !== steer.aim.pitch) {
+    const gap = Math.max(Math.abs(wanted.yaw - steer.yaw), Math.abs(wanted.pitch - steer.pitch));
+    const panning = gap <= GAZE.pan.reach && steer.quiet > 0 && steer.quiet <= GAZE.pan.wait;
+    // A step of a pan takes as long as it took to come, so the head is still
+    // on its way when the next one lands and does not nod once a step.
+    steer.speed = panning ? Math.min(GAZE.sweep, gap / steer.quiet) : GAZE.sweep;
+    steer.aim = { yaw: wanted.yaw, pitch: wanted.pitch };
+    steer.quiet = 0;
+  }
+  steer.quiet += dt;
+  steer.yaw = sweepTo(steer.yaw, wanted.yaw, dt, steer.speed);
+  steer.pitch = sweepTo(steer.pitch, wanted.pitch, dt, steer.speed);
+  const turned = steer.yaw !== 0 || steer.pitch !== 0;
+  const settling = steer.on && Math.hypot(head.yaw, head.pitch) > GAZE.home;
+  steer.on = away || turned || settling;
+  return steer.on ? steer : null;
+}
+
+/**
+ * The Turn the head goes to, out of everything that wants it. While a bite or
+ * a one-shot clip runs (`free` is false) the clip owns the head. Otherwise the
+ * guest's own `look` (from followLook) wins; a guest who looks straight ahead
+ * has none, which leaves the head to a `glance`, and with no glance to whoever
+ * the guest is listening to. Each of the three is a Turn or null.
+ */
+export function headGoal({ free, look, glance, listen }) {
+  if (!free) return AHEAD;
+  return look ?? glance ?? listen ?? AHEAD;
 }
