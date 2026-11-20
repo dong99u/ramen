@@ -1,17 +1,23 @@
 /**
- * The radio on the cart shelf. One playlist runs on the room's clock, so every
- * cart is on the same bar of the same song and a guest who arrives late joins
- * it mid-song. Songs are fetched one at a time, after the game has started,
- * and only one is ever held decoded: a stalled or failed download leaves the
- * radio quiet and nothing else waits for it.
+ * The background music. It plays through the whole visit at one level, in the
+ * alley and at the counter alike, and starts by itself once the start card is
+ * gone. The radio on the cart shelf is its excuse in the scene, but the sound
+ * is not placed there: from the far end of the alley a placed radio was a
+ * thread nobody could hear.
+ *
+ * One playlist runs on the room's clock, so every cart is on the same bar of
+ * the same song and a guest who arrives late joins it mid-song. Songs are
+ * fetched one at a time, after the game has started, and only one is ever held
+ * decoded: a stalled or failed download leaves the music off and nothing else
+ * waits for it.
  *
  * `seconds` is the length every client agrees on. It is written here instead
  * of read from the decoded file, because decoders differ by a few milliseconds.
  */
 export const PLAYLIST = [
-  { file: "radio-ramen.mp3", seconds: 112.9 },
-  { file: "radio-busted-jazz.mp3", seconds: 149.28 },
-  { file: "radio-ease-into-night.mp3", seconds: 151.85 },
+  { file: "music-hanadoki.mp3", seconds: 182.12 },
+  { file: "music-minamo.mp3", seconds: 194.16 },
+  { file: "music-hanagoyomi.mp3", seconds: 120.24 },
 ];
 
 /** Seconds of quiet between two songs. The next song is decoded in it. */
@@ -33,39 +39,13 @@ export function nowPlaying(ms, list = PLAYLIST, gap = GAP) {
 }
 
 /**
- * Band edges in hertz and the level of the small speaker. The alley level is
- * the higher one because the thin band has already lost most of a song's
- * energy; measured in the browser the radio sits about 15 dB under the rain
- * out there and about 6 dB under the roof on a stool.
+ * How loud the music is against the master. Measured in the browser at the
+ * alley spawn in steady rain, this puts the music level with the rain bed
+ * (0.45 was 2 dB over it): plainly there, and the rain is still the night.
  */
-const TONE = {
-  alley: { gain: 0.55, highpass: 400, lowpass: 2700 },
-  stool: { gain: 0.3, highpass: 150, lowpass: 6200 },
-  /** How far toward the stool sound a guest standing under the canopy gets. */
-  standing: 0.7,
-};
-
-/**
- * What the radio sounds like from where the listener is. `cover` is 0 out in
- * the rain and 1 under the canopy. Out in the alley only a thin middle band
- * carries; on a stool the low end and the air come back.
- */
-export function radioTone({ cover = 0, seated = false } = {}) {
-  const warmth = Math.min(1, Math.max(0, cover)) * (seated ? 1 : TONE.standing);
-  const between = (key) => TONE.alley[key] * (TONE.stool[key] / TONE.alley[key]) ** warmth;
-  return { gain: between("gain"), highpass: between("highpass"), lowpass: between("lowpass") };
-}
-
-/**
- * The radio carries farther than a slurp does: full level at the counter,
- * halving with each doubling of the distance, so a guest at the far end of
- * the alley catches a thread of it and it does not jump when they sit down.
- */
-const REACH = { refDistance: 2.2, rolloffFactor: 1, maxDistance: 40 };
-/** The music drops this much further than the rain when something ducks the bed. */
-const DUCK_DEPTH = 0.6;
-/** The files are 22.05 kHz mono. Decoding at that rate holds a song in 13 MB, not 29. */
-const FILE_RATE = 22050;
+const LEVEL = 0.36;
+/** The files are 32 kHz mono. Decoding at that rate holds the longest song in 25 MB, not 68. */
+const FILE_RATE = 32000;
 const FETCH_AHEAD = 30;
 const FETCH_TIMEOUT_MS = 40000;
 const RETRY_SECONDS = 30;
@@ -75,19 +55,10 @@ const DRIFT = { seconds: 0.5, patience: 2 };
 const TAIL = 2;
 
 export function createMusic({ context, output, root = "", signal }) {
-  const highpass = context.createBiquadFilter();
-  highpass.type = "highpass";
-  highpass.Q.value = 0.8;
-  const lowpass = context.createBiquadFilter();
-  lowpass.type = "lowpass";
-  lowpass.Q.value = 0.8;
   const level = context.createGain();
+  level.gain.value = LEVEL;
   const ducking = context.createGain();
-  const panner = context.createPanner();
-  panner.panningModel = "equalpower";
-  panner.distanceModel = "inverse";
-  Object.assign(panner, REACH);
-  highpass.connect(lowpass).connect(level).connect(ducking).connect(panner).connect(output);
+  level.connect(ducking).connect(output);
 
   const packed = { index: -1, job: null };
   let decoded = null;
@@ -97,8 +68,6 @@ export function createMusic({ context, output, root = "", signal }) {
   let driftSince = null;
   let warned = false;
   let disposed = false;
-  let placed = null;
-  let tone = null;
   let meter = null;
   let samples = null;
 
@@ -180,7 +149,7 @@ export function createMusic({ context, output, root = "", signal }) {
     source.buffer = buffer;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(1, now + (offset > 0.2 ? 0.8 : 0.03));
-    source.connect(gain).connect(highpass);
+    source.connect(gain).connect(level);
     const entry = { index, source, gain, startedAt: now, offset };
     source.onended = () => {
       source.disconnect();
@@ -217,41 +186,22 @@ export function createMusic({ context, output, root = "", signal }) {
   }
 
   return {
-    /**
-     * Once a frame while sound is on. `now` is the room clock in ms, `at` the
-     * radio's world position, `cover` and `seated` describe the listener.
-     */
-    update({ now, at, cover, seated }) {
-      if (disposed) return;
-      if (at && at !== placed) {
-        placed = at;
-        panner.positionX.value = at.x;
-        panner.positionY.value = at.y;
-        panner.positionZ.value = at.z;
-      }
-      const next = radioTone({ cover, seated });
-      if (!tone || Math.abs(next.gain - tone.gain) > 0.001) {
-        const when = context.currentTime;
-        const glide = tone ? 0.3 : 0;
-        level.gain.setTargetAtTime(next.gain, when, glide);
-        highpass.frequency.setTargetAtTime(next.highpass, when, glide);
-        lowpass.frequency.setTargetAtTime(next.lowpass, when, glide);
-        tone = next;
-      }
-      follow(now);
+    /** Once a frame while sound is on. `now` is the room clock in ms. */
+    update({ now }) {
+      if (!disposed) follow(now);
     },
     /** Follows the ambience bed down under the owner's voice or the guest's own slurp. */
     duck(amount, seconds) {
-      fade(ducking.gain, amount * DUCK_DEPTH, 0.15);
+      fade(ducking.gain, amount, 0.15);
       fade(ducking.gain, 1, 0.7, context.currentTime + seconds);
     },
     stop,
-    /** For the browser test and the curious: what is on, and how loud it leaves the radio. */
+    /** For the browser test and the curious: what is on, and how loud it is. */
     get state() {
       if (!meter) {
         meter = context.createAnalyser();
         samples = new Float32Array(meter.fftSize);
-        panner.connect(meter);
+        ducking.connect(meter);
       }
       meter.getFloatTimeDomainData(samples);
       let sum = 0;
@@ -266,7 +216,7 @@ export function createMusic({ context, output, root = "", signal }) {
       disposed = true;
       stop(0.01);
       decoded = null;
-      for (const node of [highpass, lowpass, level, ducking, panner, meter]) node?.disconnect();
+      for (const node of [level, ducking, meter]) node?.disconnect();
     },
   };
 }

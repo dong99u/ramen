@@ -17,18 +17,19 @@ Files are local edits of the publicly available high quality MP3 previews. No ru
 | `swallow-a.mp3` | gulping, aobowser | https://freesound.org/people/aobowser/sounds/841516/ | 0.13 to 0.75 seconds, mono, EQ, normalization, edge fades |
 | `swallow-b.mp3` | gulping, aobowser | https://freesound.org/people/aobowser/sounds/841516/ | 1.13 to 1.89 seconds, mono, EQ, normalization, edge fades |
 
-## Music on the cart radio
+## Background music
 
-Three instrumental pieces by HoliznaCC0, from the album Lo-fi And Chill and the album Public Domain Lofi on the Free Music Archive.
-All three are dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/); no credit is required, and it is given here anyway.
-Each track page was fetched on 2026-11-20 and carries the licence line quoted below, linking to https://creativecommons.org/publicdomain/zero/1.0/.
-The files were downloaded from the address the track page plays (`https://files.freemusicarchive.org/storage-freemusicarchive-org/tracks/<file>`), 320 kbps stereo MP3.
+Three quiet piano pieces by PeriTune (Sei Mutsuki), https://peritune.com/.
 
-| Local file | Track | Track page | Licence line on that page | Original file |
+Licence: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). The site's terms page (https://peritune.com/about/, read on 2026-11-20) says: "2026年2月以前に公開された楽曲： 従来の「Creative Commons Attribution 4.0 International (CC BY 4.0)」が継続して適用されます。" All three were published before February 2026. The same page asks that the music be used as background music and not passed on as bare files, and allows shipping the files inside a free game that cannot encrypt them; this game is free and uses them only as its background music.
+
+| Local file | Track | Track page | Published | Original file |
 | --- | --- | --- | --- | --- |
-| `radio-ramen.mp3` | Ramen.mp3, HoliznaCC0 | https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/ramenmp3/ | "Ramen.mp3 by HoliznaCC0 is licensed under a CC0 1.0 Universal License." | `fVn5fseD1bzDmbU0fxkhzufvByvMeSeNy2JAHWmR.mp3` |
-| `radio-busted-jazz.mp3` | Busted Jazz, HoliznaCC0 | https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/busted-jazz-1/ | "Busted Jazz by HoliznaCC0 is licensed under a CC0 1.0 Universal License." | `gKRQyCxgKhxwPv4V3Hr0j8q1IaQU7fM7ROxkQVBJ.mp3` |
-| `radio-ease-into-night.mp3` | Ease into Night ( Lofi , Relax , Chill ), HoliznaCC0 | https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/ease-into-night-lofi-relax-chill/ | "Ease into Night ( Lofi , Relax , Chill ) by HoliznaCC0 is licensed under a CC0 1.0 Universal License." | `XobMN43VCXdGmXCTuVc964P0O4gzMe0p2RoPTLKC.mp3` |
+| `music-hanadoki.mp3` | Hanadoki (piano solo), PeriTune | https://peritune.com/blog/2025/03/03/hanadoki/ | 2025-03-03 | `Peritune_Hanadoki_Pianosolo.mp3` from `Peritune_Hanadoki.zip` |
+| `music-minamo.mp3` | Minamo, PeriTune | https://peritune.com/blog/2016/06/12/minamo/ | 2016-06-12 | `PerituneMaterial_Minamo.mp3` |
+| `music-hanagoyomi.mp3` | Hanagoyomi2 (piano), PeriTune | https://peritune.com/blog/2021/03/29/hanagoyomi2/ | 2021-03-29 | `PerituneMaterial_Hanagoyomi2_Piano.mp3` from `PerituneMaterial_Hanagoyomi2_Piano.zip` |
 
-Edit, the same for all three: the whole track, mixed to mono, 90 Hz high-pass and 7.2 kHz low-pass, loudness normalized to -20 LUFS, 0.4 second fade in and 2.5 second fade out, encoded as 22.05 kHz 40 kbps MP3 (2.07 MB together).
+Changes made, the same for all three: the whole track mixed to mono, level brought to -20 LUFS, 0.4 second fade in and 2.5 second fade out, encoded as 32 kHz 64 kbps MP3 (3.97 MB together).
 The lengths in `src/audio/music.js` are the lengths of these files; change them together.
+
+The first music was three lo-fi pieces by HoliznaCC0 (CC0). The owner of the game found that they did not suit the cart, and they were removed on 2026-11-20.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
-import { GAP, PLAYLIST, nowPlaying, radioTone } from "../src/audio/music.js";
+import { GAP, PLAYLIST, nowPlaying } from "../src/audio/music.js";
 
 const songs = [
   { file: "a", seconds: 100 },
@@ -41,17 +41,4 @@ test("재생 목록의 곡은 모두 저장소에 있고 길이가 적혀 있다
     assert.ok(song.seconds > 30, song.file);
     assert.ok(existsSync(new URL("../public/audio/" + song.file, import.meta.url)), song.file);
   }
-});
-
-test("라디오는 골목에서는 가늘게, 자리에 앉으면 따뜻하게 들린다", () => {
-  const alley = radioTone({ cover: 0, seated: false });
-  const canopy = radioTone({ cover: 1, seated: false });
-  const stool = radioTone({ cover: 1, seated: true });
-  assert.ok(alley.highpass > 300 && alley.lowpass < 3000, "골목에서는 좁은 중역만");
-  assert.ok(stool.highpass < 200 && stool.lowpass > 5000, "자리에서는 낮은 소리와 높은 소리가 돌아온다");
-  assert.ok(alley.highpass > canopy.highpass && canopy.highpass > stool.highpass);
-  assert.ok(alley.lowpass < canopy.lowpass && canopy.lowpass < stool.lowpass);
-  assert.deepEqual(radioTone({ cover: 0, seated: true }), alley);
-  assert.deepEqual(radioTone({ cover: 2, seated: true }), stool);
-  for (const tone of [alley, canopy, stool]) assert.ok(tone.gain > 0 && tone.gain <= 0.6, "빗소리 아래에 머문다");
 });

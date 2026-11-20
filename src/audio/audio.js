@@ -345,7 +345,7 @@ export function createAudio({ base = "/", onState } = {}) {
         listener.setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
       }
     },
-    /** The cart radio, once a frame after the start card: see `update` in music.js. */
+    /** The background music, once a frame after the start card: see `update` in music.js. */
     setRadio(next) {
       if (unlocked && !muted && !disposed && context.state === "running") music.update(next);
     },
