@@ -4,7 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { FullScreenQuad, Pass } from "three/addons/postprocessing/Pass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { BLOOM } from "../present/look.js";
+import { BLOOM, CLOSE_GRADE } from "../present/look.js";
 import { TIERS, isPhone } from "./quality.js";
 
 /**
@@ -92,6 +92,9 @@ const FinalShader = {
     aspect: { value: 1 },
     time: { value: 0 },
     fade: { value: 1 },
+    closeUp: { value: 0 },
+    closeGrade: { value: new THREE.Vector4(CLOSE_GRADE.saturation, CLOSE_GRADE.contrast, CLOSE_GRADE.toe, CLOSE_GRADE.vignette) },
+    closeWarm: { value: new THREE.Vector3(...CLOSE_GRADE.warm) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -101,8 +104,9 @@ const FinalShader = {
     }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float saturation, vignette, aspect, time, fade;
-    uniform vec3 shadowTint, highlightTint;
+    uniform float saturation, vignette, aspect, time, fade, closeUp;
+    uniform vec3 shadowTint, highlightTint, closeWarm;
+    uniform vec4 closeGrade;
     varying vec2 vUv;
     vec3 aces(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -115,15 +119,23 @@ const FinalShader = {
     void main() {
       vec3 c = max(texture2D(tDiffuse, vUv).rgb, 0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = max(mix(vec3(l), c, saturation), 0.0);
+      c = max(mix(vec3(l), c, mix(saturation, closeGrade.x, closeUp)), 0.0);
       c = aces(c);
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c += shadowTint * (1.0 - smoothstep(0.0, 0.4, lum));
+      c += shadowTint * (1.0 - smoothstep(0.0, 0.4, lum)) * (1.0 - closeUp);
       c *= mix(vec3(1.0), highlightTint, smoothstep(0.35, 0.95, lum));
+      c *= mix(vec3(1.0), closeWarm, closeUp * smoothstep(0.03, 0.3, lum) * (1.0 - smoothstep(0.55, 0.95, lum)));
       vec2 q = (vUv - 0.5) * vec2(min(aspect, 1.6), 1.0);
       float v = smoothstep(1.02, 0.28, length(q));
-      c *= mix(1.0 - vignette, 1.0, v) * fade;
+      c *= mix(1.0 - mix(vignette, closeGrade.w, closeUp), 1.0, v) * fade;
       c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+      if (closeUp > 0.0) {
+        vec3 e = clamp(c, 0.0, 1.0);
+        vec3 s = e * e * (3.0 - 2.0 * e);
+        e = mix(e, s, closeGrade.y);
+        e = mix(e, e * e * (2.0 - e), closeGrade.z * (1.0 - smoothstep(0.0, 0.35, e)));
+        c = mix(c, e, closeUp);
+      }
       c += (hash(gl_FragCoord.xy + fract(time) * 61.0) - 0.5) * (1.6 / 255.0);
       gl_FragColor = vec4(c, 1.0);
     }`,
@@ -166,6 +178,7 @@ export function createEngine(canvas, { onContext } = {}) {
   let guard;
   let final;
   let exposure = 1;
+  let closeUp = 0;
   let ratio = 1;
   let width = 0;
   let height = 0;
@@ -253,6 +266,7 @@ export function createEngine(canvas, { onContext } = {}) {
       );
     composer.addPass(bloom);
     final = new ShaderPass(FinalShader);
+    final.uniforms.closeUp.value = closeUp;
     composer.addPass(final);
   }
 
@@ -402,6 +416,11 @@ export function createEngine(canvas, { onContext } = {}) {
     setExposure(value) {
       exposure = value;
       guard.uniforms.exposure.value = value;
+    },
+    /** How far the eating close-up's grade is in: 0 leaves the frame exactly as every other view grades it. */
+    setCloseUp(value) {
+      closeUp = value;
+      final.uniforms.closeUp.value = value;
     },
     /** Centre-weighted geometric mean of the frame's scene luminance before exposure. */
     get luminance() {

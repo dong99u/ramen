@@ -7,7 +7,8 @@
 //   node scripts/shots.mjs food-desktop-high food-phone-low     (every dish served and mid-bite on one tier)
 //   node scripts/shots.mjs food                                 (the four food runs: desktop and phone, high and low)
 //
-// FOOD_DISHES=tantan,kimchi limits a food run to those dishes.
+// FOOD_DISHES=tantan,kimchi limits a food run to those dishes. SHOTS_DPR=2 shoots the desktop at two device pixels
+// per CSS pixel, for looking closely at food.
 //
 // With no argument every run happens. --quick eats one dish instead of five. RAMEN_GL=swiftshader forces software GL.
 import assert from "node:assert/strict";
@@ -29,7 +30,7 @@ const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
   : ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
 
-const DESKTOP = { viewport: { width: 1440, height: 900 } };
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SHOTS_DPR ?? 1) };
 const PHONE = {
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,

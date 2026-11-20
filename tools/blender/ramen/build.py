@@ -33,7 +33,7 @@ TRI_BUDGET = 54_000
 LAYOUT = {
     "shoyu": dict(
         noodles=dict(
-            folds=[dict(at=(34, 24), angle=22, length=78, width=50, h=10.0, bend=-7)],
+            folds=[dict(at=(34, 24), angle=22, length=78, width=50, h=12.0, bend=-7)],
             under=[dict(at=(-6, -24), angle=24, length=118, width=78, peak=0.7, bend=8, gap=1.5)],
             bed_count=7,
         ),
@@ -45,12 +45,12 @@ LAYOUT = {
             dict(at=(-50, 42), z=1.0, rot=(6, 8, 38), bite=2),
             dict(at=(-6, 54), z=2.5, rot=(30, -4, 8), bite=2),
             dict(at=(40, 60), z=-12.0, rot=(-42, 0, -26), args=dict(width=58, height=72), bite=1),
-            dict(at=(-2, 8), z=2.0, args=dict(count=185, radius=26, height=16, green=0.64, size=1.12), afloat=5, bite=5),
+            dict(at=(-2, 8), z=2.0, args=dict(count=150, radius=26, height=16, green=0.64, size=1.12), afloat=5, bite=5),
         ],
     ),
     "miso": dict(
         noodles=dict(
-            folds=[dict(at=(36, -40), angle=-14, length=72, width=46, h=10.0, bend=7, layers=2)],
+            folds=[dict(at=(36, -40), angle=-14, length=72, width=46, h=12.0, bend=7, layers=2)],
             under=[dict(at=(8, -8), angle=-28, length=104, width=46, peak=-0.9, bend=-8, gap=1.7, split=3)],
             bed_count=4,
             bed_peak=(-3.2, 0.0),
@@ -59,32 +59,32 @@ LAYOUT = {
         toppings=[
             dict(at=(-22, -14), z=13.0, rot=(5, 4, 24), bite=4),
             dict(at=(-30, -22), z=-1.5, args=dict(count=150, radius=38, height=16), bite=4),
-            dict(at=(-22, 46), z=0.5, args=dict(count=78, radius=32, height=15), bite=2),
+            dict(at=(-22, 46), z=0.5, args=dict(count=58, radius=32, height=14), bite=2),
             dict(at=(52, 16), z=2.0, rot=(10, -5, -22), bite=3),
             dict(at=(-46, 54), z=-12.0, rot=(-42, 0, 34), args=dict(width=58, height=72), bite=1),
-            dict(at=(18, 40), z=4.0, args=dict(count=175, radius=25, height=16, green=0.64, size=1.12), afloat=5, bite=5),
+            dict(at=(18, 40), z=4.0, args=dict(count=145, radius=25, height=16, green=0.64, size=1.12), afloat=5, bite=5),
         ],
     ),
     "tantan": dict(
         noodles=dict(
-            folds=[dict(at=(46, -22), angle=-72, length=76, width=48, h=10.0, bend=-7)],
+            folds=[dict(at=(46, -22), angle=-72, length=76, width=48, h=12.0, bend=-7)],
             under=[dict(at=(8, -34), angle=30, length=104, width=46, peak=-0.9, bend=8, gap=1.7, split=3)],
             bed_count=4,
             bed_peak=(-3.2, 0.0),
         ),
         seed=13,
         toppings=[
-            dict(at=(-14, -8), z=-2.5, rot=(0, 0, 40), args=dict(radius=42, height=26), bite=4),
+            dict(at=(-14, -8), z=-2.5, rot=(0, 0, 40), args=dict(radius=40, height=21), bite=4),
             dict(at=(-64, 16), z=-4.0, rot=(7, 3, -14), scale=1.3, bite=2),
             dict(at=(-34, 58), z=-4.0, rot=(7, -3, -64), scale=1.3, bite=1),
             dict(at=(-14, -10), z=0.0, args=dict(count=26, radius=34, crumbs=70, size=1.2), bite=4),
-            dict(at=(-12, -4), z=21.0, args=dict(count=56, radius=24, height=15), bite=3),
-            dict(at=(42, 46), z=1.0, args=dict(count=175, radius=25, height=15, green=0.68, size=1.12), afloat=5, bite=5),
+            dict(at=(-12, -4), z=17.0, args=dict(count=56, radius=24, height=15), bite=3),
+            dict(at=(42, 46), z=1.0, args=dict(count=145, radius=25, height=15, green=0.68, size=1.12), afloat=5, bite=5),
         ],
     ),
     "tonkotsu": dict(
         noodles=dict(
-            folds=[dict(at=(36, 36), angle=18, length=80, width=52, h=10.0, bend=7, layers=4)],
+            folds=[dict(at=(36, 36), angle=18, length=80, width=52, h=12.0, bend=7, layers=4)],
             under=[dict(at=(8, 0), angle=-30, length=110, width=50, peak=-0.9, bend=-8, gap=1.7, split=3)],
             bed_count=4,
             bed_peak=(-3.0, 0.2),
@@ -97,30 +97,30 @@ LAYOUT = {
             dict(at=(-60, 8), z=-1.0, args=dict(count=28, radius=22, height=9), bite=2),
             dict(at=(-40, 38), z=0.5, args=dict(count=110, radius=16, height=11), bite=2),
             dict(at=(-44, 56), z=-12.0, rot=(-42, 0, 32), args=dict(width=58, height=72), bite=1),
-            dict(at=(-2, 26), z=2.0, args=dict(count=185, radius=26, height=16, green=0.74, size=1.1), afloat=5, bite=5),
+            dict(at=(-2, 26), z=2.0, args=dict(count=150, radius=26, height=16, green=0.74, size=1.1), afloat=5, bite=5),
         ],
     ),
     "kimchi": dict(
         noodles=dict(
-            folds=[dict(at=(48, -24), angle=-70, length=76, width=48, h=10.0, bend=-7, layers=2)],
+            folds=[dict(at=(48, -24), angle=-70, length=76, width=48, h=12.0, bend=-7, layers=2)],
             under=[dict(at=(6, -22), angle=30, length=108, width=56, peak=-0.3, bend=8, gap=1.75)],
             bed_count=5,
             bed_peak=(-2.6, 0.8),
         ),
         seed=15,
         toppings=[
-            dict(at=(-36, 38), z=-1.0, rot=(4, -3, 20), bite=4),
+            dict(at=(-36, 38), z=-2.0, rot=(4, -3, 20), args=dict(count=9, radius=31, height=13), bite=4),
             dict(at=(-52, -12), z=-0.5, rot=(16, 4, 44), bite=3),
             dict(at=(-18, -46), z=0.5, rot=(16, -4, 14), bite=3),
             dict(at=(14, 4), z=0.0, args=dict(radius=20.5, height=14.5), bite=2),
-            dict(at=(18, 60), z=0.0, args=dict(count=52, radius=25, height=12), bite=1),
+            dict(at=(18, 60), z=0.0, args=dict(count=40, radius=25, height=12), bite=1),
             dict(at=(58, 34), z=0.5, args=dict(count=44, radius=21, height=8, sesame=34), bite=1),
-            dict(at=(6, -26), z=3.0, args=dict(count=165, radius=24, height=15, green=0.68, size=1.12), afloat=5, bite=5),
+            dict(at=(6, -26), z=3.0, args=dict(count=140, radius=24, height=15, green=0.68, size=1.12), afloat=5, bite=5),
         ],
     ),
 }
 
-TRIPO = {"chashu", "ajitama", "pork", "bokchoy", "kimchi", "mince"}
+TRIPO = {"chashu", "ajitama", "pork", "bokchoy"}
 FOOTPRINT = dict(chashu=39, ajitama=27, naruto=19, menma=30, nori=6, butter=20, corn=36, sprouts=26, mince=41,
                  bokchoy=38, peanut=8, chilithread=10, kikurage=19, benishoga=16, kimchi=38, pork=32, yolk=22,
                  gim=20, scallion=20)
@@ -161,7 +161,7 @@ def afloat_spots(rng, count, dish_spec, own, shape, heights):
 
 
 LATE = {
-    "scallion": lambda spec: 42 * spec.get("args", {}).get("count", 26) + 48 * spec.get("afloat", 0),
+    "scallion": lambda spec: 60 * spec.get("args", {}).get("count", 26) + 84 * spec.get("afloat", 0),
     "peanut": lambda spec: 36 * spec.get("args", {}).get("count", 30) + 8 * spec.get("args", {}).get("crumbs", 0),
 }
 
@@ -320,7 +320,7 @@ def build_scene():
                 made[order] = topping_mesh(name, placement, order, shape, spec, None)
         reserve = sum(LATE[n](p) + 40 for n, p in zip(names, spec["toppings"]) if n in LATE)
         budget = TRI_BUDGET - 300 - tri_count([bowl_obj, broth, *(obj for obj, _ in made.values())]) - reserve
-        nest, heights = noodles.build_noodles(dish, shape, spec["noodles"], spec["seed"], budget=min(budget, 24000))
+        nest, heights = noodles.build_noodles(dish, shape, spec["noodles"], spec["seed"], budget=min(budget, 28500))
         tops = {}
         for order, (name, placement) in enumerate(zip(names, spec["toppings"]), start=1):
             obj, pivot = made[order] if order in made else topping_mesh(name, placement, order, shape, spec, heights)

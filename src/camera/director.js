@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { world as W } from "../config.js";
-import { EXPOSURE_KEY, EXPOSURE_RANGE } from "../present/look.js";
+import { CLOSE_GRADE, EXPOSURE_KEY, EXPOSURE_RANGE } from "../present/look.js";
 import { castRay } from "../world/colliders.js";
 
 /** Seconds to blend between camera modes. "*" is any mode. */
@@ -57,8 +57,8 @@ const SEAT = {
  * the guest's own hand and chopsticks are placed in camera space.
  */
 const BOWL = {
-  wide: { eye: 1.285, forward: 0.355, aim: 0.062, fov: 38, sip: 1.18 },
-  tall: { eye: 1.455, forward: 0.315, aim: 0.11, fov: 56, sip: 1.18 },
+  wide: { eye: 1.285, forward: 0.345, aim: 0.105, fov: 41, sip: 1.18 },
+  tall: { eye: 1.39, forward: 0.265, aim: 0.125, fov: 56, sip: 1.18 },
 };
 /** Z the neighbour view aims at: between the faces and the bowls on a tall screen. */
 const GLANCE_AIM_Z = { wide: W.stoolZ - 0.24, tall: W.stoolZ - 0.43 };
@@ -115,6 +115,7 @@ export function createDirector({ engine, world }) {
   let approach = 0;
   let shoulder = 0;
   let shoulderSide = 1;
+  let closeUp = 0;
 
   function portrait() {
     return camera.aspect < 0.8;
@@ -396,6 +397,9 @@ export function createDirector({ engine, world }) {
       );
       exposure += (wanted - exposure) * Math.min(1, dt * (wanted < exposure ? 2.2 : 1.1));
       engine.setExposure(exposure);
+      const step = reduced ? 1 : dt / CLOSE_GRADE.seconds;
+      closeUp = THREE.MathUtils.clamp(closeUp + (mode === "bowl" ? step : -step), 0, 1);
+      engine.setCloseUp(smoother(closeUp));
     },
   };
 }

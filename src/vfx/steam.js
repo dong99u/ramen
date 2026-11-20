@@ -262,7 +262,7 @@ const PLUME_LAYERS = [
   { depth: 0.0, width: 0.92, height: 0.92, strength: 1 },
   { depth: 0.042, width: 1, height: 0.72, strength: 0.5 },
 ];
-const HAZE = { above: 0.009, strength: 0.85 };
+const HAZE = { above: 0.009, strength: 0.55 };
 
 const PLUME_VERTEX = /* glsl */ `
 attribute vec4 iBase;
@@ -361,13 +361,13 @@ void main() {
 #ifdef FINE
     n += tns(vec3(p * vec2(47., 33.) + 5.2, seed * 8.3 + t * .09)).z * .07;
 #endif
-    float cut = mix(.12, .5, y);
-    float body = smoothstep(cut - .22, cut + .3, n);
+    float cut = mix(.06, .46, y);
+    float body = smoothstep(cut - .42, cut + .46, n);
     float halfW = .5 * W * (mix(.82, .52, smoothstep(0., .3, y)) + .3 * y * y);
     float ex = xm / halfW;
     float envX = exp(-ex * ex * 1.5);
-    float envY = smoothstep(0., .06, y) * pow(1. - y, 2.5);
-    float veil = mix(.2, 1., smoothstep(.2, .56, y));
+    float envY = smoothstep(0., .035, y) * pow(1. - y, 2.2);
+    float veil = mix(.5, 1., smoothstep(.08, .5, y));
     thick = body * envX * envY * veil * (1. - smoothstep(.82, 1., abs(vQ.x)));
     a = (1. - exp(-thick * PLUME_ALPHA * (1. + vK.y * .8))) * vK.x;
     side = clamp(ex, -1., 1.) * vK.z;

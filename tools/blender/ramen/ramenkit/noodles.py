@@ -18,11 +18,11 @@ MM = geo.MM
 ROWS = ["shoyu", "miso", "tantan", "tonkotsu", "kimchi"]
 
 KIND = {
-    "shoyu": dict(color="#edcd8a", radius=1.4, wave=1.5, wave_len=17.0, loose=1.0),
-    "miso": dict(color="#f0d088", radius=1.65, wave=2.0, wave_len=18.0, loose=1.1),
-    "tantan": dict(color="#eecd8c", radius=1.45, wave=1.5, wave_len=18.0, loose=1.0),
-    "tonkotsu": dict(color="#f1dfb4", radius=1.1, wave=0.45, wave_len=23.0, loose=0.8),
-    "kimchi": dict(color="#efcd88", radius=1.55, wave=1.8, wave_len=17.0, loose=1.1),
+    "shoyu": dict(color="#f0d089", radius=1.4, wave=1.9, wave_len=25.0, loose=1.0, stain=0.3, cut=4.6),
+    "miso": dict(color="#f1d286", radius=1.65, wave=2.3, wave_len=28.0, loose=1.1, stain=0.34, cut=2.2),
+    "tantan": dict(color="#efd08c", radius=1.5, wave=1.9, wave_len=27.0, loose=1.0, stain=0.4, cut=1.6),
+    "tonkotsu": dict(color="#f2e2b8", radius=1.1, wave=0.55, wave_len=30.0, loose=0.8, stain=0.3, cut=1.6),
+    "kimchi": dict(color="#f0cc84", radius=1.55, wave=2.1, wave_len=26.0, loose=1.1, stain=0.5, cut=3.4),
 }
 ROW_PAD = 0.1
 Z_LOW = -5.0
@@ -44,7 +44,7 @@ def noodle_material():
     for k, dish in enumerate(ROWS):
         top = tex.hexc(KIND[dish]["color"])
         broth = tex.hexc(BROTH[dish])
-        wet = tex.mix(top, broth, 0.12)
+        wet = tex.mix(top, broth, KIND[dish]["stain"])
         t = np.clip(np.linspace(-ROW_PAD, 1 + ROW_PAD, rh, dtype=np.float32), 0, 1)[:, None]
         z = Z_LOW + t * (Z_HIGH - Z_LOW)
         streak = tex.fbm((rh, 512), (2, 40), 70 + k, octaves=3)
@@ -52,9 +52,9 @@ def noodle_material():
         shadow = tex.mix(top, broth, 0.4)
         col = tex.mix(shadow * 0.46, shadow * 0.7, tex.smooth(-4.5, -4.1, z))
         col = tex.mix(col, wet, tex.smooth(-3.6, -3.1, z))
-        col = tex.mix(col, top, tex.smooth(-0.4, 4.0, z))
+        col = tex.mix(col, top, tex.smooth(0.2, 5.0, z))
         col = tex.mix(col, np.minimum(top * 1.03 + 0.02, 1.0), tex.smooth(6.0, 11.0, z) * 0.6)
-        col = col * (0.84 + 0.2 * streak + 0.08 * fine)[..., None]
+        col = col * (0.9 + 0.12 * streak + 0.05 * fine)[..., None]
         out[k * rh : (k + 1) * rh] = col
     image = tex.save("noodle", out)
     mat = tex.material("M_noodle", image=image, rough=0.3)
@@ -264,8 +264,8 @@ def _fold_bundle(rng, kind, spec, out):
             prof = _pass_profile(a0, a1 + rng.uniform(4, 20), top, rng.uniform(0.44, 0.6) * (a1 - a0), rng.uniform(12, 22))
         pts = _sweep(rng, prof, frame, kind, u0, w=lift + lock["lift"] * d0 - j * stack, wander=wander,
                      relief=lambda u: np.clip(dome(u) / d0, 0.3, 2.0), drift=lock["drift"])
-        out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6 if hero else 4, tol=14.0 if hero else 22.0,
-                          reach=7.5 if hero else 9.0, shade=1.2 * j, u0=rng.uniform(0, 1), inner=j))
+        out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6 if hero else 4, tol=8.0 if hero else 15.0,
+                          reach=3.2 if hero else 6.0, shade=1.2 * j, u0=rng.uniform(0, 1), inner=j))
 
     slots = np.arange(-width / 2, width / 2 + 1e-6, pitch)
     slots = slots + (width / 2 - slots[-1]) / 2
@@ -321,7 +321,7 @@ def _pass_bundle(rng, kind, spec, out, cover=None):
             a, u = cover["frame"].local(pts[:, 0], pts[:, 1])
             hidden = (a > -cover["length"] / 2 + 12) & (a < cover["length"] / 2 - 9) & (np.abs(u) < cover["width"] / 2 - 8)
             pts[hidden, 2] = -50.0
-        out.append(Strand(pts, r * rng.uniform(0.95, 1.05), sides=spec.get("sides", 5), tol=20.0, reach=9.0,
+        out.append(Strand(pts, r * rng.uniform(0.95, 1.05), sides=spec.get("sides", 5), tol=9.0, reach=3.6,
                           shade=spec.get("shade", 1.2), u0=rng.uniform(0, 1)))
 
 
@@ -392,12 +392,16 @@ def _stray(rng, kind, spec, hm, out, over=True):
     pts = _sweep(rng, prof, frame, kind, 0.0, wander=rng.uniform(1.8, 4.0))
     ground = hm.sample(pts[:, 0], pts[:, 1]) + r * TALL
     pts[:, 2] = _drape(pts[:, 2], np.maximum(pts[:, 2], ground))
-    out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6, tol=14.0, reach=7.5, shade=0.0, u0=rng.uniform(0, 1)))
+    out.append(Strand(pts, r * rng.uniform(0.96, 1.05), sides=6, tol=8.0, reach=3.0, shade=0.0, u0=rng.uniform(0, 1)))
 
 
 def _adaptive(points, tol_deg, lo, hi):
-    """Keeps dense samples where a strand turns and long ones where it runs straight."""
+    """Keeps dense samples where a strand turns and long ones where it runs
+    straight. `tol_deg` and `hi` may be one value or one per point, so a strand
+    can be fine where it shows and coarse where it is under the broth."""
     p = np.asarray(points, dtype=np.float64)
+    tol = np.broadcast_to(np.asarray(tol_deg, dtype=np.float64), (len(p),))
+    far = np.broadcast_to(np.asarray(hi, dtype=np.float64), (len(p),))
     seg = np.diff(p, axis=0)
     length = np.linalg.norm(seg, axis=1)
     unit = seg / np.maximum(length, 1e-9)[:, None]
@@ -408,7 +412,7 @@ def _adaptive(points, tol_deg, lo, hi):
     for i in range(1, len(p) - 1):
         run += length[i - 1]
         angle += turn[i - 1]
-        if (angle >= tol_deg and run >= lo) or run >= hi:
+        if (angle >= tol[i] and run >= lo) or run >= far[i]:
             keep.append(i)
             angle = 0.0
             run = 0.0
@@ -416,12 +420,22 @@ def _adaptive(points, tol_deg, lo, hi):
     return p[keep]
 
 
+def _fine(z, strand, detail):
+    """Sampling of a strand by height: every bend is kept where it stands out
+    of the broth, less just under the surface and little further down, where
+    it is only a shape seen through the liquid."""
+    shown = geo.smoothstep(-2.4, -0.6, z)
+    tol = (26.0 + (strand.tol - 26.0) * shown) / detail
+    hi = (9.5 + (strand.reach - 9.5) * shown) / detail
+    return tol, hi
+
+
 def _emit(builder, strand, dish, shape, detail):
     pts = strand.pts
     r = strand.radius
     rad = np.hypot(pts[:, 0], pts[:, 1])
     limit = shape.radius_at(shape.surface_z + pts[:, 2] * MM) / MM - r * WIDE - 0.6
-    keep = (pts[:, 2] > -(r + CUT)) & (rad < limit)
+    keep = (pts[:, 2] > -(r + KIND[dish]["cut"])) & (rad < limit)
     start = None
     for i in range(len(pts) + 1):
         ok = i < len(pts) and keep[i]
@@ -429,9 +443,12 @@ def _emit(builder, strand, dish, shape, detail):
             start = i
         if not ok and start is not None:
             if i - start >= 6:
-                run = _adaptive(pts[start:i], strand.tol / detail, 1.3 / detail, strand.reach / detail)
+                piece = _relax(pts[start:i], 2)
+                tol, hi = _fine(piece[:, 2], strand, detail)
+                run = _adaptive(piece, tol, 0.9 / detail, hi)
                 if len(run) >= 3:
-                    verts, faces, ring, _ = geo.tube(run * MM, r * MM, sides=strand.sides, wide=WIDE, tall=TALL, caps=True)
+                    sides = strand.sides if piece[:, 2].max() > -0.8 else 3
+                    verts, faces, ring, _ = geo.tube(run * MM, r * MM, sides=sides, wide=WIDE, tall=TALL, caps=True)
                     along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))])
                     height = verts[:, 2] / MM
                     tone = height - strand.shade
@@ -494,11 +511,12 @@ def build_noodles(dish, shape, layout, seed, budget=22000):
             _emit(b, strand, dish, shape, detail)
         if b.triangles() <= budget or detail < 0.5:
             break
-        detail *= 0.94
+        detail *= 0.95
     obj = b.build("noodles", [noodle_material()])
     obj.location = (0, 0, shape.surface_z)
     obj["strands"] = len(strands)
     obj["detail"] = round(detail, 3)
+    obj["wanted"] = b.triangles()
     return obj, heights
 
 

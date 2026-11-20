@@ -128,6 +128,25 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   let fillLevel = 0;
   let glint = 0;
 
+  const closeUp = [LIGHTS.bowlKey, LIGHTS.bowlRim].map((lamp, index) => ({
+    name: index ? "closeup_rim" : "closeup_key",
+    position: new THREE.Vector3(),
+    offset: lamp.offset,
+    color: new THREE.Color(lamp.color),
+    intensity: lamp.intensity,
+    range: lamp.range,
+    flicker: lamp.flicker,
+    shadow: false,
+    channel: 0,
+  }));
+  let overBowl = false;
+  const closeGlow = closeUp.map((lamp) => ({
+    position: lamp.position,
+    color: lamp.color,
+    intensity: 0,
+    range: lamp.range,
+  }));
+
   const focus = new THREE.Vector3();
   let rankTimer = 0;
   let shadowEvery = 1;
@@ -165,12 +184,13 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   applySettings(settings);
 
   function score(anchor) {
+    if (anchor.offset) return overBowl ? Infinity : -1;
     const distance = anchor.position.distanceTo(focus);
     return (anchor.intensity * anchor.range) / (4 + distance * distance);
   }
 
   function rank() {
-    const wanted = pooled
+    const wanted = (overBowl ? [...closeUp, ...pooled] : pooled)
       .map((anchor) => ({ anchor, value: score(anchor) }))
       .sort((a, b) => b.value - a.value);
     const top = wanted.slice(0, slots.length);
@@ -185,6 +205,24 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
       held.add(pick.anchor);
       slot.next = pick.anchor;
     }
+    if (!overBowl) return;
+    for (const lamp of closeUp) {
+      if (held.has(lamp)) continue;
+      let weak = null;
+      let least = Infinity;
+      for (const slot of slots) {
+        const current = slot.next ?? slot.anchor;
+        const value = current ? score(current) : -1;
+        if (value < least) {
+          least = value;
+          weak = slot;
+        }
+      }
+      if (!weak) return;
+      held.delete(weak.next ?? weak.anchor);
+      held.add(lamp);
+      weak.next = lamp;
+    }
   }
 
   /** `bowl` is the guest's own bowl position while the camera is on it, else null. */
@@ -195,6 +233,16 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
       const [x, y, z] = LIGHTS.bowlGlint.offset;
       fill.position.set(bowl.x + x, bowl.y + y, bowl.z + z);
     } else if (glint === 0) fill.position.set(focus.x + 0.5, 2.3, focus.z + 1.5);
+    if (Boolean(bowl) !== overBowl) {
+      overBowl = Boolean(bowl);
+      rankTimer = 0;
+    }
+    if (bowl)
+      for (const lamp of closeUp)
+        lamp.position.set(bowl.x + lamp.offset[0], bowl.y + lamp.offset[1], bowl.z + lamp.offset[2]);
+    closeUp.forEach((lamp, index) => {
+      closeGlow[index].intensity = lamp.intensity * GAIN * glint;
+    });
     const lit = glint > 0;
     fill.color.copy(lit ? glintColor : fillColor);
     fill.distance = lit ? LIGHTS.bowlGlint.range : LIGHTS.avatarFill.range;
@@ -217,6 +265,7 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
           slot.light.distance = slot.anchor.range;
         }
       } else if (slot.anchor) slot.level = Math.min(1, slot.level + dt * 3);
+      if (slot.anchor?.offset) slot.light.position.copy(slot.anchor.position);
       slot.light.intensity = slot.anchor
         ? slot.anchor.intensity * GAIN * slot.level * flickerValue(slot.anchor)
         : 0;
@@ -235,13 +284,20 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
     anchors,
     shape,
     applySettings,
-    /** Every practical light as { position, color, intensity, range } for particle shading. */
-    descriptors: anchors.map((anchor) => ({
-      position: anchor.position,
-      color: anchor.color,
-      intensity: anchor.intensity * GAIN,
-      range: anchor.range,
-    })),
+    /**
+     * Every practical light as { position, color, intensity, range } for particle
+     * shading. The last two are the close-up's key and rim, dark until the
+     * camera is on the guest's bowl, so its steam is lit from behind as the food is.
+     */
+    descriptors: [
+      ...anchors.map((anchor) => ({
+        position: anchor.position,
+        color: anchor.color,
+        intensity: anchor.intensity * GAIN,
+        range: anchor.range,
+      })),
+      ...closeGlow,
+    ],
     get active() {
       return slots.filter((slot) => slot.anchor).map((slot) => slot.anchor.name);
     },

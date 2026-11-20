@@ -7,11 +7,11 @@ from . import geo, tex
 SEGMENTS = 64
 
 SPECS = {
-    "shoyu": dict(R=0.110, H=0.0895, round=0.30, flare=0.0030, foot_r=0.047, foot_h=0.011, fill=0.0135, glaze="raimon"),
-    "miso": dict(R=0.108, H=0.0915, round=0.50, flare=0.0015, foot_r=0.046, foot_h=0.012, fill=0.0140, glaze="celadon"),
-    "tantan": dict(R=0.1135, H=0.0865, round=0.22, flare=0.0040, foot_r=0.050, foot_h=0.010, fill=0.0130, glaze="black"),
-    "tonkotsu": dict(R=0.1065, H=0.0925, round=0.62, flare=0.0005, foot_r=0.045, foot_h=0.012, fill=0.0145, glaze="oxblood"),
-    "kimchi": dict(R=0.109, H=0.0900, round=0.42, flare=0.0020, foot_r=0.048, foot_h=0.011, fill=0.0135, glaze="speckle"),
+    "shoyu": dict(R=0.110, H=0.0960, round=0.46, flare=0.0030, foot_r=0.047, foot_h=0.011, fill=0.0205, glaze="raimon"),
+    "miso": dict(R=0.108, H=0.0975, round=0.60, flare=0.0015, foot_r=0.046, foot_h=0.012, fill=0.0210, glaze="celadon"),
+    "tantan": dict(R=0.1135, H=0.0960, round=0.60, flare=0.0040, foot_r=0.050, foot_h=0.010, fill=0.0250, glaze="black"),
+    "tonkotsu": dict(R=0.1065, H=0.0980, round=0.68, flare=0.0005, foot_r=0.045, foot_h=0.012, fill=0.0210, glaze="oxblood"),
+    "kimchi": dict(R=0.109, H=0.0960, round=0.56, flare=0.0020, foot_r=0.048, foot_h=0.011, fill=0.0205, glaze="speckle"),
 }
 
 BROTH = {
@@ -31,7 +31,7 @@ class Shape:
         R, H = spec["R"], spec["H"]
         foot_r, foot_h = spec["foot_r"], spec["foot_h"]
         k = spec["round"]
-        n = 19
+        n = 15
         phi = np.linspace(0, math.pi / 2, n)
         u = phi / (math.pi / 2)
         r0 = foot_r + 0.0045
@@ -58,11 +58,8 @@ class Shape:
         under = foot_h - 0.0038
         foot = [
             (0.0, under),
-            (foot_r * 0.45, under),
             (foot_r - 0.0075, under),
-            (foot_r - 0.0062, under - 0.0012),
             (foot_r - 0.0054, 0.0014),
-            (foot_r - 0.0046, 0.0004),
             (foot_r - 0.0034, 0.0),
             (foot_r - 0.0016, 0.0),
             (foot_r - 0.0004, 0.0005),

@@ -27,6 +27,25 @@ export const EXPOSURE_RANGE = [0.08, 2.6];
 export const BLOOM = { strength: 0.24, radius: 0.4, threshold: 1.45 };
 
 /**
+ * The grade of the eating close-up, blended in with the camera move and out
+ * again when the guest looks up. Everywhere else the night keeps its blue lift
+ * in the shadows; over a bowl that lift is a purple veil on the food. Here the
+ * blacks go down to neutral, the mid-tones warm and gain colour, and a gentle
+ * S-curve gives broth and fat the snap of a lamp-lit photograph.
+ * `contrast` is the share of the S-curve and `toe` how hard the darkest tones
+ * are pressed down, both on the display-encoded frame; `warm` multiplies the
+ * mid-tones only.
+ */
+export const CLOSE_GRADE = {
+  saturation: 1.12,
+  contrast: 0.34,
+  toe: 0.35,
+  vignette: 0.5,
+  warm: [1.045, 1.0, 0.93],
+  seconds: 0.9,
+};
+
+/**
  * Practical lights. `gain` scales every light_ anchor's intensity extra into
  * candela. `key` is the extra gain of the one shadow-casting spot.
  * `flickerDepth` turns the material library's flicker table (about 8% swing)
@@ -41,6 +60,13 @@ export const BLOOM = { strength: 0.24, radius: 0.4, threshold: 1.45 };
  * warm light the counter throws back, so the near side of the bowl is
  * porcelain and not a navy silhouette. The lantern's mirror image on the
  * broth is drawn by the broth itself (BROTH_LAMP in src/materials/broth.js).
+ * `bowlKey` and `bowlRim` light the guest's own bowl only while the camera is
+ * on it, each an offset from the bowl: the key is the paper lantern, up and to
+ * the left behind the bowl, so broth, fat and glaze throw its light back at
+ * the eye; the rim is the cold street, low behind on the right, which draws
+ * the far lip of the bowl and the steam against the dark wall. They take the
+ * two lamps that matter least to the view, so the count of lights the shaders
+ * loop over never changes.
  * `poolSize` is the most practical lamps any tier lights at once.
  */
 export const LIGHTS = {
@@ -51,6 +77,8 @@ export const LIGHTS = {
   poolSize: 12,
   avatarFill: { color: 0xffd2a8, intensity: 3.2, range: 6 },
   bowlGlint: { color: 0xffd9b0, intensity: 1.5, range: 2.4, offset: [-0.34, 0.36, 0.4] },
+  bowlKey: { color: 0xffb46a, intensity: 3.2, range: 2.6, flicker: 0.12, offset: [-0.26, 0.5, -0.5] },
+  bowlRim: { color: 0x9db8ff, intensity: 1.1, range: 2.2, flicker: 0, offset: [0.4, 0.26, -0.46] },
 };
 
 /**
