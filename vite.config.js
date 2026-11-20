@@ -55,6 +55,13 @@ export default defineConfig({
         ? readdirSync(root + "public/audio").filter((file) => /\.(mp3|ogg|m4a|wav)$/.test(file))
         : [],
     ),
+    __AD_FILES__: JSON.stringify(
+      existsSync(root + "public/ads")
+        ? readdirSync(root + "public/ads")
+            .filter((file) => /\.(webp|png|jpe?g|avif)$/i.test(file))
+            .sort()
+        : [],
+    ),
   },
   server: { fs: { allow: [root] } },
   build: {

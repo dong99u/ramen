@@ -127,7 +127,8 @@
         "menu_tonkotsu",
         "menu_kimchi",
         "noren",
-        "entry"
+        "entry",
+        "tv_screen"
       ],
       "notes": {
         "seat_i": "Empty at the top centre of stool i, its local -Z pointing at the counter.",
@@ -137,7 +138,8 @@
         "pot_steam_*": "Empties at the liquid surface of the broth pot (0) and the noodle boiler (1).",
         "menu_<dishId>": "A hanging wooden menu plaque mesh per dish on the back wall, about 0.16 x 0.48 m, front face +Z, with its own UV island 0..1 on the front face so the client can draw the dish name on it. Evenly spaced and readable from the stools.",
         "noren": "The split curtain mesh, one object, material M_cloth_noren, UVs running 0..1 top to bottom per panel so the client can sway the hem. Vertex colour red channel = 0 at the rod, 1 at the hem.",
-        "entry": "Empty on the ground just outside the noren, centre."
+        "entry": "Empty on the ground just outside the noren, centre.",
+        "tv_screen": "The picture of the TV on the back wall shelf: a slightly convex 4:3 mesh about 0.44 x 0.33 m facing the guests, material M_emit_screen, UVs exactly 0..1 with u left to right and v bottom to top as seen from the front. The client paints the ads onto it."
       },
       "prefixes": {
         "col_": "Same as alley.",
@@ -332,9 +334,9 @@
       "M_metal_brass": "Kettle, small fittings.",
       "M_paper_lantern": "Red or white washi lantern, emissive. A light_ anchor may sit inside the lantern. Base colour is the paper colour; if it is near black the client uses the emissive colour.",
       "M_paper_sign": "Paper menus, posters (image texture).",
-      "M_porcelain_*": "Bowls, spoons, cups. Suffix names the glaze. Suffix words black, dark, celadon, green, blue, red tune the glaze; anything else is white.",
+      "M_porcelain_*": "Bowls, spoons, cups, and glossy hard plastic such as the TV bezel. Suffix names the glaze. Suffix words black, dark, celadon, green, blue, red tune the glaze; anything else is white.",
       "M_glass": "Bottles, jars, bulbs, windows.",
-      "M_emit_*": "Emissive surfaces: bulbs, neon, lit windows, vending machine panel. Emission colour carries the colour. Suffix words pick the glow preset: bulb or lamp, neon or tube, stove or fire or flame, window or panel or vending or sign.",
+      "M_emit_*": "Emissive surfaces: bulbs, neon, lit windows, vending machine panel. Emission colour carries the colour. Suffix words pick the glow preset: bulb or lamp, neon or tube, stove or fire or flame, window or panel or screen or vending or sign.",
       "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt.",
       "M_puddle": "Puddle surfaces.",
       "M_concrete": "Walls, kerbs, steps.",

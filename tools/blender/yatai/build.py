@@ -127,6 +127,8 @@ def make_materials():
     mk.material("M_paper_lantern", bc=img("lantern_bc"), emit=img("lantern_e"), emit_strength=2.2, rough=0.9, double=True)
     mk.material("M_paper_sign", bc=img("sign_bc"), orm=img("sign_orm", True), double=True)
     mk.material("M_porcelain_bowl", bc=img("porcelain_bc"), rough=0.16)
+    mk.material("M_porcelain_tv_black", color=(0.018, 0.016, 0.015), rough=0.3)
+    mk.material("M_emit_screen", color=(0.03, 0.036, 0.034), rough=0.12)
     mk.material("M_glass", bc=img("glass_bc"), rough=0.06, alpha="texture")
     pbr("M_food_toppings", "food")
     mk.material("M_emit_flame", bc=img("food_bc"), emit=img("food_bc"), emit_strength=3.0, rough=0.8, double=True)

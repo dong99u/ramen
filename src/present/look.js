@@ -115,3 +115,11 @@ export const BOWL_BOUNCE = { opacity: 0.16, color: 0xffb070 };
  * key spot, so people in the alley need more of it to stay readable.
  */
 export const SKY_FILL = { low: 0.6, medium: 0.42, high: 0.42 };
+
+/**
+ * Brightness of the ad TV, as a multiplier on its picture. The screen is
+ * self-lit and the frame is HDR, so at 1 a white ad blows past the bloom
+ * threshold and glares over the counter. Lower it until a bright ad reads as
+ * a lit picture, not a lamp.
+ */
+export const AD_SCREEN_GLOW = 0.9;

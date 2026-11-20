@@ -51,6 +51,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           seat: Math.round(actor.seatBlend * 100) / 100,
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
         })),
+        adScreen: game.world.adScreen.state,
         bubbles: game.labels.bubbleCount,
         audio: { running: audio.running, muted: audio.muted, loaded: audio.loaded },
       };

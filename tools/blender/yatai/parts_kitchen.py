@@ -16,6 +16,12 @@ PZ = -1.22
 # nothing starts before 0.34. Nothing stands further out either: from the next stool a box on the
 # bowl line (bowlZ) hides the neighbour's bowl.
 COUNTER_PROP_Z = 0.40
+TV_BLACK, TV_GLASS = "M_porcelain_tv_black", "M_emit_screen"
+# Middle of the TV's front face at the shelf top. The back left corner stops 8 mm off the wall, and
+# the shelf front (z -1.21) clears the tongs standing in the prep pans below it.
+TV_AT = (1.55, 1.03, -1.202)
+TV_TURN = -0.14
+TV_SCREEN = (0.44, 0.33)
 
 
 def xf(p, rot, pts):
@@ -418,14 +424,80 @@ def shelf_dressing(k):
     y = 1.30
     jar(k, m, (0.40, y, -1.585), 0.05, 0.13, "ginger", rng)
     jar(k, m, (0.535, y, -1.59), 0.045, 0.11, "menma", rng)
-    jar(k, m, (1.05, y, -1.585), 0.052, 0.14, "kimchi", rng)
-    jar(k, m, (1.185, y, -1.59), 0.042, 0.10, "corn", rng)
-    kinds = [("green", 2), ("brown", 0), ("green", 3), ("clear", 5), ("brown", 1), ("green", 2), ("brown", 4)]
-    for i, (kind, label) in enumerate(kinds):
-        bottle(k, m, (1.66 + i * 0.105 + rng.uniform(-0.008, 0.008), y, -1.585 + rng.uniform(-0.012, 0.012)), kind, rng, label)
     k.radio_at = ((0.10, y, -1.585), 0.22)
-    k.cat_at = ((1.42, y, -1.585), 0.19)
-    bowl_stack(k, m, (0.87, y, -1.58), 3, rng)
+
+
+def rounded_rect(hw, hh, r, n=4):
+    """Closed loop round a rounded rectangle, counter-clockwise from its right edge."""
+    pts = []
+    for cx, cy, a0 in ((hw - r, hh - r, 0.0), (r - hw, hh - r, PI / 2), (r - hw, r - hh, PI), (hw - r, r - hh, 1.5 * PI)):
+        pts += [(cx + r * math.cos(a0 + PI / 2 * i / n), cy + r * math.sin(a0 + PI / 2 * i / n)) for i in range(n + 1)]
+    return pts + pts[:1]
+
+
+def television(k):
+    """A fat wood-cabinet CRT set on its own shelf in the right bay, turned a little toward the cart
+    centre. Its picture is the separate tv_screen mesh, where the client paints the ads."""
+    m = k.mesh("dressing")
+    f = k.mesh("cart_frame")
+    rng = random.Random(1201)
+    o = np.array(TV_AT, float)
+    rot = mk.yaw(TV_TURN)
+    P = lambda q: o + rot @ np.array(q, float)
+    C, S, steel = k.S["cart"], k.S["dark"], k.S["steel"]
+
+    B(f, (1.17, 0.995, -1.668), (1.95, 1.03, -1.21), WC, C, bevel=0.005, rng=rng)
+    for x in (1.27, 1.85):
+        B(f, (x - 0.02, 0.905, -1.668), (x + 0.02, 0.995, -1.63), WD, S, bevel=0.004, axis=1)
+        B(f, (x - 0.02, 0.955, -1.63), (x + 0.02, 0.995, -1.40), WD, S, bevel=0.004)
+        beam(f, (x, 0.915, -1.635), (x, 0.97, -1.44), 0.03, 0.03, WD, S, bevel=0.003)
+
+    board(m, P((0.0, 0.265, -0.21)), (0.66, 0.47, 0.42), WD, S, bevel=0.025, segs=3, rot=rot, axis=2, rng=rng)
+    for x in (-0.26, 0.26):
+        for z in (-0.06, -0.36):
+            lathe(m, [(0.0, 0.0), (0.018, 0.0), (0.022, 0.012), (0.024, 0.03), (0.0, 0.03)], TV_BLACK, (0, 0, 1, 1), segs=12, c=P((x, 0.0, z)), rot=rot)
+
+    sw, sh = TV_SCREEN
+    sx, sy = -0.065, 0.265
+    rings = [(0.235, 0.205, 0.03, -0.002), (0.235, 0.205, 0.03, 0.008), (0.229, 0.199, 0.026, 0.014),
+             (sw / 2 + 0.002, sh / 2 + 0.003, 0.014, 0.010), (sw / 2 - 0.001, sh / 2 - 0.001, 0.010, 0.002)]
+    loops = [[P((sx + x, sy + y, z)) for x, y in rounded_rect(hw, hh, r)] for hw, hh, r, z in rings]
+    n = len(loops[0])
+    grid(m, loops, [[(j / (n - 1), i / (len(loops) - 1)) for j in range(n)] for i in range(len(loops))], TV_BLACK, flip=True)
+
+    screen = mk.Mesh("tv_screen")
+    nu, nv = 13, 10
+    pts, uvs = [], []
+    for i in range(nv):
+        v = i / (nv - 1)
+        row, rowuv = [], []
+        for j in range(nu):
+            u = j / (nu - 1)
+            bulge = 0.016 * (1 - (2 * u - 1) ** 2) * (1 - (2 * v - 1) ** 2)
+            row.append(P((sx + (u - 0.5) * sw, sy + (v - 0.5) * sh, 0.006 + bulge)))
+            rowuv.append((u, v))
+        pts.append(row)
+        uvs.append(rowuv)
+    grid(screen, pts, uvs, TV_GLASS, flip=True)
+    screen.build(k.col, angle=50.0, origin=tuple(P((sx, sy, 0.0))))
+    k.count += screen.tris
+
+    px = 0.2425
+    board(m, P((px, 0.265, 0.004)), (0.105, 0.40, 0.008), STEEL, steel, bevel=0.002, rot=rot, cls="plate", rng=rng)
+    for y in (0.405, 0.315):
+        lathe(m, [(0.031, 0.0), (0.031, 0.008), (0.027, 0.011), (0.025, 0.028), (0.021, 0.032), (0.0, 0.032)], TV_BLACK, (0, 0, 1, 1), segs=14,
+              c=P((px, y, 0.008)), rot=rot @ AX["+z"])
+        board(m, P((px, y + 0.014, 0.0405)), (0.004, 0.02, 0.002), STEEL, steel, bevel=0.0, rot=rot, cls="plate", rng=rng)
+    quad(m, [P((px - 0.042, 0.085, 0.0085)), P((px + 0.042, 0.085, 0.0085)), P((px + 0.042, 0.245, 0.0085)), P((px - 0.042, 0.245, 0.0085))],
+         STEEL, tile(k, "steel", "mesh"))
+
+    ax, az = -0.06, -0.27
+    lathe(m, [(0.0, 0.0), (0.045, 0.0), (0.045, 0.008), (0.032, 0.022), (0.012, 0.03), (0.0, 0.032)], TV_BLACK, (0, 0, 1, 1), segs=16, c=P((ax, 0.50, az)), rot=rot)
+    plate = strip(k, "steel", "plate")
+    for dx, tip in ((-0.01, (-0.25, 0.84, -0.33)), (0.01, (0.17, 0.86, -0.32))):
+        tube(m, [P((ax + dx, 0.522, az)), P(tip)], 0.0025, STEEL, plate, segs=6, ulen=0.3)
+        lathe(m, [(0.0, -0.006), (0.005, -0.004), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], STEEL, plate, segs=8, c=P(tip))
+    k.cat_at = (tuple(P((0.20, 0.50, -0.14))), 0.19)
 
 
 def build(k):
@@ -435,3 +507,4 @@ def build(k):
     prep(k)
     counter_dressing(k)
     shelf_dressing(k)
+    television(k)

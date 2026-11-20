@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { dishes } from "../config.js";
 
-const TITLE_FONT = '"Night Title", "Nanum Myeongjo", "AppleMyungjo", "Noto Serif KR", serif';
+export const TITLE_FONT = '"Night Title", "Nanum Myeongjo", "AppleMyungjo", "Noto Serif KR", serif';
 const corner = new THREE.Vector3();
 const centre = new THREE.Vector3();
 

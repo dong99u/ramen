@@ -47,6 +47,12 @@ npm start
 
 `npm run build`는 `shared/contract.json`에 적힌 모델 여덟 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
+## 광고 TV
+
+사장님 뒤 벽 오른쪽 선반에 나무 상자 브라운관 TV가 놓여 있고 광고 그림을 돌려 가며 보여 줍니다. 4:3 그림(1440x1080 권장)을 `public/ads/`에 넣으면 됩니다. 다른 비율의 그림은 가운데를 기준으로 화면을 꽉 채우도록 잘립니다. png, jpg, webp, avif를 쓸 수 있고 파일 이름순이 재생 순서이며 한 장에 8초씩 보여 줍니다. 배포는 HEAD 커밋을 보내므로 그림도 커밋해야 올라갑니다. 불러오지 못한 파일은 경고만 남기고 건너뜁니다. 그림이 하나도 없으면 가게 이름이 적힌 기본 화면이 뜹니다.
+
+재생 시간은 `src/world/adscreen.js`의 `AD_SCREEN`에서, 밝기는 `src/present/look.js`의 `AD_SCREEN_GLOW`에서 바꿉니다. TV는 포장마차 모델의 일부라서 크기와 자리는 `tools/blender/yatai/parts_kitchen.py`의 `television`에서 바꾸고 `npm run assets:yatai`로 다시 만듭니다. 같은 방 손님은 시계 기준으로 같은 순간에 같은 광고를 봅니다. 목록은 빌드 때 정해지므로 그림을 더하거나 빼면 다시 빌드하세요.
+
 ## 모델과 소리
 
 모델은 Blender 스크립트로 만듭니다. `npm run assets`가 네 스크립트를 차례로 돌리고, 스크립트마다 끝에 gltfpack으로 메시를 압축해 내려받는 크기를 절반쯤으로 줄입니다. `npm run check:assets`가 결과를 계약과 대조합니다. 저장소의 GLB는 압축된 상태이고 Blender 5.3은 그대로 읽습니다. 생성한 그림과 소리의 출처는 `assets-src/higgsfield/ASSETS.md`에, 녹음 소리의 출처는 `public/audio/ATTRIBUTION.md`에 있습니다.
