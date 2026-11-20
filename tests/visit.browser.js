@@ -708,16 +708,20 @@ try {
       what: "사장님의 전언",
     });
   const [firstNews] = await newsSeen(b);
-  assert.equal(firstNews.id, b.guestId, "전언은 방금 다 먹은 손님에게 건넨다");
   const firstLine = OWNER_LINE.news(firstNews);
   assert.ok(firstLine, `전언 "${firstNews.topic}"에 문장이 있어야 한다`);
-  if (!deployed) assert.equal(firstLine, "오늘 밤 골목에서 3그릇 나갔어요.");
-  for (const page of [a, b, c]) {
-    await until(page, (text) => window.__game.state.ownerView.said?.text === text, firstLine, {
-      what: "전언 말풍선",
-    });
-    assert.ok((await state(page)).bubbles >= 1, "전언은 사장님의 말풍선으로 보인다");
-    assert.equal((await newsSeen(page)).length, 1, `${page.label}: 전언은 한 번만 온다`);
+  // A server that is already running has a night behind it: its owner may have spoken earlier,
+  // to another guest and about something else. Only a fresh server fixes who hears what, and when.
+  if (!deployed) {
+    assert.equal(firstNews.id, b.guestId, "전언은 방금 다 먹은 손님에게 건넨다");
+    assert.equal(firstLine, "오늘 밤 골목에서 3그릇 나갔어요.");
+    for (const page of [a, b, c]) {
+      await until(page, (text) => window.__game.state.ownerView.said?.text === text, firstLine, {
+        what: "전언 말풍선",
+      });
+      assert.ok((await state(page)).bubbles >= 1, "전언은 사장님의 말풍선으로 보인다");
+      assert.equal((await newsSeen(page)).length, 1, `${page.label}: 전언은 한 번만 온다`);
+    }
   }
   await shot(b, "11-owner-news-desktop");
   pass("음원 다운로드가 멈춰도 다섯 입을 모두 먹고, 옆자리 손님이 앉아 먹는 모습과 줄어드는 그릇(5→0)을 봄");
@@ -759,11 +763,17 @@ try {
   await until(d, (stool) => window.__game.state.bowls[stool]?.left, stoolB, {
     what: "새 손님이 남겨진 그릇을 본다",
   });
+  // On a server with a night behind it a bowl from another cart may already have been set
+  // down here and washed, so the stack is counted from where this cart stands now.
   assert.deepEqual(
-    (await d.evaluate(() => window.__game.game.snapshot.left)).map((bowl) => [bowl.stool, bowl.dish, bowl.remaining, bowl.away]),
+    (await d.evaluate(() => window.__game.game.snapshot.left))
+      .filter((bowl) => !deployed || !bowl.away)
+      .map((bowl) => [bowl.stool, bowl.dish, bowl.remaining, bowl.away]),
     [[stoolB, "kimchi", 0, false]],
   );
-  assert.equal(await d.evaluate(() => window.__game.game.bowls.stack.count), 0, "아직 씻은 그릇이 없다");
+  const washed = await d.evaluate(() => window.__game.game.snapshot.stack);
+  if (!deployed) assert.equal(washed, 0, "아직 씻은 그릇이 없다");
+  assert.equal(await d.evaluate(() => window.__game.game.bowls.stack.count), washed, "그릇 탑은 방의 수와 같다");
   const leftAt = contract.world.stoolX[stoolB];
   await teleport(d, leftAt, 2.7);
   await settle(d);
@@ -792,7 +802,7 @@ try {
     );
     assert.deepEqual(
       [cleared.stool, cleared.dish, cleared.remaining, cleared.away, cleared.by, cleared.stack],
-      [stoolB, "kimchi", 0, false, "sit", 1],
+      [stoolB, "kimchi", 0, false, "sit", washed + 1],
     );
     await until(page, () => window.__game.state.ownerView.said?.kind === "clearing", null, {
       what: "치워 드릴게요",
@@ -811,19 +821,19 @@ try {
   for (const page of [a, c, d])
     await until(
       page,
-      () => {
+      ({ want, live }) => {
         const game = window.__game.game;
         const stack = game.bowls.stack;
         return (
-          game.snapshot.stack === 1 &&
-          game.snapshot.left.length === 0 &&
-          stack.count === 1 &&
-          stack.drawn === 1 &&
+          game.snapshot.stack === want &&
+          game.snapshot.left.filter((bowl) => !live || !bowl.away).length === 0 &&
+          stack.count === want &&
+          stack.drawn === Math.min(want, stack.cap ?? want) &&
           stack.leaving.length === 0
         );
       },
-      null,
-      { what: `그릇 탑에 한 그릇 (${page.label})` },
+      { want: washed + 1, live: Boolean(deployed) },
+      { what: `그릇 탑에 한 그릇 더 (${page.label})` },
     );
   for (const page of [a, c])
     assert.equal((await state(page)).bowls[stoolB], null, "치운 자리에는 그릇이 없다");
