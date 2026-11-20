@@ -8,6 +8,7 @@ tests
 tools
 assets-src
 scripts
+!scripts/compress.mjs
 *.png
 *.md
 Dockerfile
