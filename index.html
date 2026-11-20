@@ -35,11 +35,20 @@
           <div><strong>밤비 라멘</strong><small id="sky">비 오는 겨울밤 · −1°C</small></div>
         </div>
         <div class="top-tools" id="tools" hidden>
-          <span class="pill" id="guests" role="status" aria-label="골목 연결 중">
+          <button
+            class="pill"
+            id="guests"
+            type="button"
+            aria-label="골목 연결 중"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="carts"
+            disabled
+          >
             <span class="pill-text" id="guests-text">골목 연결 중</span>
             <span class="lamps" id="lamps" aria-hidden="true"></span>
             <small class="alley-open" id="alley-open" hidden></small>
-          </span>
+          </button>
           <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="say">
             <i data-i="message"></i><span>인사</span>
           </button>
@@ -117,6 +126,19 @@
         </section>
         <ol id="log" aria-label="방금 나눈 말"></ol>
       </div>
+
+      <section id="carts" role="dialog" aria-labelledby="carts-title" hidden>
+        <h2 id="carts-title">포장마차 고르기</h2>
+        <ul id="carts-list"></ul>
+        <button class="cart" id="carts-new" type="button" hidden></button>
+        <div id="carts-confirm" hidden>
+          <p id="carts-ask"></p>
+          <div class="cart-answers">
+            <button class="act main" id="carts-yes" type="button">옮기기</button>
+            <button class="act" id="carts-no" type="button">그대로 있기</button>
+          </div>
+        </div>
+      </section>
 
       <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
 

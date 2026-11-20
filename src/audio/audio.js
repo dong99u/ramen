@@ -227,6 +227,33 @@ export function createAudio({ base = "/", onState } = {}) {
     return duration;
   }
 
+  /**
+   * Two notes of a small bell, for the guest whose stool has come free. It is
+   * made here instead of recorded, so it never waits for a download.
+   */
+  function chime() {
+    if (!unlocked || muted || disposed || context.state !== "running") return;
+    const start = context.currentTime + 0.02;
+    for (const [hertz, delay] of [
+      [880, 0],
+      [1318.5, 0.16],
+    ]) {
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      tone.frequency.value = hertz;
+      gain.gain.setValueAtTime(0, start + delay);
+      gain.gain.linearRampToValueAtTime(0.16, start + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + delay + 0.9);
+      tone.connect(gain).connect(master);
+      tone.onended = () => {
+        tone.disconnect();
+        gain.disconnect();
+      };
+      tone.start(start + delay);
+      tone.stop(start + delay + 0.95);
+    }
+  }
+
   /** Queues footsteps a little ahead of the clock, one slice of the recording per step. */
   function walk() {
     const buffer = buffers.get("steps");
@@ -268,6 +295,7 @@ export function createAudio({ base = "/", onState } = {}) {
   return {
     unlock,
     play,
+    chime,
     duck,
     get muted() {
       return muted;

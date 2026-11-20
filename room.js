@@ -1,7 +1,13 @@
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
-import { createRoom, reduce, snapshot, trace } from "./shared/room-core.js";
+import {
+  createRoom,
+  openStools,
+  reduce,
+  snapshot,
+  trace,
+} from "./shared/room-core.js";
 import {
   closeCodes,
   createClockGap,
@@ -38,6 +44,7 @@ export const defaultOptions = Object.freeze({
   alley: undefined,
   alleyMs: 1000,
   awayGapMs: 180000,
+  goMs: 1500,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -222,13 +229,33 @@ export function attachRoom(server, options = {}) {
     }
   }
 
+  /** A guest of `home` could sit down in this cart at once: it has an open stool, and room for them if they are not in it yet. */
+  const hasStool = (hall, home) =>
+    openStools(hall.core) > 0 && (hall === home || hasRoom(hall));
+
+  const cartsOf = (root) =>
+    [...chains.get(root).values()].sort((a, b) => a.n - b.n);
+
+  /**
+   * What a cart is told about its own chain and the alley. `capacity` is what a
+   * lantern is lit against, the stools; `places` is how many guests a cart holds.
+   * Other carts appear as numbers only: no code, no name.
+   */
   function viewOf(hall) {
-    const carts = [...chains.get(hall.root).values()].sort((a, b) => a.n - b.n);
+    const carts = cartsOf(hall.root);
     const { night, bowls, yesterday, top } = alley.facts();
+    const { stools, rules } = hall.core;
     return {
       cart: hall.n,
-      chain: carts.map((cart) => ({ cart: cart.n, guests: cart.core.guests.size })),
-      capacity: hall.core.rules.capacity,
+      chain: carts.map(({ n, core }) => ({
+        cart: n,
+        guests: core.guests.size,
+        seated: core.stools.filter((holder) => holder !== null).length,
+        waiting: core.waiting.length + core.held.filter(Boolean).length,
+      })),
+      capacity: Math.min(stools.length, rules.capacity),
+      places: rules.capacity,
+      canOpen: !carts.some((cart) => hasStool(cart, hall)),
       open: halls.size,
       bowls,
       yesterday,
@@ -347,6 +374,7 @@ export function attachRoom(server, options = {}) {
     for (const { event, text } of seat.missed.splice(0))
       if (event.t >= since && (event.kind === "left" || guests.has(event.id)))
         send(conn, text);
+    feed(seat.hall, { type: "back", id: seat.id });
   }
 
   function alreadyHas(seat, carry) {
@@ -361,32 +389,120 @@ export function attachRoom(server, options = {}) {
     );
   }
 
+  /**
+   * Taking the guest's word for what they did alone means they leave and join
+   * again, and the line takes what they let go of. So what the server still
+   * keeps for them wins: their place in the line, and the stool they still sit
+   * on alone while anyone waits for one.
+   */
+  function wouldLose(seat, carry) {
+    const { guests, waiting, held } = seat.hall.core;
+    if (!carry) return false;
+    if (guests.get(seat.id).stool !== null) return waiting.length > 0;
+    return waiting.includes(seat.id) || held.some((hold) => hold?.id === seat.id);
+  }
+
   function enter(conn, msg) {
     clearTimeout(conn.helloTimer);
     const known = seats.get(msg.token);
-    if (known && (!msg.adopt || alreadyHas(known, msg.carry)))
+    if (
+      known &&
+      (!msg.adopt || alreadyHas(known, msg.carry) || wouldLose(known, msg.carry))
+    )
       return resume(conn, known);
     const hall = known?.hall ?? pickHall(conn.code);
     if (known) retire(known);
     const id = msg.id && !guestIds.has(msg.id) ? msg.id : randomText(10);
-    const seat = { token: msg.token, id, hall, conn, graceTimer: null, missed: [] };
-    const events = reduce(hall.core, inputFor.hello(msg, id), config.now());
-    offerBowl(hall);
-    brief(hall);
-    publishState(hall);
+    const seat = {
+      token: msg.token,
+      id,
+      hall,
+      conn,
+      graceTimer: null,
+      missed: [],
+      wentAt: -Infinity,
+    };
     seats.set(seat.token, seat);
     guestIds.add(id);
-    hall.seats.set(id, seat);
     conn.seat = seat;
-    welcome(seat, {
+    settleIn(seat, inputFor.hello(msg, id), {
       resumed: false,
       moved: conn.code !== null && conn.code !== hall.code,
     });
+  }
+
+  /** The guest joins the cart their seat names: the others see the cart with them in it, then they are welcomed. */
+  function settleIn(seat, input, detail) {
+    const { hall } = seat;
+    const events = reduce(hall.core, input, config.now());
+    offerBowl(hall);
+    brief(hall);
+    publishState(hall);
+    hall.seats.set(seat.id, seat);
+    welcome(seat, detail);
     publishEvents(hall, events);
   }
 
+  /** The next cart of a chain that is not open yet, opened. */
+  function openNext(root, open) {
+    for (let n = 1; ; n += 1) {
+      const name = n === 1 ? root : overflowCode(root, n);
+      if (!halls.has(name)) return openHall(name, open, root, n);
+    }
+  }
+
+  /**
+   * A guest asks for another cart of their own chain. They name it by its number,
+   * the only thing they know it by, or ask for one with a stool to sit on, which
+   * opens the next cart when the chain has none. They leave this cart, bowl and
+   * place in the line behind, and walk into the other from the alley's mouth with
+   * the same name and look. Refused, nothing changes.
+   */
+  function go(conn, msg) {
+    const { seat } = conn;
+    const now = config.now();
+    const refuse = (reason, detail) =>
+      tell(
+        conn,
+        toClient.event({
+          kind: "refused",
+          id: seat.id,
+          t: now,
+          only: seat.id,
+          action: "go",
+          reason,
+          ...detail,
+        }),
+      );
+    const wait = seat.wentAt + config.goMs - now;
+    if (wait > 0) return refuse("tooSoon", { wait });
+    const here = seat.hall;
+    const carts = cartsOf(here.root);
+    const there = msg.open
+      ? (carts.find((cart) => cart !== here && hasStool(cart, here)) ??
+        (hasStool(here, here) ? null : openNext(here.root, here.open)))
+      : carts.find((cart) => cart.n === msg.cart);
+    if (msg.open && !there) return refuse("free");
+    if (!there) return refuse("gone", { cart: msg.cart });
+    if (there === here) return refuse("here", { cart: msg.cart });
+    if (!hasRoom(there)) return refuse("full", { cart: msg.cart });
+    const { name, look } = here.core.guests.get(seat.id);
+    here.seats.delete(seat.id);
+    feed(here, { type: "leave", id: seat.id });
+    if (here.core.guests.size === 0) closeHall(here);
+    Object.assign(seat, { hall: there, missed: [], wentAt: now });
+    settleIn(
+      seat,
+      { type: "join", id: seat.id, name, look, mouth: true },
+      { resumed: false, moved: false, went: true },
+    );
+  }
+
   const relay = (conn, msg) =>
-    feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
+    feed(conn.seat.hall, {
+      ...inputFor[msg.type](msg, conn.seat.id),
+      from: conn.address,
+    });
 
   const seated = {
     hello: (conn) => tell(conn, toClient.error("already-here")),
@@ -396,8 +512,8 @@ export function attachRoom(server, options = {}) {
     },
     gaze: relay,
     act: relay,
-    say: (conn, msg) =>
-      feed(conn.seat.hall, { ...inputFor.say(msg, conn.seat.id), from: conn.address }),
+    say: relay,
+    go,
     bye(conn) {
       const { seat } = conn;
       conn.seat = null;
@@ -454,6 +570,7 @@ export function attachRoom(server, options = {}) {
     // Nobody is behind those eyes while the stool is held. The page that
     // comes back reads this in its welcome and sends its look again.
     feed(seat.hall, { type: "gaze", id: seat.id, yaw: 0, pitch: 0 });
+    feed(seat.hall, { type: "drop", id: seat.id });
     seat.graceTimer = setTimeout(drop, config.graceMs, seat);
     seat.graceTimer.unref();
   }

@@ -7,6 +7,8 @@ import {
   OWNER_MODE,
   OWNER_SPEECH,
   OWNER_STAGE,
+  OWNER_TURN,
+  OWNER_TURN_PATIENCE,
   clearingX,
   ownerRestX,
   ownerStage,
@@ -64,6 +66,8 @@ const nod = (seconds) => dip(seconds) + 0.5 * dip(seconds - NOD.again);
  *
  * While he says a line he turns to the guest it is for and nods.
  * A `news` line never cuts another bubble short: it waits for its turn.
+ * So do his lines about the line (OWNER_TURN), each until the one before it
+ * has been said.
  */
 export function createOwnerActor({ model, ctx }) {
   const rig = createRig(model, "owner.glb");
@@ -123,6 +127,7 @@ export function createOwnerActor({ model, ctx }) {
   let quietAt = 0;
   let news = null;
   let chore = null;
+  let turns = [];
   const talk = { from: 0, until: 0, to: null };
 
   function say(kind, event) {
@@ -140,6 +145,13 @@ export function createOwnerActor({ model, ctx }) {
     talk.to = event?.id ?? null;
     view.said = { kind, text: line };
     ctx.onOwnerLine?.(kind, line, rig.sockets.socket_mouth);
+  }
+
+  /** Says a line of OWNER_TURN now, or once he has finished the line he is saying. */
+  function inTurn(kind, event) {
+    if (!OWNER_LINE[kind]?.(event)) return;
+    if (clock < talk.until || turns.length) turns.push({ kind, event, age: 0 });
+    else say(kind, event);
   }
 
   function enterStage(stage, guest) {
@@ -175,6 +187,14 @@ export function createOwnerActor({ model, ctx }) {
           const held = news.event;
           news = null;
           say("news", held);
+        }
+      }
+      if (turns.length) {
+        for (const turn of turns) turn.age += dt;
+        turns = turns.filter((turn) => turn.age <= OWNER_TURN_PATIENCE);
+        if (turns.length && clock >= talk.until) {
+          const next = turns.shift();
+          say(next.kind, next.event);
         }
       }
       const talking = clock < talk.until;
@@ -331,9 +351,13 @@ export function createOwnerActor({ model, ctx }) {
     },
     onEvent(event) {
       if (event.kind === "greeted") {
+        if (clock < talk.until && OWNER_TURN[view.said?.kind]) return;
         if (!view.stage) animator.play("greet", { fade: 0.2 });
-        say("greeted", event);
-      } else if (event.kind === "ordered") say("ordered", event);
+        say(event.greeting ?? "greeted", event);
+      } else if (event.kind === "called") inTurn("called", event);
+      else if (event.kind === "asked") inTurn("asked", event);
+      else if (event.kind === "stood" && event.by === "owner") say("stoodUp", event);
+      else if (event.kind === "ordered") say("ordered", event);
       else if (event.kind === "served") {
         animator.play("bow", { fade: 0.25, queue: true });
         say("served", event);
@@ -347,6 +371,16 @@ export function createOwnerActor({ model, ctx }) {
         if (clock >= quietAt && view.mode === "idle" && !chore) say("news", event);
         else news = { event, age: 0 };
       }
+    },
+    /** Forgets what he was saying and doing: the viewer now stands before another cart's owner. */
+    forget() {
+      turns = [];
+      news = null;
+      chore = null;
+      talk.until = 0;
+      talk.to = null;
+      quietAt = 0;
+      view.said = null;
     },
     dispose() {
       for (const emitter of [...pots, ...bursts, kettle]) emitter.dispose();
