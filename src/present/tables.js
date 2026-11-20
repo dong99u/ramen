@@ -212,8 +212,23 @@ export function ownerNews(event) {
   return Object.hasOwn(NEWS_LINE, event.topic) ? NEWS_LINE[event.topic](event) : null;
 }
 
+/** What he says to a sitter the line is waiting on, by the `why` of `asked` and of his `stood`. */
+const ASK_LINE = {
+  idle: "주문하실 분께 자리 좀 부탁드릴게요.",
+  done: "다 드셨으면 자리 좀 내 주세요~",
+};
+const STOOD_UP_LINE = {
+  idle: "죄송해요, 기다리시는 분 먼저 모실게요.",
+  done: "감사합니다! 다음 손님 모실게요.",
+};
+
 export const OWNER_LINE = {
   greeted: () => "어서 오세요! 추운데 얼른 앉으세요.",
+  greetedFull: () => "어서 오세요! 자리가 다 찼어요. 줄을 서시면 불러 드릴게요.",
+  greetedWaiting: () => "어서 오세요! 자리 나면 바로 불러 드릴게요.",
+  called: (event) => `${event.name || "손님"} 님, 자리 났어요!`,
+  asked: (event) => ASK_LINE[event.why] ?? null,
+  stoodUp: (event) => STOOD_UP_LINE[event.why] ?? null,
   ordered: (event) => `네, 금방 해 드릴게요! ${dishById[event.dish]?.name ?? "라멘"} 하나!`,
   served: () => "맛있게 드세요!",
   goodbye: () => "감사합니다, 또 오세요!",
@@ -234,6 +249,15 @@ export const OWNER_SPEECH = {
   least: 0.9,
   patience: 5,
 };
+
+/**
+ * Lines about the line. One of these waits until he has finished saying the
+ * line before it, up to `OWNER_TURN_PATIENCE` seconds, so a guest who is
+ * stood up and the guests who are called for the stools that came free are
+ * each spoken to; and a greeting does not cut into one.
+ */
+export const OWNER_TURN = { called: true, asked: true, stoodUp: true };
+export const OWNER_TURN_PATIENCE = 9;
 
 /** Seconds a line takes to say. */
 export function speakingTime(line, seconds = OWNER_SPEECH.bubble) {
@@ -388,15 +412,27 @@ export function stackBowls(count, dishIds = Object.keys(dishById)) {
 
 /**
  * 포장마차 번호와 등불 줄: what the pill in the top bar shows.
- *   parts  the text, `long` parts are left out on a narrow screen
+ *   parts  the text, `long` parts are left out on a narrow screen; with a line, the guest count is one of them
  *   lamps  one lantern per cart of this chain: { cart, fill 0..1, mine }, at most `most` of them
  *          around this cart (LAMPS.narrow is what fits a 390 px phone beside the other buttons)
  *   open   carts open in the whole alley tonight, or null
  *   label  the same for a screen reader
+ *   pick   the pill opens the cart sheet: there is an alley to choose from, on a server that
+ *          moves guests between carts (it is the one that sends `places`)
  * `alley` is the room client's alley view; null offline or on an older server.
+ * `waiting` is how many guests of this cart wait for a stool. A lantern is lit
+ * by the guests in its cart against the stools, so six guests or twelve are
+ * the same full lantern.
  */
 export const LAMPS = { most: 6, narrow: 3 };
-export function cartPill({ count, status, alley = null, capacity = contract.world.stoolCount, most = LAMPS.most }) {
+export function cartPill({
+  count,
+  status,
+  alley = null,
+  waiting = 0,
+  capacity = contract.world.stoolCount,
+  most = LAMPS.most,
+}) {
   if (status === "connecting")
     return { parts: [{ text: "골목 ", long: true }, { text: "연결 중" }], lamps: [], open: null, label: "골목 연결 중" };
   const fill = (guests, seats) => Math.max(0, Math.min(1, guests / Math.max(1, seats)));
@@ -423,19 +459,145 @@ export function cartPill({ count, status, alley = null, capacity = contract.worl
     mine: entry.cart === alley.cart,
   }));
   const open = whole(alley.open) ? alley.open : null;
+  const line = whole(waiting) ? waiting : 0;
   return {
-    parts: [{ text: `${alley.cart}번째` }, { text: " 포장마차", long: true }, { text: ` · ${count}명` }],
+    parts: [
+      { text: `${alley.cart}번째` },
+      { text: " 포장마차", long: true },
+      // Beside the other buttons a 390 px phone has room for one count: with a line, how long it is.
+      { text: ` · ${count}명`, long: line > 0 },
+      ...(line ? [{ text: ` · 대기 ${line}` }] : []),
+    ],
     lamps,
     open,
+    pick: chain.length > 0 && whole(alley.places),
     label: [
       `${alley.cart}번째 포장마차`,
       `손님 ${count}명`,
+      line ? `대기 ${line}명` : null,
       chain.length > 1 ? `이어진 포장마차 ${chain.length}곳` : null,
       open ? `오늘 밤 포장마차 ${open}곳` : null,
     ]
       .filter(Boolean)
       .join(" · "),
   };
+}
+
+/** What the pill says it does, after what it shows, for a screen reader. */
+export const PICK_CART = "포장마차 고르기";
+
+/**
+ * 줄: where one guest stands with the stools, read from the snapshot alone.
+ *   call     the stool kept for them, { stool, until, accepted }, or null
+ *   place    their number in the line, 0 when they are not in it
+ *   stools   the stools the room would let them sit on right now
+ *   maySit, mayWait   which of "앉기" and "줄 서기" the room would take
+ *   count    guests waiting for a stool, the called ones too: the pill's "대기 N"
+ *   waiting  guests in the line itself; "한 그릇 더" is refused while there are any
+ * An older server sends neither list, and then nobody ever waits.
+ */
+export function lineOf(state, id) {
+  const waiting = state?.waiting ?? [];
+  const held = state?.held ?? [];
+  const call = held.find((hold) => hold.id === id) ?? null;
+  const place = waiting.indexOf(id) + 1;
+  const open = (state?.stools ?? []).flatMap((holder, stool) =>
+    holder === null && !held.some((hold) => hold.stool === stool) ? [stool] : [],
+  );
+  const stools = call ? [call.stool] : waiting.length ? [] : open;
+  const maySit = stools.length > 0;
+  return {
+    call,
+    place,
+    stools,
+    maySit,
+    mayWait: !call && !place && !maySit,
+    count: waiting.length + held.length,
+    waiting: waiting.length,
+  };
+}
+
+/**
+ * Which of the owner's greetings is for a guest who walks up. The room greets
+ * every guest alike; only the snapshot knows whether this one can sit down,
+ * has to join the line, or stands in it already.
+ */
+export function greetingFor(state, id) {
+  const line = lineOf(state, id);
+  return line.place ? "greetedWaiting" : line.maySit ? "greeted" : "greetedFull";
+}
+
+/** What a guest's name tag carries about the line: their number in it, "차례" once called, or null. */
+export const CALLED_BADGE = "차례";
+export function lineBadge(state, id) {
+  const place = (state?.waiting ?? []).indexOf(id) + 1;
+  if (place) return String(place);
+  return (state?.held ?? []).some((hold) => hold.id === id) ? CALLED_BADGE : null;
+}
+
+/**
+ * Where "포장마차로 걸어가기" takes a guest who has no stool to walk to: a place
+ * outside the right-hand post, the first by the big lantern and the rest back
+ * along the wall, clear of the noren and of the way in. `n` counts from 0.
+ * Nobody has to stand here: a place in the line is kept wherever its guest is.
+ */
+export const LINE_SPOT = { x: 2.1, z: 2.8, step: 0.55, most: 8 };
+export function lineSpot(n) {
+  const row = Math.max(0, Math.floor(n) || 0);
+  const side = row < LINE_SPOT.most ? 1 : -1;
+  return { x: side * LINE_SPOT.x, z: LINE_SPOT.z + (row % LINE_SPOT.most) * LINE_SPOT.step };
+}
+
+/**
+ * 포장마차 고르기: the sheet the pill opens, or null when there is no alley to
+ * choose from.
+ *   rows   one per open cart of this chain: { cart, text, note, mine, full, label }
+ *          `note` is what a guest wants to know before walking over
+ *   open   "새 포장마차 열기" is offered
+ *   leaving  what the guest gives up by going, asked about before they go:
+ *          "seat" (a stool, and what is on the counter; `phase` says what), "line" (a place or a call), or null
+ * `me` is the viewer's guest, `line` their lineOf().
+ */
+export const NEW_CART = "새 포장마차 열기";
+export function cartSheet({ alley, me = null, line = null }) {
+  if (!alley || !whole(alley.cart)) return null;
+  const chain = Array.isArray(alley.chain) ? alley.chain.filter((entry) => whole(entry?.cart)) : [];
+  if (!chain.length) return null;
+  const stools = alley.capacity ?? contract.world.stoolCount;
+  const places = whole(alley.places) ? alley.places : Infinity;
+  const count = (value) => (whole(value, 0) ? value : 0);
+  const rows = chain.map((entry) => {
+    const mine = entry.cart === alley.cart;
+    const guests = count(entry.guests);
+    const waiting = count(entry.waiting);
+    const free = waiting ? 0 : Math.max(0, stools - count(entry.seated ?? guests));
+    const full = !mine && guests >= places;
+    const note = mine ? "지금 여기" : full ? "가득 참" : free ? `빈 자리 ${free}` : null;
+    const text = `${entry.cart}번째 · 손님 ${guests}명 · 대기 ${waiting}명`;
+    return {
+      cart: entry.cart,
+      text,
+      note,
+      mine,
+      full,
+      label: [`${entry.cart}번째 포장마차`, `손님 ${guests}명`, `대기 ${waiting}명`, note].filter(Boolean).join(" · "),
+    };
+  });
+  const leaving = me && SEATED(me) ? "seat" : line && (line.call || line.place) ? "line" : null;
+  return { rows, open: alley.canOpen === true, leaving, phase: leaving === "seat" ? me.visit.phase : null };
+}
+
+/** The question a guest who would give something up is asked before moving. `cart` is null for a new cart. */
+export function confirmMove({ cart, leaving, phase = null }) {
+  const where = whole(cart) ? `${cart}번째 포장마차` : "새 포장마차";
+  if (leaving === "line") return `줄에서 나와 ${where}로 갈까요? 지금 순서는 없어져요.`;
+  const loss =
+    phase === "cooking"
+      ? " 주문한 라멘은 취소돼요."
+      : phase === "served"
+        ? " 먹던 라멘은 두고 가요."
+        : "";
+  return `자리에서 일어나 ${where}로 갈까요?${loss}`;
 }
 
 /** The recorded voice for each owner line. */
@@ -469,15 +631,36 @@ export const FIRST_PERSON = { seat: true, bowl: true, glance: true };
 
 const key = (label, hint) => ({ label, hint });
 
+const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0 };
+/** Metres from the cart beyond which a guest is still out in the alley. */
+const FAR = 7;
+
 /**
- * The contextual action bar. Returns { status, detail, actions[] }.
+ * The contextual action bar. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
- *         ownerStage }  ownerStage is set only while the owner works on this guest's order.
+ *         ownerStage, line, callSeconds, asked }
+ * ownerStage is set only while the owner works on this guest's order. `line` is
+ * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
+ * { why, seconds } once the owner has asked this sitter for the stool: while
+ * the ask stands, the seconds count down in the button that answers him, as a
+ * call's do. The room forgets an ask without a word when nobody waits any more.
+ *
+ * A guest on their feet reads one of five bars, in this order:
+ *   called      "자리로 가기" with the seconds left, the one primary button; `call` marks the bar
+ *   in the line "대기 N번째" and "줄에서 나가기"
+ *   no stool    "줄 서기" where "앉기" would be
+ *   at a stool  "앉기"
+ *   otherwise   "포장마차로 걸어가기"
+ * An action with `seconds` shows them counting down; the HUD redraws only that number.
  */
 export function actionBar(view) {
   const { me } = view;
   if (!me) return { status: "골목에 들어서는 중…", detail: "", actions: [] };
   const phase = me.visit.phase;
+  const asked =
+    view.asked?.seconds > 0 && view.line?.waiting > 0 && ASKED_PHASE[view.asked.why] === phase
+      ? { seconds: view.asked.seconds }
+      : null;
   const dish = me.visit.dish ? dishById[me.visit.dish] : null;
   const glance = view.neighbours
     ? [
@@ -492,6 +675,45 @@ export function actionBar(view) {
       ]
     : [];
   if (!SEATED(me)) {
+    const line = view.line ?? NO_LINE;
+    const walk = {
+      id: "walk",
+      ...key(view.autoWalking ? "멈추기" : "포장마차로 걸어가기", "F"),
+      pressed: view.autoWalking,
+    };
+    const stroll = view.cartDistance > FAR ? [walk] : [];
+    if (line.call)
+      return {
+        status: line.call.accepted
+          ? `${line.call.stool + 1}번 자리를 맡아 두었어요.`
+          : `자리가 났어요! ${line.call.stool + 1}번 자리`,
+        detail: line.call.accepted
+          ? "시간 안에 앉지 않으면 순서가 지나가요."
+          : "시간 안에 누르지 않으면 순서가 지나가요.",
+        call: true,
+        actions: [
+          {
+            id: "accept",
+            ...key("자리로 가기", "E"),
+            primary: true,
+            seconds: Math.max(0, view.callSeconds ?? 0),
+            pressed: Boolean(line.call.accepted && view.autoWalking),
+          },
+          { id: "unwait", ...key("양보하기", "X") },
+        ],
+      };
+    if (line.place)
+      return {
+        status: `대기 ${line.place}번째`,
+        detail: "자리가 나면 불러 드려요. 돌아다녀도 순서는 그대로예요.",
+        actions: [...stroll, { id: "unwait", ...key("줄에서 나가기", "X") }],
+      };
+    if (line.mayWait)
+      return {
+        status: line.count ? `자리가 없어요 · 대기 ${line.count}명` : "자리가 모두 찼어요.",
+        detail: "줄을 서면 자리가 날 때 불러 드려요.",
+        actions: [{ id: "wait", ...key("줄 서기", "E"), primary: true }, ...stroll],
+      };
     if (view.nearStool !== null && view.nearStool !== undefined)
       return {
         status: "빈 자리가 있어요.",
@@ -499,26 +721,19 @@ export function actionBar(view) {
         actions: [{ id: "sit", ...key("앉기", "E"), primary: true }],
       };
     return {
-      status: view.cartDistance > 7 ? "저 앞 불빛이 라멘 포장마차예요." : "포장마차 앞이에요. 빈 자리로 가 보세요.",
+      status: view.cartDistance > FAR ? "저 앞 불빛이 라멘 포장마차예요." : "포장마차 앞이에요. 빈 자리로 가 보세요.",
       detail: "WASD · 방향키 · 화면을 눌러 이동",
-      actions: [
-        {
-          id: "walk",
-          ...key(view.autoWalking ? "멈추기" : "포장마차로 걸어가기", "F"),
-          primary: true,
-          pressed: view.autoWalking,
-        },
-      ],
+      actions: [{ ...walk, primary: true }],
     };
   }
   if (phase === "menu")
     return {
       status: dish ? `${dish.name} · ${dish.price}원` : "메뉴판에서 라멘을 골라 보세요.",
-      detail: dish ? dish.note : "나무 메뉴판을 누르거나 ◀ ▶ 로 고를 수 있어요.",
+      detail: asked ? ASKED_BAR.idle : dish ? dish.note : "나무 메뉴판을 누르거나 ◀ ▶ 로 고를 수 있어요.",
       actions: [
         { id: "prev", ...key("◀", "←"), label: "이전 라멘", glyph: "◀" },
         { id: "next", ...key("▶", "→"), label: "다음 라멘", glyph: "▶" },
-        { id: "order", ...key("주문하기", "Enter"), primary: true, disabled: !dish },
+        { id: "order", ...key("주문하기", "Enter"), primary: true, disabled: !dish, ...asked },
         ...glance,
         { id: "stand", ...key("일어서기", "X") },
       ],
@@ -567,6 +782,13 @@ export function actionBar(view) {
       remaining: 0,
       actions: [],
     };
+  if (phase === "finished" && view.line?.waiting > 0)
+    return {
+      status: "잘 먹었습니다.",
+      detail: asked ? ASKED_BAR.done : REFUSAL.waiting,
+      remaining: 0,
+      actions: [...glance, { id: "stand", ...key("일어서기", "X"), primary: true, ...asked }],
+    };
   if (phase === "finished")
     return {
       status: "잘 먹었습니다.",
@@ -581,12 +803,71 @@ export function actionBar(view) {
   return { status: "", detail: "", actions: [] };
 }
 
-/** What the guest is told when the room turns an action down. */
+/** The phase a sitter is asked for the stool in, by the `why` of `asked`, and what their bar says meanwhile. */
+const ASKED_PHASE = { idle: "menu", done: "finished" };
+const ASKED_BAR = {
+  idle: "기다리는 손님이 있어요. 시간 안에 주문해 주세요.",
+  done: "기다리는 손님이 있어요. 곧 자리를 내어 드려요.",
+};
+
+/** What the guest is told when the room turns an action down, by the refusal's reason. */
 export const REFUSAL = {
   full: "지금은 빈 자리가 없어요.",
   far: "자리에 조금 더 가까이 가 주세요.",
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
+  free: "빈 자리가 있어요. 바로 앉으세요.",
+  already: "이미 줄에 서 있어요.",
+  address: "같은 곳에서 오신 손님이 이미 세 분 기다리고 계세요.",
+  notWaiting: "지금은 줄에 서 있지 않아요.",
+  notCalled: "아직 차례가 아니에요.",
+  waiting: "기다리는 손님이 있어 한 그릇 더는 어려워요.",
+  offline: "혼자 식사 중이라 다른 포장마차로 갈 수 없어요.",
 };
+
+/** A sit the line forbids, by how the guest came to ask: they pressed sit, or came back to a stool they had. */
+const LINE_FIRST = "기다리는 손님이 먼저예요. 줄을 서 주세요.";
+const LINE_SINCE = "자리를 비운 사이에 줄이 생겼어요. 줄을 서면 차례에 불러 드려요.";
+const FULL_SINCE = "자리를 비운 사이에 자리가 다 찼어요. 줄을 서면 자리가 날 때 불러 드려요.";
+
+/** The cart chooser's own refusals; a reason it does not name reads as in REFUSAL. */
+const GO_REFUSAL = {
+  full: "그 포장마차는 손님이 가득 찼어요.",
+  gone: "그 포장마차는 방금 문을 닫았어요.",
+  here: "지금 계신 포장마차예요.",
+  free: "이 포장마차에 빈 자리가 있어요. 여기 앉으세요.",
+  tooSoon: "방금 옮기셨어요. 잠시 뒤에 다시 골라 주세요.",
+};
+
+/**
+ * The sentence for a `refused` event, or null when there is nothing to say:
+ * the bar never offers what `phase` forbids, and a second press of "자리로 가기"
+ * that reaches the room after the first is not news.
+ */
+export function refusal(event) {
+  const { action, reason } = event;
+  if (action === "line") return tooFast(event.wait);
+  if (action === "accept" && reason === "already") return null;
+  if (action === "go") return GO_REFUSAL[reason] ?? REFUSAL[reason] ?? null;
+  if (action === "sit" && reason === "full") {
+    if (event.returning) return event.ahead > 0 ? LINE_SINCE : FULL_SINCE;
+    return event.ahead > 0 ? LINE_FIRST : REFUSAL.full;
+  }
+  return REFUSAL[reason] ?? null;
+}
+
+/** Told to the guest whose call ran out, by the `why` of `unwaited`. */
+const UNWAITED = {
+  self: "줄에서 나왔어요.",
+  expired: "시간 안에 누르지 않아 순서가 지나갔어요. 다시 줄을 설 수 있어요.",
+  late: "시간 안에 앉지 못해 순서가 지나갔어요. 다시 줄을 설 수 있어요.",
+};
+
+/** Read out to the sitter the owner has asked for the stool: what happens, and in how long. Their bar counts the seconds. */
+const ASKED = {
+  idle: (seconds) => `기다리는 손님이 있어요. ${seconds}초 안에 주문하지 않으면 자리를 내어 드려요.`,
+  done: (seconds) => `기다리는 손님이 있어요. ${seconds}초 뒤에 자리를 내어 드려요.`,
+};
+const secondsUntil = (event) => Math.max(1, Math.round((event.until - event.t) / 1000));
 
 /** Told to a guest who typed faster than the cart listens. `waitMs` is how long the room asks them to wait. */
 export const tooFast = (waitMs) =>
@@ -611,9 +892,26 @@ export function announce(event, { myId, names }) {
     case "sat":
       return `${who} ${event.stool + 1}번 자리에 앉았어요.`;
     case "stood":
-      return `${who} 자리에서 일어났어요.`;
+      if (event.by !== "owner") return `${who} 자리에서 일어났어요.`;
+      return mine
+        ? "기다리는 손님께 자리를 내어 드렸어요. 다시 줄을 설 수 있어요."
+        : `${names.get(event.id) ?? "손님"} 님이 기다리는 손님께 자리를 내어 주었어요.`;
+    case "waited":
+      return mine
+        ? `줄을 섰어요. 대기 ${event.place}번째예요.`
+        : `${names.get(event.id) ?? "손님"} 님이 줄을 섰어요.`;
+    case "called":
+      return mine ? `자리가 났어요! ${secondsUntil(event)}초 안에 자리로 가기를 눌러 주세요.` : null;
+    case "accepted":
+      return mine ? `${event.stool + 1}번 자리를 맡아 두었어요. ${secondsUntil(event)}초 안에 앉아 주세요.` : null;
+    case "unwaited":
+      return mine ? (UNWAITED[event.why] ?? null) : null;
+    case "asked":
+      return mine ? (ASKED[event.why]?.(secondsUntil(event)) ?? null) : null;
+    case "went":
+      return mine && whole(event.cart) ? `${event.cart}번째 포장마차로 옮겼어요.` : null;
     case "greeted":
-      return mine ? "사장님: " + OWNER_LINE.greeted() : null;
+      return mine ? "사장님: " + (OWNER_LINE[event.greeting] ?? OWNER_LINE.greeted)() : null;
     case "ordered":
       return `${who} ${dish ?? "라멘"}을 주문했어요.`;
     case "cooking":
@@ -627,11 +925,10 @@ export function announce(event, { myId, names }) {
     case "said":
       return event.text ? `${mine ? "나" : (names.get(event.id) ?? "손님")}: ${event.text}` : null;
     case "refused":
-      if (!mine) return null;
-      return event.action === "line" ? tooFast(event.wait) : (REFUSAL[event.reason] ?? null);
+      return mine ? refusal(event) : null;
     case "moved":
       if (!mine) return null;
-      return `자리가 꽉 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;
+      return `손님이 가득 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;
     case "cleared":
       if (event.by === "sit") return mine && !event.away ? WARM_SEAT : null;
       return `사장님이 ${event.stool + 1}번 자리의 그릇을 치웠어요.`;

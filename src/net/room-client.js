@@ -377,6 +377,9 @@ export function connectRoom(options = {}) {
       playedAlone = false;
       ownId = message.id;
       const asked = wantedRoom;
+      const cameFrom = alley?.cart ?? null;
+      // The guest stands where the new cart put them, not where they stood in the old one.
+      if (message.went) pose = null;
       wantedRoom = message.room;
       rules = message.rules;
       serverSkew = message.serverTime - clock();
@@ -395,6 +398,14 @@ export function connectRoom(options = {}) {
           t: message.serverTime,
           from: asked,
           room: message.room,
+          cart: message.alley?.cart ?? null,
+        });
+      if (message.went)
+        announce({
+          kind: "went",
+          id: ownId,
+          t: message.serverTime,
+          from: cameFrom,
           cart: message.alley?.cart ?? null,
         });
       watch(mine);
@@ -502,6 +513,16 @@ export function connectRoom(options = {}) {
     };
   }
 
+  const refused = (action, reason) =>
+    emit("event", {
+      kind: "refused",
+      id: ownId,
+      only: ownId,
+      t: wallClock(),
+      action,
+      reason,
+    });
+
   globalThis.addEventListener?.("pagehide", sayGoodbye);
   armOffline();
   dial();
@@ -554,15 +575,17 @@ export function connectRoom(options = {}) {
     },
     act(action, payload) {
       flushMove();
-      if (post(toServer.act(action, payload))) return;
-      emit("event", {
-        kind: "refused",
-        id: ownId,
-        only: ownId,
-        t: wallClock(),
-        action,
-        reason: "connecting",
-      });
+      if (!post(toServer.act(action, payload))) refused(action, "connecting");
+    },
+    /**
+     * Ask for another cart of this chain: `{ cart: 2 }` by its number in the alley
+     * view, or `{ open: true }` for one with a stool to sit on. The answer comes as
+     * an event: `went` once the guest stands in that cart, or `refused`. Playing
+     * alone there is no other cart.
+     */
+    go(choice) {
+      if (local) return refused("go", "offline");
+      if (!post(toServer.go(choice))) refused("go", "connecting");
     },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {

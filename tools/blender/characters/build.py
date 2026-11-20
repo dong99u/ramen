@@ -82,6 +82,8 @@ def assemble(name, variant):
     measure = solver.Skeleton(arm, settings)
     settings["clear"] = prep.clearances(arm, body, measure.limbs)
     crown = prep.crown_height(body)
+    head = arm.data.bones["Head"].head_local
+    settings["crown"] = Vector((head.x, head.y, crown))
     print("CLEAR", name, {k: round(v, 4) for k, v in settings["clear"].items()})
 
     prep.reduce(body, variant["body_triangles"])
@@ -129,12 +131,41 @@ def export(path):
 
 
 def tidy(path, role):
-    """Rotation-only tracks (plus the hips' travel and the prop scales), and a wave that only owns the right arm."""
+    """Rotation-only tracks (plus the hips' travel and the prop scales), and layered clips that only own their bones."""
     document, rest = glb.read(path)
     glb.drop_paths(document, ("translation", "scale"), keep=("Hips", "Prop."))
-    if role == "guest":
-        glb.keep_channels(document, "wave", anim.bones_for(clips.CLIPS["guest"]["wave"]["only"], None))
+    for name, clip in clips.CLIPS[role].items():
+        if clip.get("only"):
+            glb.keep_channels(document, name, anim.bones_for(clip["only"], None))
     glb.write(path, document, glb.compact(document, rest))
+
+
+def check_contract():
+    """The contract tells the game which clips exist, which loop and when their moments fall: it must say what clips.py says."""
+    contract = json.load(open(os.path.join(ROOT, "shared", "contract.json")))["clips"]
+    problems = []
+    for role, table in clips.CLIPS.items():
+        for name in contract[role].keys() - table.keys():
+            problems.append(f"{role} {name}: in the contract, not in clips.py")
+        for name, clip in table.items():
+            rule = contract[role].get(name)
+            if rule is None:
+                problems.append(f"{role} {name}: not in the contract")
+                continue
+            for field, mine in (("loop", clip["loop"]), ("marks", clip.get("marks")), ("aim", clip.get("aim")),
+                                ("layer", "+".join(clip["only"]) if clip.get("only") else None)):
+                if rule.get(field) != mine:
+                    problems.append(f"{role} {name}: {field} is {mine!r} here and {rule.get(field)!r} in the contract")
+            gait = next((p for kind, p in clip.get("layers", ()) if kind in ("gait", "run")), None)
+            for field, mine in (("duration", clip["duration"]), ("speed", gait and gait["speed"])):
+                if field in rule and rule[field] != mine:
+                    problems.append(f"{role} {name}: {field} is {mine!r} here and {rule[field]!r} in the contract")
+            for key, value in (clip.get("marks") or {}).items():
+                for moment in value if isinstance(value, list) else [value]:
+                    if abs(moment * FPS - round(moment * FPS)) > 1e-6 or not 0 < moment <= clip["duration"]:
+                        problems.append(f"{role} {name}: mark {key} at {moment} is not on a frame inside the clip")
+    if problems:
+        raise SystemExit("shared/contract.json and clips.py disagree:\n  " + "\n  ".join(problems))
 
 
 def manifest(name, built, path, arm, body):
@@ -159,6 +190,8 @@ def manifest(name, built, path, arm, body):
             clip_name: {
                 "duration": round((bpy.data.actions[clip_name].frame_range[1] - bpy.data.actions[clip_name].frame_range[0]) / FPS, 3),
                 "loop": clip["loop"], "rootMotion": False,
+                **({"layer": "+".join(clip["only"])} if clip.get("only") else {}),
+                **({"marks": clip["marks"]} if clip.get("marks") else {}),
             }
             for clip_name, clip in clips.CLIPS[cfg["role"]].items()
         },
@@ -167,6 +200,7 @@ def manifest(name, built, path, arm, body):
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    check_contract()
     out = os.path.join(ROOT, "public", "models")
     keep_blend = "--blend" in args
     if "--out" in args:

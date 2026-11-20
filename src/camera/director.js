@@ -378,6 +378,13 @@ export function createDirector({ engine, world }) {
       orbitYaw = yaw + Math.PI;
       orbitPitch = FOLLOW.pitch;
     },
+    /** Puts the follow camera on an avatar that was placed somewhere else, with no glide from where it was. */
+    cutTo({ x, z, yaw }) {
+      pivot.set(x, FOLLOW.height, z);
+      if (Number.isFinite(yaw)) this.faceAlong(yaw);
+      approach = 0;
+      shoulder = 0;
+    },
     update(dt, t, scene) {
       if (scene.mode !== mode) {
         fromPosition.copy(camera.position);

@@ -8,6 +8,8 @@ import numpy as np
 from mathutils import Vector
 
 SEAT_TOP = 0.68
+BENCH_TOP = 0.42
+HEAD_RADIUS = 0.11
 COUNTER_TOP = 0.98
 COUNTER_EDGE = 0.40
 BOWL_AHEAD = 0.65
@@ -116,6 +118,31 @@ def guest_furniture():
     for sx in (-1, 1):
         items.append(rod("stool_rung", (sx * 0.128, -0.128, 0.29), (sx * 0.128, 0.128, 0.29), 0.014, dark))
     return items
+
+
+def bench_furniture():
+    """The pocket park's bench under a guest sat at its middle: a 0.42 m seat, 0.4 m deep, no back."""
+    wood = material("P_wood", (0.30, 0.19, 0.11), 0.5)
+    dark = material("P_dark", (0.12, 0.08, 0.06), 0.6)
+    items = [box("bench_seat", (-0.75, -0.2, BENCH_TOP - 0.035), (0.75, 0.2, BENCH_TOP), wood)]
+    for sx in (-1, 1):
+        for y in (-0.16, 0.11):
+            items.append(box("bench_leg", (sx * 0.65 - 0.025, y, 0), (sx * 0.65 + 0.025, y + 0.05, BENCH_TOP - 0.035), dark))
+    return items
+
+
+def head_proxy(name, crown):
+    """A ball for a head whose top is at `crown`, given like the clip tables give points: (left, up, ahead)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=HEAD_RADIUS, segments=24, ring_count=12)
+    obj = bpy.context.object
+    obj.name = name
+    obj.data.materials.append(material("P_head", (0.75, 0.6, 0.5), 0.6))
+    move_head(obj, crown)
+    return obj
+
+
+def move_head(obj, crown):
+    obj.location = (crown[0], -crown[2], crown[1] - HEAD_RADIUS)
 
 
 def owner_furniture(stove=True):

@@ -101,6 +101,7 @@ test("방 연결이 내놓는 것은 약속한 인터페이스뿐이다", (t) =>
     "alley",
     "close",
     "gaze",
+    "go",
     "id",
     "move",
     "on",

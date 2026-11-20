@@ -35,7 +35,7 @@
    "owner_normalgl": 2048,
    "owner_orm": 1024
   },
-  "megabytes": 2.44,
+  "megabytes": 2.62,
   "bones": 61,
   "meshes": [
    "Body",
@@ -46,6 +46,7 @@
    "Prop_tebo"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -91,6 +92,35 @@
     "duration": 2.4,
     "loop": false,
     "rootMotion": false
+   },
+   "rap": {
+    "duration": 2.5,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "hits": [
+      1.0,
+      1.4
+     ]
+    }
+   },
+   "rap_once": {
+    "duration": 2.1,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "hits": [
+      1.0
+     ]
+    }
+   },
+   "glare": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "point": 0.5
+    }
    },
    "walk": {
     "duration": 0.9,
@@ -160,7 +190,7 @@
    "guest_a_normalgl": 2048,
    "guest_a_orm": 1024
   },
-  "megabytes": 2.47,
+  "megabytes": 3.31,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -168,6 +198,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -217,7 +248,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -227,6 +259,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.667,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -267,7 +489,7 @@
    "guest_b_normalgl": 2048,
    "guest_b_orm": 1024
   },
-  "megabytes": 2.67,
+  "megabytes": 3.5,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -275,6 +497,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -324,7 +547,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -334,6 +558,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.567,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -374,7 +788,7 @@
    "guest_c_normalgl": 2048,
    "guest_c_orm": 1024
   },
-  "megabytes": 2.4,
+  "megabytes": 3.23,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -382,6 +796,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -431,7 +846,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -441,6 +857,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.6,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -481,7 +1087,7 @@
    "guest_d_normalgl": 2048,
    "guest_d_orm": 1024
   },
-  "megabytes": 2.6,
+  "megabytes": 3.43,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -489,6 +1095,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -538,7 +1145,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -548,6 +1156,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.567,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -588,7 +1386,7 @@
    "owner_normalgl": 1024,
    "owner_orm": 512
   },
-  "megabytes": 1.46,
+  "megabytes": 1.64,
   "bones": 61,
   "meshes": [
    "Body",
@@ -599,6 +1397,7 @@
    "Prop_tebo"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -644,6 +1443,35 @@
     "duration": 2.4,
     "loop": false,
     "rootMotion": false
+   },
+   "rap": {
+    "duration": 2.5,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "hits": [
+      1.0,
+      1.4
+     ]
+    }
+   },
+   "rap_once": {
+    "duration": 2.1,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "hits": [
+      1.0
+     ]
+    }
+   },
+   "glare": {
+    "duration": 2.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "point": 0.5
+    }
    },
    "walk": {
     "duration": 0.9,
@@ -713,7 +1541,7 @@
    "guest_a_normalgl": 1024,
    "guest_a_orm": 512
   },
-  "megabytes": 1.46,
+  "megabytes": 2.3,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -721,6 +1549,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -770,7 +1599,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -780,6 +1610,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.667,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -820,7 +1840,7 @@
    "guest_b_normalgl": 1024,
    "guest_b_orm": 512
   },
-  "megabytes": 1.49,
+  "megabytes": 2.33,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -828,6 +1848,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -877,7 +1898,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -887,6 +1909,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.567,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -927,7 +2139,7 @@
    "guest_c_normalgl": 1024,
    "guest_c_orm": 512
   },
-  "megabytes": 1.41,
+  "megabytes": 2.24,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -935,6 +2147,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -984,7 +2197,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -994,6 +2208,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.6,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }
@@ -1034,7 +2438,7 @@
    "guest_d_normalgl": 1024,
    "guest_d_orm": 512
   },
-  "megabytes": 1.51,
+  "megabytes": 2.35,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -1042,6 +2446,7 @@
    "Face_mouth"
   ],
   "sockets": [
+   "socket_grip_R",
    "socket_hand_L",
    "socket_hand_R",
    "socket_head_top",
@@ -1091,7 +2496,8 @@
    "wave": {
     "duration": 1.9,
     "loop": false,
-    "rootMotion": false
+    "rootMotion": false,
+    "layer": "arm_R"
    },
    "satisfied": {
     "duration": 2.8,
@@ -1101,6 +2507,196 @@
    "stand_up": {
     "duration": 1.3,
     "loop": false,
+    "rootMotion": false
+   },
+   "run": {
+    "duration": 0.567,
+    "loop": true,
+    "rootMotion": false
+   },
+   "clap": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R",
+    "marks": {
+     "claps": [
+      0.3,
+      0.6,
+      0.9,
+      1.2,
+      1.5
+     ]
+    }
+   },
+   "bow": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "laugh": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "rub_hands": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "slump": {
+    "duration": 2.4,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "spine+arm_L+arm_R"
+   },
+   "hold_can": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "hold_can_seated": {
+    "duration": 2.0,
+    "loop": true,
+    "rootMotion": false,
+    "layer": "arm_R"
+   },
+   "cheers_seated": {
+    "duration": 1.7,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.8
+    }
+   },
+   "drink": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "drink_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R+head",
+    "marks": {
+     "sip": [
+      0.8,
+      1.5
+     ]
+    }
+   },
+   "highfive": {
+    "duration": 1.3,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "contact": 0.5
+    }
+   },
+   "fist_shake": {
+    "duration": 1.9,
+    "loop": false,
+    "rootMotion": false,
+    "layer": "arm_R",
+    "marks": {
+     "beats": [
+      0.4,
+      0.8,
+      1.2
+     ]
+    }
+   },
+   "throw": {
+    "duration": 1.6,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "release": 0.8
+    }
+   },
+   "flinch": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "flinch_seated": {
+    "duration": 2.3,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "rubs": [
+      0.9,
+      1.1,
+      1.3,
+      1.5,
+      1.7
+     ]
+    }
+   },
+   "wobble": {
+    "duration": 2.2,
+    "loop": false,
+    "rootMotion": false,
+    "marks": {
+     "tips": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+     ]
+    }
+   },
+   "crouch_down": {
+    "duration": 0.7,
+    "loop": false,
+    "rootMotion": false
+   },
+   "crouch_idle": {
+    "duration": 2.4,
+    "loop": true,
+    "rootMotion": false
+   },
+   "crouch_up": {
+    "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "sit_bench": {
+    "duration": 5.0,
+    "loop": true,
     "rootMotion": false
    }
   }

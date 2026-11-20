@@ -17,7 +17,8 @@
     "assets:yatai": "tools/blender/run.sh tools/blender/yatai/build.py && npm run -s pack -- public/models/yatai.glb",
     "assets:characters": "tools/blender/run.sh tools/blender/characters/build.py && npm run -s pack -- public/models/guest_*.glb public/models/owner*.glb",
     "assets:ramen": "tools/blender/run.sh tools/blender/ramen/build.py && npm run -s pack -- public/models/ramen.glb",
-    "assets": "npm run assets:alley && npm run assets:yatai && npm run assets:characters && npm run assets:ramen",
+    "assets:props": "tools/blender/run.sh tools/blender/props/build.py && npm run -s pack -- public/models/props.glb",
+    "assets": "npm run assets:alley && npm run assets:yatai && npm run assets:characters && npm run assets:ramen && npm run assets:props",
     "pack": "sh -c 'for f; do gltfpack -cc -kn -km -ke -kv -vpf -vtf -i \"$f\" -o \"$f\" || exit 1; done' pack",
     "check:assets": "node tools/check-assets.mjs"
   },

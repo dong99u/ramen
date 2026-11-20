@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BUBBLE, bubbleLines, wrapText } from "../present/speech.js";
+import { TAG_GAP, layTags } from "../present/tags.js";
 
 const FONT =
   '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
@@ -14,30 +15,49 @@ function roundRect(context, x, y, w, h, r) {
   context.closePath();
 }
 
-function drawTag(text, dot, scale) {
+/** `badge` is a short word in a lit plate at the head of the tag: a guest's number in the line. */
+function drawTag(text, dot, scale, badge = null) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const size = 15 * scale;
-  context.font = `600 ${size}px ${FONT}`;
+  const font = `600 ${size}px ${FONT}`;
+  const badgeFont = `700 ${13 * scale}px ${FONT}`;
+  context.font = font;
   const textWidth = Math.ceil(context.measureText(text).width);
   const pad = 9 * scale;
   const dotSize = dot ? 8 * scale : 0;
   const gap = dot ? 6 * scale : 0;
-  canvas.width = textWidth + pad * 2 + dotSize + gap;
   canvas.height = Math.ceil(size * 1.75);
-  context.font = `600 ${size}px ${FONT}`;
+  const plateHeight = canvas.height - 8 * scale;
+  context.font = badgeFont;
+  const plate = badge
+    ? Math.max(plateHeight, Math.ceil(context.measureText(badge).width) + 12 * scale)
+    : 0;
+  const lead = badge ? 4 * scale + plate + 6 * scale : pad;
+  canvas.width = lead + dotSize + gap + textWidth + pad;
   roundRect(context, 0, 0, canvas.width, canvas.height, canvas.height / 2);
   context.fillStyle = "rgba(14,16,24,0.62)";
   context.fill();
+  context.textBaseline = "middle";
+  if (badge) {
+    roundRect(context, 4 * scale, 4 * scale, plate, plateHeight, plateHeight / 2);
+    context.fillStyle = "#ffb267";
+    context.fill();
+    context.font = badgeFont;
+    context.fillStyle = "#2a1206";
+    context.textAlign = "center";
+    context.fillText(badge, 4 * scale + plate / 2, canvas.height / 2 + scale);
+    context.textAlign = "left";
+  }
   if (dot) {
     context.beginPath();
-    context.arc(pad + dotSize / 2, canvas.height / 2, dotSize / 2, 0, Math.PI * 2);
+    context.arc(lead + dotSize / 2, canvas.height / 2, dotSize / 2, 0, Math.PI * 2);
     context.fillStyle = dot;
     context.fill();
   }
+  context.font = font;
   context.fillStyle = "#f6efe3";
-  context.textBaseline = "middle";
-  context.fillText(text, pad + dotSize + gap, canvas.height / 2 + scale);
+  context.fillText(text, lead + dotSize + gap, canvas.height / 2 + scale);
   return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
 }
 
@@ -94,14 +114,9 @@ function spriteTexture(canvas) {
   return texture;
 }
 
-const TAG_GAP = 4;
 const EDGE = 8;
 /** Metres from the head-top socket down to just under the chin. */
 const CHIN = 0.44;
-
-function overlaps(a, b) {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
 
 /**
  * Name tags and speech bubbles drawn as sprites in the overlay scene, placed at
@@ -113,13 +128,14 @@ function overlaps(a, b) {
  * over the face. A bubble made with `aside: false` is not shown at all while
  * its speaker is out of view; a guest's words are in the HUD's log then. A name tag
  * stays inside too while its guest is in view, fades when the guest is not,
- * gives way to a bubble it would cover, and steps up above a nearer tag.
+ * and gives way to bubbles and to nearer tags by the rule of present/tags.js.
  */
 export function createLabels({ overlay, camera, engine }) {
   const items = new Set();
   const world = new THREE.Vector3();
   const view = new THREE.Vector3();
   const shown = [];
+  const shownBubbles = [];
 
   function make(drawn, anchor, options) {
     const texture = spriteTexture(drawn.canvas);
@@ -160,7 +176,7 @@ export function createLabels({ overlay, camera, engine }) {
       top: options.top ?? 0,
       dispose() {
         overlay.remove(sprite);
-        texture.dispose();
+        item.texture.dispose();
         item.caption?.dispose();
         material.dispose();
         items.delete(item);
@@ -181,11 +197,24 @@ export function createLabels({ overlay, camera, engine }) {
         minScale: 0.85,
         top: 64,
       });
+      let badge = null;
       return {
         setVisible(value) {
           item.visible = value;
         },
-        dispose: item.dispose,
+        /** Puts a short word at the head of the tag, or takes it off with null. */
+        setBadge(value) {
+          if (value === badge) return;
+          badge = value;
+          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge);
+          item.texture.dispose();
+          item.texture = spriteTexture(item.drawn.canvas);
+          item.sprite.material.map = item.texture;
+        },
+        get badge() {
+          return badge;
+        },
+        dispose: () => item.dispose(),
       };
     },
     /** A quiet line over a thing in the world. It starts hidden; `setVisible` fades it in and out. */
@@ -231,6 +260,10 @@ export function createLabels({ overlay, camera, engine }) {
     /** Takes down the bubble at `key` now, if one is up. */
     hush(key) {
       bubbles.get(key)?.dispose();
+    },
+    /** Takes down every bubble: the guest has left for another cart, and nobody here said them. */
+    hushAll() {
+      for (const item of [...bubbles.values()]) item.dispose();
     },
     get bubbleCount() {
       return bubbles.size;
@@ -290,17 +323,21 @@ export function createLabels({ overlay, camera, engine }) {
       }
 
       shown.sort((a, b) => a.distance - b.distance);
+      shownBubbles.length = 0;
+      let tags = 0;
+      for (const item of shown) {
+        if (item.tag) shown[tags++] = item;
+        else shownBubbles.push(item.rect);
+      }
+      shown.length = tags;
+      const laid = layTags(
+        shown.map((tag) => tag.rect),
+        shownBubbles,
+        TAG_GAP,
+      );
       for (let i = 0; i < shown.length; i++) {
-        const tag = shown[i];
-        if (!tag.tag) continue;
-        for (let j = 0; j < shown.length; j++) {
-          const other = shown[j];
-          if (other === tag || !other.want || !overlaps(tag.rect, other.rect)) continue;
-          if (!other.tag) tag.want = 0;
-          else if (j < i) tag.step = tag.h + TAG_GAP;
-        }
-        tag.rect.top -= tag.step;
-        tag.rect.bottom -= tag.step;
+        if (!laid[i].show) shown[i].want = 0;
+        shown[i].step = laid[i].rise;
       }
 
       for (const item of items) {

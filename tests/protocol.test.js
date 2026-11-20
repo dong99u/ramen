@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lineLimits } from "../shared/chat.js";
 import { dishIds } from "../shared/dishes.js";
-import { createRoom, snapshot } from "../shared/room-core.js";
+import { createRoom, guestActions, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
 import {
   cleanName,
   createClockGap,
@@ -34,6 +34,7 @@ const accepted = (value) => {
 };
 const rejected = (value, code) =>
   assert.deepEqual(parse(value), { ok: false, code }, JSON.stringify(value));
+const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
 
 test("JSON이 아니거나 모양이 틀린 메시지는 이유와 함께 거절된다", () => {
   for (const raw of ["", "{", "어서 오세요", "undefined", "{'type':'bye'}"])
@@ -193,9 +194,20 @@ test("시선은 옆으로 몇 걸음, 위아래로 몇 걸음인지 정수 두 �
   assert.ok(widest.length <= 40, "시선 메시지는 40바이트를 넘지 않는다");
 });
 
-test("행동은 손님이 할 수 있는 여섯 가지뿐이고 의자와 메뉴 범위를 지킨다", () => {
-  for (const action of ["order", "eat", "again", "stand"])
-    assert.deepEqual(accepted({ type: "act", action, dish: "x", stool: 99 }), {
+test("행동은 앉아서 하는 여섯 가지와 줄에 관한 세 가지뿐이고 의자와 메뉴 범위를 지킨다", () => {
+  assert.deepEqual(guestActions, [
+    "sit",
+    "choose",
+    "order",
+    "eat",
+    "again",
+    "stand",
+    "wait",
+    "unwait",
+    "accept",
+  ]);
+  for (const action of ["order", "eat", "again", "stand", "wait", "unwait", "accept"])
+    assert.deepEqual(accepted({ type: "act", action, dish: "x", stool: 99, from: "203.0.113.7" }), {
       type: "act",
       action,
     });
@@ -210,6 +222,94 @@ test("행동은 손님이 할 수 있는 여섯 가지뿐이고 의자와 메뉴
     rejected({ type: "act", action: "choose", dish }, "dish");
   for (const action of [undefined, "serve", "leave", "join", "tick", "fly", 3, "constructor"])
     rejected({ type: "act", action }, "action");
+});
+
+test("포장마차 고르기: 번호나 '새로 열기'만 받고, 방 코드는 실려 와도 읽지 않는다", () => {
+  for (const cart of [1, 2, 17, limits.cartNumber])
+    assert.deepEqual(accepted({ type: "go", cart }), { type: "go", open: false, cart });
+  assert.deepEqual(accepted({ type: "go", open: true }), { type: "go", open: true, cart: null });
+  assert.deepEqual(
+    accepted({ type: "go", cart: 2, room: "bambi-2", code: "bambi-2" }),
+    { type: "go", open: false, cart: 2 },
+    "코드를 붙여 보내도 번호만 남는다",
+  );
+  const refusedGo = [
+    {},
+    { cart: 0 },
+    { cart: -1 },
+    { cart: 1.5 },
+    { cart: "2" },
+    { cart: "bambi-2" },
+    { cart: null },
+    { cart: limits.cartNumber + 1 },
+    { cart: 2, open: true },
+    { cart: 2, open: false },
+    { open: false },
+    { open: "yes" },
+    { room: "bambi-2" },
+  ];
+  for (const choice of refusedGo) rejected({ type: "go", ...choice }, "cart");
+
+  assert.deepEqual(accepted(toServer.go({ cart: 3 })), { type: "go", open: false, cart: 3 });
+  assert.deepEqual(accepted(toServer.go({ open: true })), { type: "go", open: true, cart: null });
+  assert.deepEqual(toServer.go({ cart: 3 }), { type: "go", cart: 3 });
+  assert.ok(!("go" in inputFor), "포장마차를 옮기는 일은 방 하나의 규칙이 아니라 서버가 한다");
+});
+
+test("예전 화면이 보내던 메시지는 그대로 같은 뜻으로 읽힌다", () => {
+  const old = [
+    [{ type: "hello", v: 1, token, name: "동규", look: { body: "c", scarf: "#d3a441" } }, { type: "hello", name: "동규", carry: null, at: null, adopt: false }],
+    [
+      { type: "hello", v: 1, token, id: "abc123def4", at: { x: 1, z: 2, yaw: 0 }, carry: { stool: 2, visit: { phase: "served", dish: "miso", remaining: 3 } }, adopt: true },
+      { type: "hello", id: "abc123def4", at: { x: 1, z: 2, yaw: 0 }, carry: { stool: 2, visit: { phase: "served", dish: "miso", remaining: 3 } }, adopt: true },
+    ],
+    [{ type: "move", x: 0.5, z: 3, yaw: 1, moving: true, t: 9 }, { type: "move", x: 0.5, z: 3, yaw: 1, moving: true, t: 9 }],
+    [{ type: "act", action: "sit", stool: 4 }, { type: "act", action: "sit", stool: 4 }],
+    [{ type: "act", action: "sit" }, { type: "act", action: "sit", stool: null }],
+    [{ type: "act", action: "choose", dish: "kimchi" }, { type: "act", action: "choose", dish: "kimchi" }],
+    [{ type: "act", action: "again" }, { type: "act", action: "again" }],
+    [{ type: "say", phrase: 2 }, { type: "say", phrase: 2 }],
+    [{ type: "say", text: "잘 먹었습니다" }, { type: "say", text: "잘 먹었습니다" }],
+    [{ type: "ping", t: 5 }, { type: "ping", t: 5 }],
+    [{ type: "bye" }, { type: "bye" }],
+  ];
+  for (const [sent, read] of old) {
+    const msg = accepted(sent);
+    assert.deepEqual(pick(msg, Object.keys(read)), read, JSON.stringify(sent));
+  }
+
+  const room = createRoom({ code: "old" });
+  const welcome = toClient.welcome({
+    id: "abc123def4",
+    room: room.code,
+    resumed: false,
+    moved: false,
+    rules: room.rules,
+    state: snapshot(room),
+  });
+  assert.deepEqual(Object.keys(welcome), [
+    "type",
+    "v",
+    "id",
+    "room",
+    "resumed",
+    "moved",
+    "rules",
+    "serverTime",
+    "alley",
+    "state",
+  ]);
+  assert.equal(welcome.v, 1, "판 번호를 올리면 예전 화면은 혼자 도는 방으로 떨어진다");
+  assert.deepEqual(
+    pick(welcome.rules, ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs"]),
+    { cookMs: 7000, serveMs: 2000, greetMs: 2600, biteMs: 2400, sayMs: 1200 },
+  );
+  assert.deepEqual(
+    pick(welcome.rules, ["capacity", "callMs", "holdMs"]),
+    { capacity: 12, callMs: 20000, holdMs: 25000 },
+    "새 화면은 정원과 부름의 기한도 읽는다",
+  );
+  assert.equal(toClient.welcome({ ...welcome, rules: room.rules, state: snapshot(room), went: true }).went, true);
 });
 
 test("인사말은 목록 안의 번호만 고를 수 있다", () => {
@@ -333,10 +433,12 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   const alley = {
     cart: 2,
     chain: [
-      { cart: 1, guests: 6 },
-      { cart: 2, guests: 3 },
+      { cart: 1, guests: 12, seated: 6, waiting: 6 },
+      { cart: 2, guests: 3, seated: 3, waiting: 0 },
     ],
     capacity: 6,
+    places: 12,
+    canOpen: false,
     open: 5,
     bowls: 37,
     yesterday: 212,
@@ -360,7 +462,7 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   });
   assert.deepEqual(welcome({ alley }).alley, alley);
   assert.equal(welcome().alley, null, "골목을 모르는 서버의 인사에는 비어 있다");
-  assert.ok(JSON.stringify(toClient.alley(alley)).length < 256);
+  assert.ok(JSON.stringify(toClient.alley(alley)).length < 300);
   assert.deepEqual(
     Object.keys(inputFor),
     ["hello", "move", "gaze", "act", "say"],
@@ -377,4 +479,34 @@ test("걸음에 찍힌 손님 시계는 가장 빨리 도착한 메시지를 기
   assert.equal(stamp(1249, 50_271), 50_269.5);
   assert.equal(stamp(1332, 58_000), 58_000, "시계가 크게 어긋나면 새로 맞춘다");
   assert.equal(poseTime({ t: null }, 777, gapOf), 777);
+});
+
+test("열두 손님과 여섯 손님의 줄이 실린 상태 메시지는 3.2KB를 넘지 않는다", (t) => {
+  const room = createRoom({ code: "bambi" });
+  const look = { body: "c", scarf: "#d3a441" };
+  const ids = Array.from({ length: 12 }, (_, n) => "k3j2h1g0f" + n.toString(36));
+  let now = 1763643600000;
+  const feed = (input) => reduce(room, input, (now += 83));
+  const bytes = () => Buffer.byteLength(JSON.stringify(toClient.state(snapshot(room))));
+  for (const [n, id] of ids.entries()) {
+    feed({ type: "join", id, name: "열두글자이름의손님" + String(n).padStart(3, "0"), look });
+    feed({ type: "move", id, x: 0.137 * n - 0.9, z: 2.6 + 0.123 * n, yaw: 2.957, moving: true, at: now });
+  }
+  const walking = bytes();
+  for (const [stool, id] of ids.slice(0, 6).entries()) {
+    feed({ type: "move", id, x: stoolSpots[stool].x, z: 1.9, yaw: 3.1, moving: false });
+    feed({ type: "act", id, action: "sit", stool });
+  }
+  for (const id of ids.slice(6)) feed({ type: "act", id, action: "wait" });
+  const view = snapshot(room);
+  assert.equal(view.guests.length, 12);
+  assert.equal(view.stools.filter(Boolean).length, 6);
+  assert.equal(view.waiting.length, 6);
+  const waiting = bytes();
+  feed({ type: "act", id: ids[0], action: "stand" });
+  assert.equal(snapshot(room).held.length, 1);
+  const calling = bytes();
+  t.diagnostic(`state bytes: 12 walking ${walking}, 6 seated + line of 6 ${waiting}, with one call ${calling}`);
+  for (const size of [walking, waiting, calling]) assert.ok(size < 3200, String(size));
+  assert.ok(waiting - walking < 120, "줄은 손님 한 명 몫보다 적게 더한다");
 });

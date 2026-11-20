@@ -33,3 +33,29 @@ Changes made, the same for all three: the whole track mixed to mono, level broug
 The lengths in `src/audio/music.js` are the lengths of these files; change them together.
 
 The first music was three lo-fi pieces by HoliznaCC0 (CC0). The owner of the game found that they did not suit the cart, and they were removed on 2026-11-20.
+
+## Sounds for playing in the alley
+
+Thirteen effects for the ladle, the snow, the vending machine, the cat, the emotes and the photo.
+All are recordings or synth patches from Freesound under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+Each sound's own page was fetched on 2026-11-20 (Freesound's search with its licence filter set to Creative Commons 0, then every page with curl). Every page below carries the licence line "Creative Commons 0", linked to http://creativecommons.org/publicdomain/zero/1.0/, with the text "You can copy, modify, distribute and perform the sound, even for commercial purposes, all without the need of asking permission to the author."
+Freesound gives the original file only to a signed-in account, so every file here is an edit of the high quality MP3 preview the page itself plays (`https://cdn.freesound.org/previews/.../<id>_<user>-hq.mp3`).
+Times in the edit column are seconds in that preview.
+
+| Local file | Recording and author | Original recording | Licence line on that page | Edit |
+| --- | --- | --- | --- | --- |
+| `ladle-rap.mp3` | clang2.wav (a spoon on a half full metal canister), glattax | https://freesound.org/people/glattax/sounds/488954/ | Creative Commons 0 | 0 to 0.65, 350 Hz high-pass, fade out over the last 0.32 seconds, peak at -3.5 dBTP |
+| `snowball-hit.mp3` | sfx_snowball_hit-02.wav, bajko | https://freesound.org/people/bajko/sounds/378059/ | Creative Commons 0 | 0.02 to 0.72, 45 Hz high-pass, 0.3 second fade out, peak at -4.5 dBTP |
+| `snow-scoop.mp3` | grab and pick up move block of snow from igloo.wav, kyles | https://freesound.org/people/kyles/sounds/450845/ | Creative Commons 0 | 0.70 to 1.68 (the second, longer grab), 90 Hz high-pass, 7 dB high shelf from 1.5 kHz, edge fades, peak at -9 dBTP |
+| `vending-clunk.mp3` | Vending machine, Emma7073 | https://freesound.org/people/Emma7073/sounds/250194/ | Creative Commons 0 | 3.74 to 4.78 (the button thump and the can falling into the tray), 70 Hz high-pass, edge fades, peak at -5 dBTP |
+| `can-open.mp3` | Can opening, Rvgerxini | https://freesound.org/people/Rvgerxini/sounds/455288/ | Creative Commons 0 | 0 to 0.36, 300 Hz high-pass, edge fades, peak at -5 dBTP |
+| `cat-purr.mp3` | Purr2a.wav, Buskieboy | https://freesound.org/people/Buskieboy/sounds/126151/ | Creative Commons 0 | 8.45 to 13.25 (one breath, quiet moment to quiet moment), the last 0.3 seconds crossfaded into the first 0.3 for a 4.5 second loop, 70 Hz high-pass, 5 kHz low-pass, peak at -7 dBTP |
+| `cat-meow.mp3` | cat meow short, skymary | https://freesound.org/people/skymary/sounds/412017/ | Creative Commons 0 | 0.22 to 1.06, 300 Hz high-pass, edge fades, peak at -7 dBTP |
+| `clap.mp3` | Clap-9.wav, Sorinious_Genious | https://freesound.org/people/Sorinious_Genious/sounds/561119/ | Creative Commons 0 | 0 to 0.30, 200 Hz high-pass, fade out, peak at -4.5 dBTP |
+| `high-five.mp3` | High Five.m4a, chancelombardo | https://freesound.org/people/chancelombardo/sounds/412157/ | Creative Commons 0 | 0.30 seconds from 2 ms before the slap near 0.42, 110 Hz high-pass, limiter (8 dB into a -4.4 dB ceiling, 1 ms attack, 40 ms release) so the slap has a body, fade out, peak at -4 dBTP |
+| `can-clink.mp3` | Aluminum Can (a finger flick on a can), edmspencerpoole | https://freesound.org/people/edmspencerpoole/sounds/178536/ | Creative Commons 0 | 0 to 0.50, 250 Hz high-pass, 0.28 second fade out, peak at -4.5 dBTP |
+| `camera-shutter.mp3` | Camera shutter (Pentax K20D), tnk | https://freesound.org/people/tnk/sounds/538142/ | Creative Commons 0 | 0 to 0.38, left channel only (the two microphones cancel when mixed), 250 Hz high-pass, edge fades, peak at -4 dBTP |
+| `stool-creak.mp3` | Dry creak 1 (a foot on an old wooden stool), Mafon2 | https://freesound.org/people/Mafon2/sounds/751237/ | Creative Commons 0 | 0.045 to 0.445, left channel only, 180 Hz high-pass, edge fades, peak at -4 dBTP |
+| `dizzy-twinkle.mp3` | Shine Chime (a synth patch), Qvantor | https://freesound.org/people/Qvantor/sounds/879797/ | Creative Commons 0 | 0 to 1.10, 700 Hz high-pass, a 7 Hz tremolo at depth 0.55 added for the wobble, 0.6 second fade out, peak at -8 dBTP |
+
+All thirteen are mono, 44.1 kHz, 128 kbps MP3, 207 KB together.

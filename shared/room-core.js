@@ -5,7 +5,7 @@ import { advance, can, freshVisit } from "./visit.js";
 const { world } = contract;
 
 export const defaultRules = Object.freeze({
-  capacity: world.stoolCount,
+  capacity: 12,
   cookMs: 7000,
   serveMs: 2000,
   greetMs: 2600,
@@ -26,6 +26,13 @@ export const defaultRules = Object.freeze({
   newsHoldMs: 3500,
   newsGapMs: 20000,
   newsLastMs: 30 * 60000,
+  waitPerAddress: 3,
+  callMs: 20000,
+  holdMs: 25000,
+  idleAskMs: 60000,
+  idleStandMs: 30000,
+  doneAskMs: 60000,
+  doneStandMs: 60000,
 });
 
 export const phrases = Object.freeze([
@@ -49,23 +56,47 @@ export const walkable = Object.freeze({
 });
 
 const mix = (low, high, t) => low + (high - low) * t;
-export const spawnSpots = Object.freeze(
-  [
-    [0.4, 0.1],
-    [0.6, 0.3],
-    [0.3, 0.5],
-    [0.7, 0.65],
-    [0.5, 0.82],
-    [0.35, 0.97],
-    [0.65, 0],
-    [0.45, 0.4],
-  ].map(([u, v]) =>
-    Object.freeze({
-      x: mix(world.alleyRun.minX, world.alleyRun.maxX, u),
-      z: mix(world.spawnZ[0], world.spawnZ[1], v),
-    }),
-  ),
-);
+const spotsIn = ([minZ, maxZ], places) =>
+  Object.freeze(
+    places.map(([u, v]) =>
+      Object.freeze({
+        x: mix(world.alleyRun.minX, world.alleyRun.maxX, u),
+        z: mix(minZ, maxZ, v),
+      }),
+    ),
+  );
+
+/** Where a guest first stands: one spot for each guest a full cart holds, none within a step of another. */
+export const spawnSpots = spotsIn(world.spawnZ, [
+  [0.4, 0.1],
+  [0.6, 0.3],
+  [0.3, 0.5],
+  [0.7, 0.65],
+  [0.5, 0.82],
+  [0.35, 0.97],
+  [0.65, 0],
+  [0.45, 0.4],
+  [0.75, 1],
+  [0.25, 0.26],
+  [0.25, 0.74],
+  [0.75, 0.42],
+]);
+
+/**
+ * Where a guest who came over from another cart stands: just up the alley from its
+ * mouth, outside the owner's greeting, so walking in is greeted like any arrival.
+ */
+const mouthZ = [world.alleyRun.minZ + 1.8, world.alleyRun.minZ + 4.6];
+const mouthSpots = spotsIn(mouthZ, [
+  [0.4, 0],
+  [0.62, 0.14],
+  [0.27, 0.29],
+  [0.75, 0.43],
+  [0.5, 0.46],
+  [0.37, 0.68],
+  [0.63, 0.79],
+  [0.48, 1],
+]);
 
 const minute = 60000;
 
@@ -90,7 +121,11 @@ const newsTable = [
     "nextFull",
     ({ alley }) => {
       const full = alley.chain
-        .filter((cart) => cart.cart !== alley.cart && cart.guests >= alley.capacity)
+        .filter(
+          (cart) =>
+            cart.cart !== alley.cart &&
+            (cart.seated >= alley.capacity || cart.guests >= alley.places),
+        )
         .sort(
           (a, b) => Math.abs(a.cart - alley.cart) - Math.abs(b.cart - alley.cart),
         )[0];
@@ -167,6 +202,8 @@ export function createRoom({ code = "local", rules, trace: kept, now = 0 } = {})
     stools: Array(world.stoolCount).fill(null),
     owner: idleOwner(),
     queue: [],
+    waiting: [],
+    held: Array(world.stoolCount).fill(null),
     left: Array(world.stoolCount).fill(null),
     stack: 0,
     last: null,
@@ -237,11 +274,35 @@ export function clampToWalk(x, z) {
   return walkable.block.reduce((spot, rect) => pushOut(rect, spot), best);
 }
 
+/** Nobody sits there and it is kept for nobody. */
+const isOpen = (room, stool) =>
+  room.stools[stool] === null && room.held[stool] === null;
+
+/**
+ * Stools a guest who walks up could take this moment. While anyone stands in the
+ * line there are none: a stool that comes free belongs to the head of the line.
+ */
+export const openStools = (room) =>
+  room.waiting.length > 0
+    ? 0
+    : room.stools.filter((holder, stool) => isOpen(room, stool)).length;
+
+const heldFor = (room, id) => room.held.findIndex((hold) => hold?.id === id);
+const hasPlace = (room, id) => room.waiting.includes(id) || heldFor(room, id) >= 0;
+
+/** How many guests come before this one: everyone called, and the line ahead of them or all of it. */
+function aheadOf(room, id) {
+  const place = room.waiting.indexOf(id);
+  return (
+    room.held.filter(Boolean).length + (place < 0 ? room.waiting.length : place)
+  );
+}
+
 function freeStoolNear(room, x, tieX = x) {
   let best = null;
   let bestScore = Infinity;
   room.stools.forEach((holder, index) => {
-    if (holder !== null) return;
+    if (!isOpen(room, index)) return;
     const spot = stoolSpots[index];
     const score = Math.abs(spot.x - x) + Math.abs(spot.x - tieX) * 1e-3;
     if (score < bestScore) [best, bestScore] = [index, score];
@@ -252,7 +313,7 @@ function freeStoolNear(room, x, tieX = x) {
 function pickStool(room, guest, wanted) {
   if (wanted === undefined || wanted === null)
     return freeStoolNear(room, guest.x);
-  if (room.stools[wanted] === null) return wanted;
+  if (isOpen(room, wanted)) return wanted;
   return freeStoolNear(room, stoolSpots[wanted].x, guest.x);
 }
 
@@ -261,12 +322,12 @@ const reachToCounter = (guest) =>
     ...stoolSpots.map((spot) => Math.hypot(spot.x - guest.x, spot.z - guest.z)),
   );
 
-function freeSpawn(room) {
+function freeSpot(room, spots) {
   const taken = [...room.guests.values()];
   return (
-    spawnSpots.find((spot) =>
+    spots.find((spot) =>
       taken.every((g) => Math.hypot(g.x - spot.x, g.z - spot.z) > 0.8),
-    ) ?? spawnSpots[room.guests.size % spawnSpots.length]
+    ) ?? spots[room.guests.size % spots.length]
   );
 }
 
@@ -291,11 +352,20 @@ function seat(room, guest, stool) {
   });
 }
 
+function leaveLine(room, id) {
+  room.waiting = room.waiting.filter((waiter) => waiter !== id);
+  const stool = heldFor(room, id);
+  if (stool >= 0) room.held[stool] = null;
+  return stool >= 0 ? stool : null;
+}
+
 function release(room, guest) {
   if (guest.stool !== null) room.stools[guest.stool] = null;
   guest.stool = null;
   guest.gaze = ahead;
   guest.newsAt = Infinity;
+  guest.askedAt = null;
+  leaveLine(room, guest.id);
   room.queue = room.queue.filter((id) => id !== guest.id);
   const { owner } = room;
   if (owner.guestId === guest.id && owner.mode !== "greeting")
@@ -339,9 +409,24 @@ function sitDown(room, guest, stool, events, detail) {
   if (room.left[stool]) clearBowl(room, stool, events, guest.id, "sit");
 }
 
-/** From when the owner may turn to this guest with his one line of the visit. */
+/** The guest leaves the stool for the street; a bowl they were served stays behind. */
+function getUp(room, guest, before, events, detail) {
+  const stool = guest.stool;
+  release(room, guest);
+  leaveBowl(room, guest, stool, before);
+  guest.z = stoolSpots[stool].z + standOff;
+  guest.posedAt = room.now;
+  emit(events, "stood", guest.id, room.now, { stool, ...detail });
+}
+
+/**
+ * The guest has just come to rest in a phase of the visit. From here the owner
+ * counts to his one line of news, and to asking for the stool when someone waits.
+ */
 function restFrom(room, guest) {
   const { phase } = guest.visit;
+  guest.restAt = room.now;
+  guest.askedAt = null;
   const wait =
     phase === "menu"
       ? room.rules.newsMs
@@ -353,14 +438,14 @@ function restFrom(room, guest) {
 
 const guestActs = {
   sit: {
-    guard(room, guest, input) {
+    guard(room, guest) {
       if (reachToCounter(guest) > room.rules.sitReach) return { reason: "far" };
-      if (pickStool(room, guest, input.stool) === null)
-        return { reason: "full" };
-      return null;
+      if (heldFor(room, guest.id) >= 0 || openStools(room) > 0) return null;
+      return { reason: "full", ahead: aheadOf(room, guest.id) };
     },
     effect(room, guest, input, events) {
-      sitDown(room, guest, pickStool(room, guest, input.stool), events);
+      const kept = leaveLine(room, guest.id);
+      sitDown(room, guest, kept ?? pickStool(room, guest, input.stool), events);
     },
   },
   choose: {},
@@ -389,23 +474,58 @@ const guestActs = {
     },
   },
   again: {
+    guard: (room) => (room.waiting.length > 0 ? { reason: "waiting" } : null),
     effect(room) {
       room.stack += 1;
     },
   },
   stand: {
     effect(room, guest, input, events, before) {
-      const stool = guest.stool;
-      release(room, guest);
-      leaveBowl(room, guest, stool, before);
-      guest.z = stoolSpots[stool].z + standOff;
-      guest.posedAt = room.now;
-      emit(events, "stood", guest.id, room.now, { stool });
+      getUp(room, guest, before, events);
     },
   },
 };
 
-export const guestActions = Object.freeze(Object.keys(guestActs));
+/**
+ * What a guest on their feet does about the line. Each answers with why it was
+ * refused, or with nothing when it was done. `from` is whatever the server knows
+ * the sender by; without it (the solo room, a proxy that names nobody) places
+ * are not counted per address.
+ */
+const lineActs = {
+  wait(room, guest, input, events) {
+    if (hasPlace(room, guest.id)) return "already";
+    if (openStools(room) > 0) return "free";
+    const from = input.from ?? null;
+    const places = [...room.waiting, ...room.held.filter(Boolean).map(({ id }) => id)];
+    const same = places.filter((id) => room.guests.get(id).from === from).length;
+    if (from !== null && same >= room.rules.waitPerAddress) return "address";
+    guest.from = from;
+    room.waiting.push(guest.id);
+    emit(events, "waited", guest.id, room.now, { place: room.waiting.length });
+    return null;
+  },
+  unwait(room, guest, input, events) {
+    if (!hasPlace(room, guest.id)) return "notWaiting";
+    const stool = leaveLine(room, guest.id);
+    emit(events, "unwaited", guest.id, room.now, { stool, why: "self" });
+    return null;
+  },
+  accept(room, guest, input, events) {
+    const stool = heldFor(room, guest.id);
+    const hold = room.held[stool];
+    if (!hold) return "notCalled";
+    if (hold.accepted) return "already";
+    Object.assign(hold, { accepted: true, until: room.now + room.rules.holdMs });
+    emit(events, "accepted", guest.id, room.now, { stool, until: hold.until });
+    return null;
+  },
+};
+
+export const guestActions = Object.freeze([
+  ...Object.keys(guestActs),
+  ...Object.keys(lineActs),
+]);
 
 function greetOnApproach(room, guest, events) {
   const reach = Math.hypot(guest.x - cartSpot.x, guest.z - cartSpot.z);
@@ -428,13 +548,26 @@ function greetOnApproach(room, guest, events) {
   touch(room);
 }
 
+/**
+ * A guest who comes back with a visit they had begun takes it up again on a stool,
+ * their own if it is open. When no stool is open to a walk-in they are one: they
+ * come back on their feet behind where they sat, and may join the line.
+ */
 function restore(room, guest, carry, events) {
-  if (carry.visit.phase === "street") {
-    guest.visit = freshVisit(carry.visit.dish);
-    return;
+  guest.visit = freshVisit(carry.visit.dish);
+  if (carry.visit.phase === "street") return;
+  if (openStools(room) === 0) {
+    if (carry.stool !== null)
+      Object.assign(guest, {
+        x: stoolSpots[carry.stool].x,
+        z: stoolSpots[carry.stool].z + standOff,
+      });
+    return refuse(events, room, guest.id, "sit", "full", {
+      ahead: aheadOf(room, guest.id),
+      returning: true,
+    });
   }
   const stool = pickStool(room, guest, carry.stool);
-  if (stool === null) return;
   const own = carry.stool === null ? null : room.left[carry.stool];
   if (own && !own.away && own.dish === carry.visit.dish && hadBowl(carry.visit))
     room.left[carry.stool] = null;
@@ -504,7 +637,9 @@ const handlers = {
       return refuse(events, room, input.id, "join", "duplicate");
     if (room.guests.size >= room.rules.capacity)
       return refuse(events, room, input.id, "join", "full");
-    const spot = input.at ? clampToWalk(input.at.x, input.at.z) : freeSpawn(room);
+    const spot = input.at
+      ? clampToWalk(input.at.x, input.at.z)
+      : freeSpot(room, input.mouth ? mouthSpots : spawnSpots);
     const guest = {
       id: input.id,
       name: input.name,
@@ -527,6 +662,10 @@ const handlers = {
       posedAt: room.now,
       newsAt: Infinity,
       heard: false,
+      restAt: room.now,
+      askedAt: null,
+      gone: false,
+      from: null,
     };
     room.guests.set(guest.id, guest);
     emit(events, "joined", guest.id, room.now, {
@@ -578,10 +717,36 @@ const handlers = {
     touch(room);
   },
 
+  /** The guest's socket closed. They keep their place in the room and in the line for now, but not a call. */
+  drop(room, input, events) {
+    const guest = room.guests.get(input.id);
+    if (!guest || guest.gone) return;
+    guest.gone = true;
+    const stool = heldFor(room, guest.id);
+    if (stool < 0) return;
+    room.held[stool] = null;
+    room.waiting.unshift(guest.id);
+    emit(events, "uncalled", guest.id, room.now, { stool, why: "dropped" });
+    touch(room);
+  },
+
+  back(room, input) {
+    const guest = room.guests.get(input.id);
+    if (guest) guest.gone = false;
+  },
+
   act(room, input, events) {
     const guest = room.guests.get(input.id);
+    if (!guest) return;
+    const inLine = lineActs[input.action];
+    if (inLine) {
+      const reason =
+        guest.visit.phase === "street" ? inLine(room, guest, input, events) : "phase";
+      if (reason) return refuse(events, room, guest.id, input.action, reason);
+      return touch(room);
+    }
     const rule = guestActs[input.action];
-    if (!guest || !rule) return;
+    if (!rule) return;
     if (!can(guest.visit, input.action, input.dish))
       return refuse(events, room, guest.id, input.action, "phase");
     const refusal = rule.guard?.(room, guest, input);
@@ -632,6 +797,7 @@ const handlers = {
   away(room, input) {
     if (room.stools.some((holder) => holder !== null)) return;
     if (room.left.some((bowl) => bowl !== null)) return;
+    if (room.waiting.length > 0 || room.held.some(Boolean)) return;
     const stool = freeStoolNear(room, stoolSpots[input.stool].x);
     room.left[stool] = {
       stool,
@@ -736,12 +902,93 @@ function settle(room, events) {
   }
 }
 
+/** A call nobody answered, or a stool nobody came to, goes back to the cart. */
+function lapse(room, events) {
+  room.held.forEach((hold, stool) => {
+    if (!hold || room.now < hold.until) return;
+    room.held[stool] = null;
+    emit(events, "unwaited", hold.id, room.now, {
+      stool,
+      why: hold.accepted ? "late" : "expired",
+    });
+    touch(room);
+  });
+}
+
+/** How long a seated guest may stay as they are while someone waits, by what they are doing. Never while a bowl is on its way or in front of them. */
+function stay({ rules }, { phase }) {
+  if (phase === "menu")
+    return { why: "idle", askMs: rules.idleAskMs, standMs: rules.idleStandMs };
+  if (phase === "finished")
+    return { why: "done", askMs: rules.doneAskMs, standMs: rules.doneStandMs };
+  return null;
+}
+
+/** The guests in the line who are there to take a stool: not one whose socket dropped. */
+const present = (room) =>
+  room.waiting.map((id) => room.guests.get(id)).filter((guest) => !guest.gone);
+
+/**
+ * While someone waits in the line, the owner asks for the stool of a guest who
+ * has stayed too long, one at a time and the longest stay first, never more
+ * guests than are waiting; a guest who was asked and is still there when their
+ * time is up is stood up. With nobody waiting any more, what he asked is forgotten.
+ */
+function nudge(room, events) {
+  let need = present(room).length;
+  let next = null;
+  for (const guest of room.guests.values()) {
+    const rule = guest.stool === null ? null : stay(room, guest.visit);
+    if (!rule || need === 0) {
+      guest.askedAt = null;
+    } else if (guest.askedAt === null) {
+      const due = room.now - guest.restAt >= rule.askMs;
+      if (due && !(next?.guest.restAt <= guest.restAt)) next = { guest, rule };
+    } else if (room.now >= guest.askedAt + rule.standMs) {
+      const before = guest.visit;
+      guest.visit = advance(before, "stand");
+      getUp(room, guest, before, events, { by: "owner", why: rule.why });
+      touch(room);
+      need -= 1;
+    } else need -= 1;
+  }
+  if (!next || need <= 0 || room.now < room.choreUntil) return;
+  const { guest, rule } = next;
+  guest.askedAt = room.now;
+  room.choreUntil = room.now + room.rules.newsHoldMs;
+  emit(events, "asked", guest.id, room.now, {
+    stool: guest.stool,
+    why: rule.why,
+    until: room.now + rule.standMs,
+  });
+}
+
+/** Every open stool goes to the guest who has waited longest and is there to hear it. */
+function call(room, events) {
+  for (;;) {
+    const [guest] = present(room);
+    const stool = guest ? freeStoolNear(room, guest.x) : null;
+    if (stool === null) return;
+    room.waiting = room.waiting.filter((id) => id !== guest.id);
+    const until = room.now + room.rules.callMs;
+    room.held[stool] = { id: guest.id, until, accepted: false };
+    room.choreUntil = Math.max(room.choreUntil, room.now + room.rules.newsHoldMs);
+    emit(events, "called", guest.id, room.now, { stool, until, name: guest.name });
+    touch(room);
+  }
+}
+
 export function reduce(room, input, now) {
   const events = [];
   room.now = Math.max(room.now, now);
   settle(room, events);
   handlers[input.type]?.(room, input, events);
   settle(room, events);
+  lapse(room, events);
+  // Stools that are open already go to the line before anyone is stood up for it.
+  call(room, events);
+  nudge(room, events);
+  call(room, events);
   tidy(room, events);
   tell(room, events);
   return events;
@@ -771,6 +1018,8 @@ export function snapshot(room) {
     stools: [...room.stools],
     owner: { ...room.owner },
     queue: [...room.queue],
+    waiting: [...room.waiting],
+    held: room.held.flatMap((hold, stool) => (hold ? [{ stool, ...hold }] : [])),
     left: room.left
       .filter(Boolean)
       .map(({ stool, dish, remaining, at, away }) => ({

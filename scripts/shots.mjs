@@ -11,6 +11,7 @@
 //   node scripts/shots.mjs weather                                  (both weather runs)
 //
 //   node scripts/shots.mjs alley   (a second cart, the owner's news, a typed line, the bowl left behind and the stack)
+//   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the cart sheet, and twelve guests in one cart)
 //
 // WEATHER_KINDS=snow limits a weather run to those skies. SHOTS_OUT=/some/dir saves there instead of test-results/shots/.
 // FOOD_DISHES=tantan,kimchi limits a food run to those dishes. SHOTS_DPR=2 shoots the desktop at two device pixels
@@ -25,6 +26,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { dishIds, fullBowl } from "../shared/dishes.js";
 import { WEATHER_KINDS } from "../shared/weather.js";
+import { lineSpot } from "../src/present/tables.js";
+import { joinBots } from "./bots.mjs";
 
 const out = process.env.SHOTS_OUT
   ? process.env.SHOTS_OUT.replace(/\/?$/, "/")
@@ -33,7 +36,7 @@ mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "food", "perf"];
+const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "line", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -504,6 +507,151 @@ async function alley() {
   }
 }
 
+const barButton = (page, label) => page.locator("#bar-actions").getByRole("button", { name: label });
+const press = (page, locator) => (page.tag.includes("phone") ? locator.tap() : locator.click());
+
+/**
+ * The bigger cart in one run, with bots for most of the guests: the stools
+ * full and a line outside the post, the call on a phone with its countdown,
+ * the walk to the stool that was kept, the cart sheet with a new cart and
+ * with two, the arrival at the other cart's alley mouth, and twelve guests in
+ * one cart from the spawn to the counter. Calls are short and nobody is asked
+ * to leave, so the pictures do not depend on how long a shot takes.
+ */
+async function line() {
+  const own = serve({ cookMs: 2500, callMs: 12000, holdMs: 12000, idleAskMs: 3600000, doneAskMs: 3600000 });
+  const bots = [];
+  try {
+    const base = await own.url;
+    const code = roomCode();
+    const room = `room=${code}&quality=`;
+    const seated = await joinBots(base, code, 5, "앉은 손님");
+    bots.push(...seated);
+    for (const [stool, bot] of seated.entries()) await bot.sit(stool);
+
+    const a = await open("line-desktop", DESKTOP, room + "high", base);
+    const b = await open("line-phone", PHONE, room + "low", base);
+    const c = await open("line-desktop-c", DESKTOP, room + "high", base);
+    await enter(a, "동규", "a", 0);
+    await enter(b, "민지", "d", 2);
+    await enter(c, "하루", "b", 1);
+    await start(a);
+    await sitAt(a, 5);
+
+    const queue = await joinBots(base, code, 3, "줄 선 손님");
+    bots.push(...queue);
+    for (const [n, bot] of queue.entries()) {
+      const spot = lineSpot(n);
+      await bot.wait(spot.x, spot.z);
+    }
+    await start(b);
+    await start(c);
+    await place(b, 0.6, 3.6);
+    await barButton(b, "줄 서기").waitFor();
+    await settle(b);
+    await shot(b, "1-full-cart");
+    await press(b, barButton(b, "줄 서기"));
+    await barButton(b, "줄에서 나가기").waitFor();
+    await place(b, lineSpot(3).x, lineSpot(3).z);
+    await place(c, -0.4, 4.3);
+    await until(c, () => window.__game.state.actors.filter((actor) => actor.badge).length === 4, null, {
+      what: "이름표의 줄 번호",
+    });
+    await settle(b);
+    await settle(c);
+    await sleep(900);
+    await shot(b, "2-waiting");
+    await shot(c, "2-line");
+    await until(a, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+    await settle(a);
+    await shot(a, "2-line-from-the-stool");
+
+    await press(b, b.locator("#guests"));
+    await b.locator("#carts-new").waitFor();
+    await sleep(300);
+    await shot(b, "3-sheet-new-cart");
+    await press(b, b.locator("#guests"));
+
+    for (const bot of queue) bot.act("unwait");
+    await barButton(b, "줄에서 나가기").waitFor();
+    await until(b, (id) => window.__game.state.waiting[0] === id, b.guestId, { what: "줄의 맨 앞" });
+    await sleep(600);
+    seated[2].act("stand");
+    await barButton(b, "자리로 가기").waitFor();
+    await until(c, () => window.__game.state.ownerView.said?.kind === "called", null, { what: "사장님의 호출" });
+    await sleep(700);
+    await shot(b, "4-call");
+    await shot(c, "4-call-owner");
+    await press(b, barButton(b, "자리로 가기"));
+    await until(b, () => window.__game.state.walking, null, { what: "자리로 걷기" });
+    await sleep(900);
+    await shot(b, "5-walking-to-the-stool");
+    await until(b, () => window.__game.state.me.stool === 2, null, { what: "불린 자리에 앉기" });
+    await settle(b);
+    await shot(b, "5-seated");
+
+    await press(c, c.locator("#guests"));
+    await press(c, c.locator("#carts-new"));
+    await until(c, () => window.__game.state.alley?.cart === 2, null, { what: "새 포장마차" });
+    await settle(c);
+    await sleep(900);
+    await shot(c, "6-arrived-at-cart-2");
+    await press(c, c.locator("#guests"));
+    await c.locator("#carts-list button").nth(1).waitFor();
+    await sleep(300);
+    await shot(c, "6-sheet");
+    await press(c, c.locator("#guests"));
+    await press(b, b.locator("#guests"));
+    await press(b, b.locator("#carts-list button").nth(1));
+    await b.locator("#carts-yes").waitFor();
+    await sleep(300);
+    await shot(b, "6-sheet-asks");
+    await press(b, b.locator("#carts-no"));
+    for (const page of [a, b, c]) await page.context().close();
+    for (const bot of bots.splice(0)) bot.leave();
+
+    // Twelve in one cart: ten bots and two pages, from the spawn to the counter.
+    const full = roomCode();
+    const crowd = await joinBots(base, full, 10, "손님");
+    bots.push(...crowd);
+    const d = await open("twelve-desktop", DESKTOP, `room=${full}&quality=high`, base);
+    const e = await open("twelve-phone", PHONE, `room=${full}&quality=low`, base);
+    await enter(d, "동규", "a", 0);
+    await enter(e, "민지", "d", 2);
+    await start(d);
+    await start(e);
+    await until(d, () => window.__game.state.guests.length === 12, null, { what: "손님 열두 명" });
+    await settle(d);
+    await settle(e);
+    await sleep(1200);
+    await shot(d, "7-spawn");
+    await shot(e, "7-spawn");
+    for (const [stool, bot] of crowd.slice(0, 6).entries()) await bot.sit(stool);
+    for (const [n, bot] of crowd.slice(6).entries()) {
+      const spot = lineSpot(n);
+      await bot.wait(spot.x, spot.z);
+    }
+    await until(d, () => window.__game.state.waiting.length === 4, null, { what: "줄 네 명" });
+    await place(d, 0, 7.5);
+    await place(e, -1.2, 4.2);
+    await settle(d);
+    await settle(e);
+    await sleep(1200);
+    await shot(d, "8-from-the-alley");
+    await shot(e, "8-in-the-pocket");
+    // From the middle of the pocket, looking along the counter at the line outside the post.
+    await place(d, -0.8, 3.7, Math.PI / 2);
+    await d.evaluate(() => window.__game.game.director.cutTo(window.__game.state.pose));
+    await settle(d);
+    await sleep(1200);
+    await shot(d, "8-beside-the-line");
+    for (const page of [d, e]) await page.context().close();
+  } finally {
+    for (const bot of bots) bot.leave();
+    own.child.kill();
+  }
+}
+
 /** Turns the seated camera to a side ("left" | "right") or back to the bowl (null). */
 async function glanceTo(page, side) {
   for (let i = 0; i < 4 && (await state(page)).glance !== side; i++) {
@@ -747,6 +895,7 @@ try {
   if (runs.includes("solo-phone")) await solo("phone", PHONE, "quality=low");
   if (runs.includes("trio")) await trio();
   if (runs.includes("alley")) await alley();
+  if (runs.includes("line")) await line();
   for (const run of runs) {
     const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
