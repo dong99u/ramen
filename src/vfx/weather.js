@@ -2,12 +2,19 @@ import * as THREE from "three";
 import { LIGHTS_GLSL, MAX_LIGHTS, sceneLights } from "./lights.js";
 import { NOISE_GLSL, acquireNoise, mulberry32, releaseNoise } from "./noise.js";
 
+/**
+ * `drops` is the tier's budget for everything that falls. Flakes are larger
+ * and slower than drops, so full snow draws `flakes` of them and no rain, and
+ * sleet draws a share of each that never adds up to more than `drops`.
+ */
 const TIERS = {
-  low: { drops: 3600, splashes: 260, mist: 2, drips: 3, lights: 4 },
-  medium: { drops: 7500, splashes: 560, mist: 3, drips: 4, lights: 6 },
-  high: { drops: 13000, splashes: 1000, mist: 4, drips: 6, lights: 8 },
+  low: { drops: 3600, flakes: 2600, splashes: 260, mist: 2, drips: 3, lights: 4 },
+  medium: { drops: 7500, flakes: 4200, splashes: 560, mist: 3, drips: 4, lights: 6 },
+  high: { drops: 13000, flakes: 6500, splashes: 1000, mist: 4, drips: 6, lights: 8 },
 };
 
+/** Width in metres of the box flakes fill: an upright phone sees a narrower slice, so its flakes are packed closer. */
+const FLAKE_BOX = { wide: 11, tall: 7.5 };
 const MAX_SHELTERS = 4;
 const GUST = [6.5, 2.4, 3.2, 3.6];
 const GUST_TOTAL = GUST[0] + GUST[1] + GUST[2] + GUST[3];
@@ -28,8 +35,7 @@ uniform vec4 uShelter[${MAX_SHELTERS}];
 uniform float uShelterY[${MAX_SHELTERS}];
 ${LIGHTS_GLSL}
 
-float sheltered(vec3 p) {
-  vec2 slant = uVel.xz / max(-uVel.y, .5);
+float shelteredAt(vec3 p, vec2 slant) {
   float s = 0.;
   for (int i = 0; i < ${MAX_SHELTERS}; i++) {
     float h = uShelterY[i] - p.y;
@@ -41,6 +47,10 @@ float sheltered(vec3 p) {
     }
   }
   return s;
+}
+
+float sheltered(vec3 p) {
+  return shelteredAt(p, uVel.xz / max(-uVel.y, .5));
 }
 
 vec3 wrapBox(vec3 p, vec3 anchor, vec3 box) {
@@ -108,6 +118,104 @@ void main() {
   across = across * across * (3. - 2. * across);
   float along = smoothstep(0., .22, vUv.y) * (1. - smoothstep(.3, 1., vUv.y));
   gl_FragColor = vec4(vCol * across * along * 1.5, 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Snow. Each flake falls at its own pace, wanders on two slow sines, is carried
+ * by eddies that differ with height, and turns as it falls: a flat clump seen
+ * now face on and now edge on. A third of them fill a box almost twice the
+ * size, so the far end of the alley has snow in it too. `uDry` is 1 for dry
+ * snow; toward 0 the flakes are sleet: smaller, faster and drawn out along
+ * their fall.
+ */
+const SNOW_VERTEX = /* glsl */ `
+attribute vec4 iSeed;
+uniform float uCount;
+uniform float uFlakeFall;
+uniform vec2 uFlakeDrift;
+uniform vec3 uFlakeVel;
+uniform vec3 uFlakeBox;
+uniform vec3 uFlakeAnchor;
+uniform float uFlakeDensity;
+uniform float uDry;
+uniform float uSwirl;
+${COMMON}
+varying vec2 vUv;
+varying vec3 vCol;
+varying vec2 vShape;
+
+void main() {
+  float r1 = fract(iSeed.w * 7.31);
+  float r2 = fract(iSeed.w * 13.71);
+  float r3 = fract(iSeed.w * 29.37);
+  float far = step(.64, fract(iSeed.w * 3.91));
+  vec3 box = uFlakeBox * (1. + far * .9);
+  float clump = r1 * r1;
+  float sp = mix(.72, 1.25, r2) * (1. + clump * .3);
+  float ph = iSeed.w * 6.2831853;
+
+  vec3 p = iSeed.xyz * box;
+  p.y -= uFlakeFall * sp;
+  p.xz += uFlakeDrift * (.7 + .6 * r3);
+  p.xz += (vec2(sin(uTime * (.55 + r1 * .7) + ph * 3.), cos(uTime * (.45 + r2 * .8) + ph * 5.)) * (.12 + .26 * r3)
+         + vec2(sin(uTime * 1.9 + ph * 11.), cos(uTime * 2.3 + ph * 7.)) * .03) * uDry;
+  p = wrapBox(p, uFlakeAnchor, box);
+  p.xz += vec2(sin(p.y * .85 + p.z * .37 + uTime * .5), cos(p.y * .63 + p.x * .41 - uTime * .43)) * .2 * uSwirl * uDry;
+
+  vec3 toEye = cameraPosition - p;
+  float dist = length(toEye);
+  toEye /= max(dist, 1e-4);
+  float radius = mix(.007, .026, clump) * mix(.6, 1., uDry) * (1. + far * .5);
+  float blur = 1. + 2.6 * (1. - smoothstep(.6, 3.2, dist));
+  float want = radius * blur;
+  float pixel = dist * uPixel;
+  float w = max(want, pixel * 1.15);
+
+  vec3 fallDir = normalize(uFlakeVel);
+  vec3 side = normalize(cross(fallDir, toEye) + vec3(1e-4, 0., 0.));
+  vec3 along = normalize(cross(toEye, side));
+  float turn = (uTime * (.9 + 2.4 * r2) * (r3 > .5 ? 1. : -1.) + ph * 4.) * uDry;
+  float c = cos(turn);
+  float s = sin(turn);
+  float face = abs(cos(uTime * (1.3 + 2.2 * r1) + ph * 2.));
+  float edgeOn = mix(1., .4 + .6 * face, uDry * smoothstep(1.2, 2.6, w / max(pixel, 1e-5)));
+  float stretch = 1. + (1. - uDry) * 1.6;
+  vec3 wp = p + ((side * c + along * s) * position.x * edgeOn + (along * c - side * s) * position.y * stretch) * 2. * w;
+
+  vec2 slant = uFlakeVel.xz / max(-uFlakeVel.y, .5);
+  slant *= min(1., .2 / max(length(slant), 1e-4));
+  vec3 mean;
+  vec3 lit = vfxLight(p, toEye, .3, .7, mean);
+  float index = float(gl_InstanceID) / uCount;
+  float fade = edgeFade(p, uFlakeAnchor, box)
+    * smoothstep(.3, 1., dist)
+    * (1. - smoothstep(uFlakeDensity - .08, uFlakeDensity, index))
+    * mix(1., (want * want) / (w * w), .6) / pow(blur, 1.25)
+    * (1. - shelteredAt(p, slant))
+    * smoothstep(uGroundY, uGroundY + .06, p.y)
+    * (.7 + .3 * face);
+  vCol = (uSky * 6. + vfxSoften(lit * uGain, .3) * .7) * fade;
+  vUv = position.xy * 2.;
+  vShape = vec2(iSeed.w, 1. - smoothstep(1., 2.4, blur));
+  gl_Position = fade > .001 ? projectionMatrix * viewMatrix * vec4(wp, 1.) : ${HIDE};
+}
+`;
+
+const SNOW_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vCol;
+varying vec2 vShape;
+
+void main() {
+  float angle = atan(vUv.y, vUv.x);
+  float ragged = (.04 * sin(angle * 5. + vShape.x * 40.) + .09 * sin(angle * 2. + vShape.x * 17.)) * vShape.y;
+  float r = length(vUv) * (1. + ragged);
+  float a = 1. - smoothstep(.1 * vShape.y, 1., r);
+  a *= a * (1. + .5 * vShape.y);
+  gl_FragColor = vec4(vCol * a, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -525,6 +633,14 @@ export function createWeather({
     uWidth: { value: 0.0055 },
     uDrip: { value: 1 },
     uMist: { value: 1 },
+    uFlakeFall: { value: 0 },
+    uFlakeDrift: { value: new THREE.Vector2() },
+    uFlakeVel: { value: new THREE.Vector3(0, -1.1, 0) },
+    uFlakeBox: { value: new THREE.Vector3(FLAKE_BOX.wide, 7, 13) },
+    uFlakeAnchor: { value: new THREE.Vector3() },
+    uFlakeDensity: { value: 0 },
+    uDry: { value: 1 },
+    uSwirl: { value: 1 },
   };
 
   const meshes = [];
@@ -574,7 +690,15 @@ export function createWeather({
     RAIN_VERTEX,
     RAIN_FRAGMENT,
   );
-  rain.onBeforeRender = (renderer, _scene, renderCamera) => {
+  const flakes = layer(
+    "vfx_snow",
+    quad,
+    { iSeed: seeds(tier.flakes) },
+    tier.flakes,
+    SNOW_VERTEX,
+    SNOW_FRAGMENT,
+  );
+  rain.onBeforeRender = flakes.onBeforeRender = (renderer, _scene, renderCamera) => {
     if (!renderCamera.isPerspectiveCamera) return;
     renderer.getDrawingBufferSize(_buffer);
     uniforms.uPixel.value =
@@ -601,6 +725,7 @@ export function createWeather({
     CROWN_VERTEX,
     CROWN_FRAGMENT,
   );
+  const wetLayers = [rain, rings, crowns];
   const mistCount = tier.lights * tier.mist;
   const mistSeed = new Float32Array(mistCount * 4);
   const mistIndex = new Float32Array(mistCount);
@@ -684,27 +809,52 @@ export function createWeather({
   scene.userData.vfxWind = wind;
   let target = 1;
   let intensity = 1;
+  let snowTarget = 0;
+  let snow = 0;
+  let dryTarget = 1;
+  let dry = 1;
+  let follow = null;
+  let settled = false;
   let clock = 0;
   let gust = 0;
   let gustClock = 0;
 
+  function anchor(out, box) {
+    out.set(
+      _eye.x + _forward.x * box.z * 0.3,
+      Math.max(groundY + box.y * 0.5 - 0.5, _eye.y + box.y * 0.2),
+      _eye.z + _forward.z * box.z * 0.3,
+    );
+  }
+
   function update(dt, t) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     clock = t ?? clock + dt;
-    intensity += (target - intensity) * (1 - Math.exp(-dt * 1.6));
+    const k = settled ? 1 - Math.exp(-dt * 1.6) : 1;
+    settled = true;
+    intensity += (target - intensity) * k;
     if (Math.abs(target - intensity) < 0.002) intensity = target;
-    const showing = intensity > 0.004;
-    for (const mesh of meshes) mesh.visible = showing;
-    if (!showing) {
+    snow += (snowTarget - snow) * k;
+    if (Math.abs(snowTarget - snow) < 0.002) snow = snowTarget;
+    dry += (dryTarget - dry) * k;
+    const raining = intensity > 0.004;
+    const snowing = snow > 0.004;
+    const falling = Math.max(intensity, snow);
+    for (const mesh of meshes) mesh.visible = raining || snowing;
+    for (const mesh of wetLayers) mesh.visible = raining;
+    flakes.visible = snowing;
+    if (!raining && !snowing) {
       wind.set(0, 0, 0);
       return;
     }
 
     lighting.update(camera, dt, clock);
     gustClock += dt;
-    gust = gustAt(gustClock) * (reducedMotion ? 0.25 : 1);
-    const angle = windAngle + Math.sin(gustClock * 0.11) * 0.35 + gust * 0.12;
-    const speed = (0.55 + gust * 2.3) * (0.5 + 0.5 * intensity);
+    gust = (follow ? follow.gust : gustAt(gustClock)) * (reducedMotion ? 0.25 : 1);
+    const angle = follow
+      ? follow.windAngle
+      : windAngle + Math.sin(gustClock * 0.11) * 0.35 + gust * 0.12;
+    const speed = (0.55 + gust * 2.3) * (0.5 + 0.5 * falling);
     wind.set(Math.cos(angle) * speed, 0, Math.sin(angle) * speed);
 
     const fall = 8.2 * (0.82 + 0.18 * intensity) * (1 + gust * 0.12);
@@ -715,25 +865,33 @@ export function createWeather({
     uniforms.uDrift.value.y += wind.z * carry * dt;
     uniforms.uTime.value = clock;
 
+    const flakeFall = THREE.MathUtils.lerp(3.4, 1.05, dry) * (1 + gust * 0.25);
+    const flakeCarry = THREE.MathUtils.lerp(0.5, 0.78, dry);
+    uniforms.uFlakeVel.value.set(wind.x * flakeCarry, -flakeFall, wind.z * flakeCarry);
+    uniforms.uFlakeFall.value += flakeFall * dt;
+    uniforms.uFlakeDrift.value.x += wind.x * flakeCarry * dt;
+    uniforms.uFlakeDrift.value.y += wind.z * flakeCarry * dt;
+    uniforms.uDry.value = dry;
+    uniforms.uSwirl.value = (0.6 + gust * 1.4) * (reducedMotion ? 0.4 : 1);
+
     camera.getWorldDirection(_forward);
     _eye.setFromMatrixPosition(camera.matrixWorld);
     _forward.y = 0;
     if (_forward.lengthSq() < 1e-4) _forward.set(0, 0, -1);
     _forward.normalize();
-    const box = uniforms.uBox.value;
-    uniforms.uAnchor.value.set(
-      _eye.x + _forward.x * box.z * 0.3,
-      Math.max(groundY + box.y * 0.5 - 0.5, _eye.y + box.y * 0.2),
-      _eye.z + _forward.z * box.z * 0.3,
-    );
+    anchor(uniforms.uAnchor.value, uniforms.uBox.value);
+    uniforms.uFlakeBox.value.x = camera.aspect < 1 ? FLAKE_BOX.tall : FLAKE_BOX.wide;
+    anchor(uniforms.uFlakeAnchor.value, uniforms.uFlakeBox.value);
 
     const density = Math.min(1, intensity * (0.86 + gust * 0.14));
     uniforms.uDensity.value = density;
     rain.geometry.instanceCount = Math.ceil(rain.userData.total * density);
     rings.geometry.instanceCount = Math.ceil(rings.userData.total * density);
     crowns.geometry.instanceCount = rings.geometry.instanceCount;
+    uniforms.uFlakeDensity.value = snow;
+    flakes.geometry.instanceCount = Math.ceil(flakes.userData.total * snow);
     uniforms.uDrip.value = Math.min(1, intensity * 1.15);
-    uniforms.uMist.value = mistAmount * (0.3 + 0.7 * intensity + gust * 0.12);
+    uniforms.uMist.value = mistAmount * (0.3 + 0.7 * falling + gust * 0.12);
   }
 
   return {
@@ -745,8 +903,30 @@ export function createWeather({
     get intensity() {
       return intensity;
     },
+    get snow() {
+      return snow;
+    },
+    /** What is drawn right now against the tier's budget for falling things. */
+    get counts() {
+      return {
+        drops: rain.visible ? rain.geometry.instanceCount : 0,
+        flakes: flakes.visible ? flakes.geometry.instanceCount : 0,
+        budget: tier.drops,
+      };
+    },
     setIntensity(value) {
       target = Math.min(1, Math.max(0, value));
+    },
+    /**
+     * Follows a sky from shared/weather.js: how hard rain and snow fall, how
+     * frozen what falls is, and the gust and wind direction of this instant.
+     * Until it is called the effect is steady rain with gusts on its own clock.
+     */
+    setSky(next) {
+      follow = next;
+      target = Math.min(1, Math.max(0, next.rain));
+      snowTarget = Math.min(1, Math.max(0, next.snow));
+      dryTarget = smooth((next.frozen - 0.15) / 0.7);
     },
     setShelter,
     setDripPoints,

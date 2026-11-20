@@ -194,6 +194,23 @@ export function createLabels({ overlay, camera, engine }) {
         dispose: item.dispose,
       };
     },
+    /** A quiet line over a thing in the world. It starts hidden; `setVisible` fades it in and out. */
+    caption(anchor, text) {
+      const item = make(drawTag(text, null, engine.settings.labelScale), anchor, {
+        tag: true,
+        near: 0.35,
+        far: 9,
+        minScale: 0.85,
+        top: 64,
+      });
+      item.visible = false;
+      return {
+        setVisible(value) {
+          item.visible = value;
+        },
+        dispose: item.dispose,
+      };
+    },
     bubble(anchor, text, { seconds = 3.6, tone = "guest", key = anchor } = {}) {
       bubbles.get(key)?.dispose();
       const scale = engine.settings.labelScale;

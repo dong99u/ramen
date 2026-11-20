@@ -1,8 +1,10 @@
 import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
+import { LAMPS, cartPill } from "../present/tables.js";
 
 const $ = (id) => document.getElementById(id);
+const LAMP_OUT_MS = 2000;
 const BODY_LABEL = { a: "하나", b: "두리", c: "세나", d: "네오" };
 const STORE = "ramen-guest";
 const KEY_HINT = {
@@ -190,6 +192,61 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
     }, 1400);
   });
 
+  const pill = { count: 1, status: "connecting", alley: null };
+  const narrow = matchMedia("(max-width: 720px)");
+  const lampOf = new Map();
+  /**
+   * One lantern per cart, kept by cart number so a cart that opens fades in
+   * and one that closes dims out over `LAMP_OUT_MS` instead of the row jumping.
+   */
+  function drawLamps(lamps) {
+    const live = new Set(lamps.map((lamp) => lamp.cart));
+    for (const lamp of lamps) {
+      let el = lampOf.get(lamp.cart);
+      if (!el) {
+        el = document.createElement("i");
+        el.className = "lamp new";
+        el.style.order = String(lamp.cart);
+        lampOf.set(lamp.cart, el);
+        $("lamps").append(el);
+        const lit = el;
+        requestAnimationFrame(() => lit.classList.remove("new"));
+      }
+      el.classList.remove("out");
+      el.classList.toggle("mine", lamp.mine);
+      el.style.setProperty("--fill", lamp.fill.toFixed(2));
+    }
+    for (const [cart, el] of lampOf) {
+      if (live.has(cart) || el.classList.contains("out")) continue;
+      el.classList.add("out");
+      setTimeout(() => {
+        if (!el.classList.contains("out")) return;
+        el.remove();
+        if (lampOf.get(cart) === el) lampOf.delete(cart);
+      }, LAMP_OUT_MS);
+    }
+  }
+
+  let pillKey = "";
+  function drawPill() {
+    const model = cartPill({ ...pill, most: narrow.matches ? LAMPS.narrow : LAMPS.most });
+    const key = pill.status + JSON.stringify(model);
+    if (key === pillKey) return;
+    pillKey = key;
+    const guests = $("guests");
+    guests.dataset.status = pill.status;
+    guests.toggleAttribute("data-lamps", model.lamps.length > 0);
+    guests.setAttribute("aria-label", model.label);
+    $("guests-text").innerHTML = model.parts
+      .map((part) => `<span${part.long ? ' class="long"' : ""}>${part.text}</span>`)
+      .join("");
+    drawLamps(model.lamps);
+    $("alley-open").hidden = model.open === null;
+    $("alley-open").textContent = model.open === null ? "" : `오늘 밤 포장마차 ${model.open}곳`;
+  }
+
+  narrow.addEventListener("change", drawPill);
+
   return {
     look,
     toast,
@@ -219,15 +276,18 @@ export function createHud({ onStart, onLook, onAction, onSay, onMute, onQuality,
         .join("");
     },
     setGuests(count, status) {
-      $("guests").dataset.status = status;
-      const text =
-        status === "connecting"
-          ? ["골목 ", "연결 중"]
-          : status === "offline"
-            ? ["연결 끊김 · ", "혼자 식사"]
-            : ["골목 손님 ", `${count}명`];
-      $("guests").innerHTML = `<span class="long">${text[0]}</span><span>${text[1]}</span>`;
-      $("guests").setAttribute("aria-label", text.join(""));
+      pill.count = count;
+      pill.status = status;
+      drawPill();
+    },
+    /** The room client's alley view, or null: this cart's number, its chain's lanterns, the carts open tonight. */
+    setAlley(alley) {
+      pill.alley = alley;
+      drawPill();
+    },
+    /** The line under the cart's name: the weather right now. */
+    setSky(text) {
+      $("sky").textContent = text;
     },
     setSound(on) {
       $("audio").innerHTML = icon(on ? "sound" : "muted");

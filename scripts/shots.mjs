@@ -7,6 +7,10 @@
 //   node scripts/shots.mjs food-desktop-high food-phone-low     (every dish served and mid-bite on one tier)
 //   node scripts/shots.mjs food                                 (the four food runs: desktop and phone, high and low)
 //
+//   node scripts/shots.mjs weather-desktop-high weather-phone-low   (spawn, walk, cart, seat and bite under rain, sleet and snow)
+//   node scripts/shots.mjs weather                                  (both weather runs)
+//
+// WEATHER_KINDS=snow limits a weather run to those skies. SHOTS_OUT=/some/dir saves there instead of test-results/shots/.
 // FOOD_DISHES=tantan,kimchi limits a food run to those dishes. SHOTS_DPR=2 shoots the desktop at two device pixels
 // per CSS pixel, for looking closely at food.
 //
@@ -18,8 +22,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { dishIds, fullBowl } from "../shared/dishes.js";
+import { WEATHER_KINDS } from "../shared/weather.js";
 
-const out = fileURLToPath(new URL("../test-results/shots/", import.meta.url));
+const out = process.env.SHOTS_OUT
+  ? process.env.SHOTS_OUT.replace(/\/?$/, "/")
+  : fileURLToPath(new URL("../test-results/shots/", import.meta.url));
 mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
@@ -471,6 +478,54 @@ async function food(device, options, tier) {
   await page.context().close();
 }
 
+/**
+ * One sky held with ?weather=: the alley from the spawn (three frames a third
+ * of a second apart, to see what moves), the walk to the cart, the cart from
+ * outside the noren, the seated view and the eating close-up.
+ */
+async function weather(device, options, tier, kind) {
+  const tag = `weather-${device}-${tier}-${kind}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}&weather=${kind}`);
+  await enter(page, "동규", "a", 0);
+  await start(page);
+  await settle(page);
+  await sleep(2500);
+  for (const frame of ["a", "b", "c"]) {
+    await shot(page, `1-spawn-${frame}`);
+    await sleep(330);
+  }
+  await act(page, "walk");
+  await sleep(4200);
+  await shot(page, "2-walking");
+  await until(page, () => !window.__game.state.walking && window.__game.state.pose.z < 3, null, { what: "도착" });
+  await place(page, 0.2, 4.4);
+  await sleep(2200);
+  await shot(page, "3-cart");
+  await sitAt(page, 2);
+  await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  await settle(page);
+  await choose(page, "shoyu");
+  await sleep(1200);
+  await shot(page, "4-seat");
+  await act(page, "order");
+  await until(page, () => window.__game.state.me.visit.phase === "served" && window.__game.state.camera === "bowl", null, {
+    what: "서빙",
+  });
+  await settle(page);
+  await sleep(2600);
+  await shot(page, "5-served");
+  await biteAndHold(page, page, 1.0);
+  await shot(page, "6-bite");
+  await finishBite(page);
+  const sky = await page.evaluate(() => window.__game.game.sky);
+  const stats = await page.evaluate(() => window.__game.stats());
+  console.log(
+    `INFO ${tag}: "${sky.line}" drops ${sky.falling.drops} + flakes ${sky.falling.flakes} of ${sky.falling.budget}, ${stats.tier} ${stats.fps}fps calls ${stats.calls}`,
+  );
+  assert.ok(sky.falling.drops + sky.falling.flakes <= sky.falling.budget, `${tag}: 입자 예산 초과`);
+  await page.context().close();
+}
+
 /** Draw calls, triangles and frame time per tier at fixed viewpoints. */
 async function perf() {
   const rows = [];
@@ -584,6 +639,13 @@ try {
       return device ? food(device, device === "phone" ? PHONE : DESKTOP, tier) : null;
     }),
   );
+  const skies = (process.env.WEATHER_KINDS ?? "").split(",").filter((kind) => WEATHER_KINDS.includes(kind));
+  for (const run of runs.includes("weather") ? ["weather-desktop-high", "weather-phone-low"] : runs) {
+    const [, device, tier] = run.match(/^weather-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (!device) continue;
+    for (const kind of skies.length ? skies : WEATHER_KINDS)
+      await weather(device, device === "phone" ? PHONE : DESKTOP, tier, kind);
+  }
   if (runs.includes("perf")) await perf();
   if (errors.length) {
     console.log("PAGE ERRORS\n" + errors.join("\n"));

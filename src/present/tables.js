@@ -175,12 +175,248 @@ export function bowlFor(guest, owner, isMe, stage = null) {
   return null;
 }
 
+const whole = (value, least = 1) => Number.isInteger(value) && value >= least;
+/** 이/가, 을/를: the first form follows a final consonant. */
+function particle(word, closed, open) {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 === 0 ? open : closed;
+}
+const PLACES = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+const places = (count) => (PLACES[count] ? `${PLACES[count]} 곳` : `${count}곳`);
+
+/**
+ * 사장님의 전언: one sentence per `news` topic of shared/room-core.js. Each
+ * returns null when the event lacks what the sentence needs.
+ */
+export const NEWS_LINE = {
+  lastGuest({ dish, minutes }) {
+    const name = dishById[dish]?.name;
+    if (!name || !whole(minutes, 0)) return null;
+    return `${minutes === 0 ? "방금 전에" : `${minutes}분 전에`} ${name} 드신 분이 다녀가셨어요.`;
+  },
+  topDish({ dish }) {
+    const name = dishById[dish]?.name;
+    return name ? `오늘은 ${name}${particle(name, "이", "가")} 제일 많이 나갔네요.` : null;
+  },
+  nextFull: ({ cart }) => (whole(cart) ? `${cart}번째 포장마차는 지금 만석이래요.` : null),
+  bowls({ count }) {
+    if (!whole(count)) return null;
+    return count === 1 ? "오늘 밤 골목의 첫 그릇이 나갔어요." : `오늘 밤 골목에서 ${count}그릇 나갔어요.`;
+  },
+  carts: ({ count }) => (whole(count, 2) ? `오늘 밤 골목에 포장마차가 ${places(count)} 열렸어요.` : null),
+  yesterday: ({ count }) => (whole(count) ? `어제는 ${count}그릇 나갔어요.` : null),
+};
+
+/** The owner's sentence for a `news` event, or null for a topic this client has no words for. */
+export function ownerNews(event) {
+  return Object.hasOwn(NEWS_LINE, event.topic) ? NEWS_LINE[event.topic](event) : null;
+}
+
 export const OWNER_LINE = {
   greeted: () => "어서 오세요! 추운데 얼른 앉으세요.",
   ordered: (event) => `네, 금방 해 드릴게요! ${dishById[event.dish]?.name ?? "라멘"} 하나!`,
   served: () => "맛있게 드세요!",
   goodbye: () => "감사합니다, 또 오세요!",
+  clearing: () => "치워 드릴게요.",
+  news: ownerNews,
 };
+
+/**
+ * How the owner speaks. A bubble stays `seconds`; he keeps turned to the guest
+ * he speaks to for the time the line takes to say. News is the one line that
+ * waits its turn: it is held up to `patience` seconds while another bubble is
+ * up or an order is in hand, and dropped after that.
+ */
+export const OWNER_SPEECH = {
+  seconds: { news: 3.5 },
+  bubble: 4.2,
+  perLetter: 0.075,
+  least: 0.9,
+  patience: 5,
+};
+
+/** Seconds a line takes to say. */
+export function speakingTime(line, seconds = OWNER_SPEECH.bubble) {
+  return Math.min(seconds - 0.5, OWNER_SPEECH.least + line.length * OWNER_SPEECH.perLetter);
+}
+
+/**
+ * 식지 않은 자리: how the owner takes a left bowl away after a `cleared` event.
+ * He wipes for `seconds`, standing within `reach` metres of that stool: right
+ * at it when nobody sits there, a little aside when the guest who sat down is
+ * reading the menu past him. When he had to walk there he still wipes for
+ * `least` seconds, and gives up `longest` seconds after the event. The
+ * bowl waits for him at most `wait[by]` seconds, is drawn back over the inner
+ * edge of the counter in `pull`, goes down behind it in `sink`, and `wash`
+ * seconds later a clean bowl lands on the stack. A bowl whose `cleared` never
+ * arrives (a guest came back to it) is dropped after `limbo` seconds.
+ */
+export const CLEARING = {
+  seconds: 2.4,
+  least: 1.2,
+  longest: 4.5,
+  reach: { sit: 0.32, owner: 0.06 },
+  near: 0.6,
+  wait: { sit: 0.9, owner: 1.1 },
+  pull: 0.5,
+  back: 0.4,
+  sink: 0.3,
+  drop: 0.3,
+  wash: 0.4,
+  limbo: 2,
+};
+
+/** Where he stands to clear a stool: his rest place, brought within reach of it. `by` is the event's. */
+export function clearingX(restX, stoolX, by) {
+  const reach = CLEARING.reach[by] ?? CLEARING.reach.owner;
+  return Math.max(stoolX - reach, Math.min(stoolX + reach, restX));
+}
+
+/** A bowl of the snapshot's `left` list as a BowlSpec, or null for a dish this client cannot draw. */
+export function leftBowl(entry) {
+  if (!dishById[entry.dish]) return null;
+  return {
+    dish: entry.dish,
+    remaining: entry.remaining,
+    place: "left",
+    at: entry.at,
+    away: Boolean(entry.away),
+  };
+}
+
+/**
+ * The last thread of steam over a left bowl, 0..1 of a noodle lift's steam:
+ * thin from the moment it is left, gone after `LEFT_STEAM.seconds`.
+ */
+export const LEFT_STEAM = { level: 0.5, seconds: 70 };
+export function leftSteam(ageMs) {
+  const age = Math.max(0, ageMs / 1000);
+  return LEFT_STEAM.level * Math.max(0, 1 - age / LEFT_STEAM.seconds);
+}
+
+/** Chopsticks laid across a left bowl: a chord `offset` metres toward the guest, turned `yaw` off the counter's edge. */
+export const LEFT_STICKS = { offset: 0.038, yaw: 0.14 };
+
+/** The line over a bowl that came from another cart. It names no guest and no cart. */
+export function awayCaption(entry, now) {
+  const name = dishById[entry.dish]?.name;
+  if (!name) return null;
+  const minutes = Math.floor(Math.max(0, now - entry.at) / 60000);
+  return `다른 포장마차 · ${minutes < 1 ? "방금" : `${minutes}분 전에`} 비운 ${name}`;
+}
+
+/** A caption shows while its bowl is within `angle` radians of where the camera looks and `far` metres of it. */
+export const CAPTION_GAZE = { angle: 0.3, far: 7 };
+
+/**
+ * The stack of washed bowls at the stove end of the counter, on the owner's
+ * side between the water jug and the first stool. `cap` bowls are drawn
+ * however many the night has seen. It is not drawn in the eating close-up of
+ * the guest at that stool, where it would stand in the corner of the picture;
+ * it goes and comes back `veil` seconds into the camera's move, while the
+ * frame is changing anyway. `at` is metres from that `stool`'s bowl,
+ * `nest` how far each bowl stands above the one under it as a share of its
+ * height, `drift` how far a bowl sits off the one below. A new bowl comes
+ * down from `fall` metres in `land` seconds.
+ */
+export const STACK = {
+  cap: 12,
+  stool: 0,
+  at: { x: -0.23, z: -0.14 },
+  nest: 0.33,
+  drift: 0.004,
+  fall: 0.07,
+  land: 0.16,
+  veil: 0.3,
+};
+
+function hash(n) {
+  let x = Math.imul(n + 1, 0x9e3779b1);
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x85ebca6b);
+  x ^= x >>> 13;
+  return (x >>> 0) / 4294967296;
+}
+
+/**
+ * The bowls of the stack, bottom first, for a count of washed bowls:
+ * { dish, x, z, yaw } with x and z in metres off the stack's centre. Every
+ * client draws the same crooked tower for the same count. A full stack keeps
+ * its height and its top bowl is the newest one.
+ */
+export function stackBowls(count, dishIds = Object.keys(dishById)) {
+  const shown = Math.max(0, Math.min(STACK.cap, Math.floor(count) || 0));
+  const bowls = [];
+  let x = 0;
+  let z = 0;
+  for (let slot = 0; slot < shown; slot++) {
+    const index = slot === STACK.cap - 1 ? count - 1 : slot;
+    if (slot > 0) {
+      x += (hash(slot * 3) - 0.5) * 2 * STACK.drift;
+      z += (hash(slot * 3 + 1) - 0.5) * 2 * STACK.drift;
+    }
+    bowls.push({
+      index,
+      dish: dishIds[Math.floor(hash(index * 3 + 2) * dishIds.length)],
+      x,
+      z,
+      yaw: hash(slot * 7 + 5) * Math.PI * 2,
+    });
+  }
+  return bowls;
+}
+
+/**
+ * 포장마차 번호와 등불 줄: what the pill in the top bar shows.
+ *   parts  the text, `long` parts are left out on a narrow screen
+ *   lamps  one lantern per cart of this chain: { cart, fill 0..1, mine }, at most `most` of them
+ *          around this cart (LAMPS.narrow is what fits a 390 px phone beside the other buttons)
+ *   open   carts open in the whole alley tonight, or null
+ *   label  the same for a screen reader
+ * `alley` is the room client's alley view; null offline or on an older server.
+ */
+export const LAMPS = { most: 6, narrow: 3 };
+export function cartPill({ count, status, alley = null, capacity = contract.world.stoolCount, most = LAMPS.most }) {
+  if (status === "connecting")
+    return { parts: [{ text: "골목 ", long: true }, { text: "연결 중" }], lamps: [], open: null, label: "골목 연결 중" };
+  const fill = (guests, seats) => Math.max(0, Math.min(1, guests / Math.max(1, seats)));
+  if (status === "offline")
+    return {
+      parts: [{ text: "연결 끊김 · ", long: true }, { text: "혼자 식사" }],
+      lamps: [{ cart: 1, fill: fill(count, capacity), mine: true }],
+      open: null,
+      label: "연결 끊김 · 혼자 식사",
+    };
+  if (!alley || !whole(alley.cart))
+    return {
+      parts: [{ text: "골목 손님 ", long: true }, { text: `${count}명` }],
+      lamps: [],
+      open: null,
+      label: `골목 손님 ${count}명`,
+    };
+  const chain = Array.isArray(alley.chain) ? alley.chain.filter((entry) => whole(entry?.cart)) : [];
+  const mine = Math.max(0, chain.findIndex((entry) => entry.cart === alley.cart));
+  const from = Math.max(0, Math.min(mine - Math.floor(most / 2), chain.length - most));
+  const lamps = chain.slice(from, from + most).map((entry) => ({
+    cart: entry.cart,
+    fill: fill(entry.guests, alley.capacity ?? capacity),
+    mine: entry.cart === alley.cart,
+  }));
+  const open = whole(alley.open) ? alley.open : null;
+  return {
+    parts: [{ text: `${alley.cart}번째` }, { text: " 포장마차", long: true }, { text: ` · ${count}명` }],
+    lamps,
+    open,
+    label: [
+      `${alley.cart}번째 포장마차`,
+      `손님 ${count}명`,
+      chain.length > 1 ? `이어진 포장마차 ${chain.length}곳` : null,
+      open ? `오늘 밤 포장마차 ${open}곳` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
 
 /** The recorded voice for each owner line. */
 export const OWNER_VOICE = {
@@ -188,6 +424,7 @@ export const OWNER_VOICE = {
   ordered: "ordered",
   served: "enjoy",
   goodbye: "goodbye",
+  clearing: "clearing",
 };
 
 /**
@@ -331,6 +568,9 @@ export const REFUSAL = {
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
 };
 
+/** Told to a guest who sits where another guest's bowl still stood. */
+export const WARM_SEAT = "아직 따뜻한 자리예요.";
+
 /** Line for the live region and the event feed. `names` maps guest id to name. */
 export function announce(event, { myId, names }) {
   const mine = event.id === myId;
@@ -362,7 +602,11 @@ export function announce(event, { myId, names }) {
     case "refused":
       return mine ? (REFUSAL[event.reason] ?? null) : null;
     case "moved":
-      return mine ? "자리가 꽉 차서 옆 포장마차로 안내했어요." : null;
+      if (!mine) return null;
+      return `자리가 꽉 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;
+    case "cleared":
+      if (event.by === "sit") return mine && !event.away ? WARM_SEAT : null;
+      return `사장님이 ${event.stool + 1}번 자리의 그릇을 치웠어요.`;
     default:
       return null;
   }

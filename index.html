@@ -32,10 +32,14 @@
       <header id="top">
         <div class="brand">
           <img src="/lantern.svg" alt="" />
-          <div><strong>밤비 라멘</strong><small>비 오는 겨울밤 · −1°C</small></div>
+          <div><strong>밤비 라멘</strong><small id="sky">비 오는 겨울밤 · −1°C</small></div>
         </div>
         <div class="top-tools" id="tools" hidden>
-          <span class="pill" id="guests" role="status">골목 연결 중</span>
+          <span class="pill" id="guests" role="status" aria-label="골목 연결 중">
+            <span class="pill-text" id="guests-text">골목 연결 중</span>
+            <span class="lamps" id="lamps" aria-hidden="true"></span>
+            <small class="alley-open" id="alley-open" hidden></small>
+          </span>
           <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="chips">
             <i data-i="message"></i><span>인사</span>
           </button>

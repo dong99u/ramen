@@ -88,6 +88,7 @@ export function createMaterialLibrary({
     bmGlint: { value: glintLimit },
     bmNear: { value: new Vector2(nearLimit[0], nearLimit[1]) },
     bmRain: { value: rain },
+    bmSnow: { value: 0 },
     bmFlick: { value: flicker },
     bmShelter: { value: new Vector4(1e6, -1e6, 1e6, -1e6) },
     bmRipple: { value: ripple.texture },
@@ -235,6 +236,15 @@ export function createMaterialLibrary({
       globals.bmWet.value = wetness;
       rain = wetness;
       globals.bmRain.value = rain;
+    },
+    /** 0..1 how hard rain rings the standing water. The ground itself stays wet. */
+    setRain(value) {
+      rain = Math.min(1, Math.max(0, value));
+      globals.bmRain.value = rain;
+    },
+    /** 0..1 how much snow lies on open ground and on roofs. */
+    setSnow(value) {
+      globals.bmSnow.value = Math.min(1, Math.max(0, value));
     },
     setShelter(box) {
       if (!box) globals.bmShelter.value.set(1e6, -1e6, 1e6, -1e6);

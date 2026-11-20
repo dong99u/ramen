@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createMusic } from "./music.js";
 
 /**
  * Recorded sound. Every file loads on its own, so a stalled download only
@@ -17,6 +18,7 @@ const FILES = {
   ordered: { file: "owner-order.mp3", optional: true },
   enjoy: { file: "owner-serve.mp3", optional: true },
   goodbye: { file: "owner-thanks.mp3", optional: true },
+  clearing: { file: "owner-clear.mp3", optional: true },
   slurpA: { file: "slurp-a.mp3" },
   slurpB: { file: "slurp-b.mp3" },
   slurpC: { file: "slurp-c.mp3" },
@@ -51,6 +53,7 @@ export function createAudio({ base = "/", onState } = {}) {
   let context;
   let master;
   let ambience;
+  let music;
   let muted = false;
   let disposed = false;
   let unlocked = false;
@@ -65,6 +68,8 @@ export function createAudio({ base = "/", onState } = {}) {
   );
   const shots = new Map();
   const steps = { level: 0, rate: 1, next: 0, index: 0 };
+  /** What the sky makes of the rain and roof beds: a gain on each and a low-pass corner in hertz. */
+  const sky = { rain: 1, roof: 1, rainTone: 16000, roofTone: 14000 };
   const abort = new AbortController();
   const root = base.replace(/\/$/, "");
 
@@ -90,6 +95,7 @@ export function createAudio({ base = "/", onState } = {}) {
     ambience = context.createGain();
     ambience.connect(master);
     master.connect(limiter).connect(context.destination);
+    music = createMusic({ context, output: master, root, signal: abort.signal });
     return true;
   }
 
@@ -100,9 +106,15 @@ export function createAudio({ base = "/", onState } = {}) {
     source.buffer = buffers.get(key);
     source.loop = true;
     gain.gain.value = 0;
-    source.connect(gain).connect(ambience);
+    const tone = key + "Tone" in sky ? context.createBiquadFilter() : null;
+    if (tone) {
+      tone.type = "lowpass";
+      tone.Q.value = 0.5;
+      tone.frequency.value = sky[key + "Tone"];
+    }
+    (tone ? source.connect(tone) : source).connect(gain).connect(ambience);
     source.start();
-    loops.set(key, { source, gain });
+    loops.set(key, { source, gain, tone });
     fade(gain.gain, levels[key] ?? 0, 1.2);
   }
 
@@ -248,6 +260,7 @@ export function createAudio({ base = "/", onState } = {}) {
     if (!unlocked || muted) return;
     fade(ambience.gain, level, 0.15);
     fade(ambience.gain, 1, 0.7, context.currentTime + seconds);
+    music.duck(level, seconds);
   }
 
   const pick = (...keys) => keys[Math.floor(Math.random() * keys.length)];
@@ -264,6 +277,7 @@ export function createAudio({ base = "/", onState } = {}) {
     },
     /** Stops the clock while the page is hidden. `unlock()` starts it again. */
     suspend() {
+      music?.stop();
       if (context?.state === "running") return context.suspend();
     },
     get loaded() {
@@ -278,6 +292,7 @@ export function createAudio({ base = "/", onState } = {}) {
       if (muted) {
         if (context) {
           stopShots();
+          music.stop();
           fade(master.gain, 0, 0.03);
         }
         return true;
@@ -291,11 +306,22 @@ export function createAudio({ base = "/", onState } = {}) {
       steps.rate = next.stepRate || 1;
       if (context) walk();
       for (const key of Object.keys(levels)) {
-        const value = Math.max(0, next[key] ?? 0);
+        const value = Math.max(0, next[key] ?? 0) * (sky[key] ?? 1);
         if (Math.abs(value - levels[key]) < 0.004) continue;
         levels[key] = value;
         const loop = loops.get(key);
         if (loop) fade(loop.gain.gain, value, 0.9);
+      }
+    },
+    /** The rain and roof beds follow the sky: `weatherSound()` of shared/weather.js, before `setAmbience`. */
+    setWeather(next) {
+      for (const key of ["rain", "roof"]) {
+        sky[key] = Math.max(0, next[key] ?? 1);
+        const hertz = next[key + "Tone"] ?? sky[key + "Tone"];
+        if (Math.abs(hertz - sky[key + "Tone"]) < sky[key + "Tone"] * 0.02) continue;
+        sky[key + "Tone"] = hertz;
+        const tone = loops.get(key)?.tone;
+        if (tone) tone.frequency.setTargetAtTime(hertz, context.currentTime, 0.4);
       }
     },
     setListener(camera) {
@@ -318,6 +344,13 @@ export function createAudio({ base = "/", onState } = {}) {
         listener.setPosition(position.x, position.y, position.z);
         listener.setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
       }
+    },
+    /** The cart radio, once a frame after the start card: see `update` in music.js. */
+    setRadio(next) {
+      if (unlocked && !muted && !disposed && context.state === "running") music.update(next);
+    },
+    get radio() {
+      return music?.state ?? null;
     },
     /**
      * The sound of one bite. `at` null is the listener's own mouthful,
@@ -361,6 +394,7 @@ export function createAudio({ base = "/", onState } = {}) {
       abort.abort();
       if (!context) return;
       stopShots();
+      music.dispose();
       for (const { source, gain } of loops.values()) {
         source.stop();
         source.disconnect();

@@ -1,11 +1,18 @@
 import * as THREE from "three";
-import { AVATAR, contract, fullBowl } from "../config.js";
+import { AVATAR, contract, fullBowl, world as W } from "../config.js";
+import { GAZE, neckTurn, springTo } from "../present/gaze.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
-import { aimHead, createRig, releaseHead } from "./rig.js";
+import { createRig, headBearing, releaseHead, turnHead } from "./rig.js";
 
 const SEAT_BLEND_SECONDS = 0.75;
+/** How much of the way to the owner a guest's head goes, seated and standing. */
+const OWNER_LOOK = { seated: 0.8, standing: 0.5 };
+/** Metres above the bowl's foot that a glance at a bowl lands on. */
+const BOWL_RIM = 0.06;
 const seatPosition = new THREE.Vector3();
+const glancePoint = new THREE.Vector3();
+const bearing = { yaw: 0, pitch: 0 };
 
 function angleLerp(a, b, k) {
   const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -20,6 +27,8 @@ function angleLerp(a, b, k) {
  *   pose { x, z, yaw, moving }  live street pose (own prediction or net sample)
  *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift }
  * onEvent(event, env) for events that name this guest.
+ * glanceAt(glance) turns the head to a Glance from present/gaze.js; the actor
+ * reports the two moments only it can see through ctx.onGuestMoment.
  */
 export function createGuestActor({ guest, model, ctx }) {
   const label = `guest_${guest.look.body}.glb`;
@@ -39,6 +48,11 @@ export function createGuestActor({ guest, model, ctx }) {
 
   const street = { x: guest.x, z: guest.z, yaw: guest.yaw };
   const look = { yaw: 0, pitch: 0 };
+  const turn = { yaw: { value: 0, speed: 0 }, pitch: { value: 0, speed: 0 } };
+  let glance = null;
+  let sinceGlance = Infinity;
+  let underNoren = null;
+  let shotBefore = null;
   let seat = SEATED(guest) ? 1 : 0;
   let seatIndex = guest.stool;
   let breathing = false;
@@ -80,10 +94,30 @@ export function createGuestActor({ guest, model, ctx }) {
     }
   }
 
+  function pointOf(target) {
+    if (target.bowl === undefined)
+      return ctx.actorOf?.(target.head)?.headPosition(glancePoint) ?? null;
+    ctx.world.bowls[target.bowl].getWorldPosition(glancePoint);
+    glancePoint.y += BOWL_RIM;
+    return glancePoint;
+  }
+
   const actor = {
     id: guest.id,
     rig,
     animator,
+    /** The Seat fields of present/gaze.js that only the actor knows. */
+    get gaze() {
+      return { eating: bite !== null, busy: animator.state.shot !== null, sinceGlance };
+    },
+    /** Radians the neck and head are turned right now on top of the clip. */
+    get headTurn() {
+      return { yaw: look.yaw, pitch: look.pitch };
+    },
+    glanceAt({ target, delay, duration }) {
+      glance = { target, age: -delay, duration, side: 0 };
+      sinceGlance = -delay;
+    },
     /** Rate the walk clip plays at, 0 while standing or seated. */
     get stride() {
       return stride;
@@ -129,13 +163,20 @@ export function createGuestActor({ guest, model, ctx }) {
       const seated = SEATED(guestNow);
       if (seated) seatIndex = guestNow.stool;
       if (pose) {
-        const snap = Math.hypot(pose.x - street.x, pose.z - street.z) > 4 ? 1 : Math.min(1, dt * 14);
+        const jumped = Math.hypot(pose.x - street.x, pose.z - street.z) > 4;
+        const snap = jumped ? 1 : Math.min(1, dt * 14);
         const before = { x: street.x, z: street.z };
         street.x += (pose.x - street.x) * snap;
         street.z += (pose.z - street.z) * snap;
         street.yaw = angleLerp(street.yaw, pose.yaw, Math.min(1, dt * 10));
         const moved = Math.hypot(street.x - before.x, street.z - before.z) / Math.max(dt, 1e-4);
         speed += (moved - speed) * Math.min(1, dt * 8);
+        // A jump is the room placing the guest, not the guest walking in.
+        const under = street.z < W.norenZ;
+        const walkedIn = under && underNoren === false && !jumped && !seated;
+        underNoren = under;
+        if (walkedIn && Math.abs(street.x) < W.canopy.maxX)
+          ctx.onGuestMoment?.({ kind: "entered", id: guest.id, x: street.x });
       }
       seat = THREE.MathUtils.clamp(
         seat + ((seated ? 1 : -1) * dt) / SEAT_BLEND_SECONDS,
@@ -166,8 +207,40 @@ export function createGuestActor({ guest, model, ctx }) {
 
       releaseHead(rig, look);
       animator.update(dt);
-      const free = !bite && animator.state.shot === null;
-      aimHead(rig, look, free ? env.lookTarget : null, dt, seated ? 0.8 : 0.5);
+      const shot = animator.state.shot;
+      if (shot === "satisfied" && shotBefore !== shot && seated)
+        ctx.onGuestMoment?.({ kind: "finished", id: guest.id });
+      shotBefore = shot;
+
+      // The eat, sip and one-shot clips own the head: while one runs the goal
+      // is the clip's own pose and the turn eases off before the head dips.
+      const free = !bite && shot === null;
+      let yaw = 0;
+      let pitch = 0;
+      if (free && env.lookTarget) {
+        const weight = seated ? OWNER_LOOK.seated : OWNER_LOOK.standing;
+        const toward = neckTurn(headBearing(rig, env.lookTarget, bearing));
+        yaw = toward.yaw * weight;
+        pitch = toward.pitch * weight;
+      }
+      sinceGlance += dt;
+      if (glance && (glance.age += dt) >= 0) {
+        const point =
+          glance.age < glance.duration && free && seated ? pointOf(glance.target) : null;
+        if (!point) glance = null;
+        // The guest's own head is the first-person camera's anchor, so it only
+        // turns while the body is drawn.
+        else if (!env.firstPerson) {
+          const toward = neckTurn(headBearing(rig, point, bearing), glance.side);
+          glance.side = toward.side;
+          yaw = toward.yaw;
+          pitch = toward.pitch;
+        }
+      }
+      const { neck } = GAZE;
+      look.yaw = THREE.MathUtils.clamp(springTo(turn.yaw, yaw, dt).value, -neck.yaw, neck.yaw);
+      look.pitch = THREE.MathUtils.clamp(springTo(turn.pitch, pitch, dt).value, -neck.up, neck.down);
+      turnHead(rig, look);
 
       if (bite) {
         bite.time += dt;

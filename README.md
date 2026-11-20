@@ -39,17 +39,19 @@ npm start
 
 기본 주소는 `http://localhost:4173`입니다. 서버 하나가 웹 파일과 `/room` WebSocket을 함께 처리합니다. 역방향 프록시 뒤에 둘 때는 `/room`의 WebSocket 업그레이드를 넘겨 주세요. 웹 파일과 방 서버를 다른 호스트에 둘 때는 주소에 `?server=wss://방서버/room`을 붙여 방 서버를 가리킵니다. 로그인과 데이터베이스는 없습니다.
 
+서버의 모든 방은 한 골목에 늘어선 포장마차입니다. 포장마차 하나에는 여섯 명이 앉고, 꽉 차면 같은 줄의 다음 포장마차(`방코드-2`, `-3`…)가 열립니다. 서버는 골목 전체에 대해 작은 기억을 둡니다: 오늘 밤 나간 그릇 수와 메뉴별 수, 어제의 합계, 방금 비운 그릇 몇 개, 포장마차마다 쌓인 그릇 탑과 마지막 손님이 남긴 그릇입니다. 포장마차끼리 건너가는 것은 숫자와 메뉴뿐이고 방 코드와 이름은 건너가지 않습니다. 오늘 밤은 서울 시각 새벽 6시에 넘어갑니다. `DATA_DIR`을 주면 이 기억을 그 폴더의 `alley.json` 하나에 적어 두어(바뀐 뒤 2초쯤 모아서, 임시 파일에 쓰고 이름을 바꿔 끼웁니다) 서버가 다시 떠도 이어집니다. 파일에는 방 코드 대신 코드의 해시를 적습니다. `DATA_DIR`이 없으면 메모리에만 두고, 쓸 수 없는 폴더를 주면 서버가 시작하지 않습니다.
+
 역방향 프록시는 손님 주소를 `X-Forwarded-For`나 `CF-Connecting-IP`로 넘겨 주세요. 넘겨 주지 않으면 주소별 한도 대신 서버 전체 한도만 적용됩니다.
 
-친구를 밖에서 초대하려면 `npm run online`을 쓰세요. 서버와 cloudflared 터널을 함께 띄우고 초대 링크를 보여 줍니다(`--room=<코드>`, `--port=<번호>`, `--no-tunnel`, `--wait=<초>`, cloudflared 위치는 `CLOUDFLARED`). 서버 설정은 환경 변수로 바꿉니다: `PORT`(기본 4173), `HOST`, `STATIC_DIR`(기본 dist), `ROOM_RULES`(규칙 JSON, 예: `{"cookMs":4000}`), `ROOM_GRACE_MS`(기본 20000), `MAX_SOCKETS`(기본 300), `MAX_SOCKETS_PER_ADDRESS`(기본 24). 상태 확인은 `/healthz`입니다.
+친구를 밖에서 초대하려면 `npm run online`을 쓰세요. 서버와 cloudflared 터널을 함께 띄우고 초대 링크를 보여 줍니다(`--room=<코드>`, `--port=<번호>`, `--no-tunnel`, `--wait=<초>`, cloudflared 위치는 `CLOUDFLARED`). 서버 설정은 환경 변수로 바꿉니다: `PORT`(기본 4173), `HOST`, `STATIC_DIR`(기본 dist), `ROOM_RULES`(규칙 JSON, 예: `{"cookMs":4000}`), `ROOM_GRACE_MS`(기본 20000), `MAX_SOCKETS`(기본 300), `MAX_SOCKETS_PER_ADDRESS`(기본 24), `DATA_DIR`(골목 기록을 둘 폴더, 기본은 없음). 상태 확인은 `/healthz`입니다.
 
-서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다.
+서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 이미지는 `DATA_DIR=/data`로 뜨고 배포 스크립트가 Docker 볼륨 `bambi-ramen-data`를 `/data`에 붙이므로 골목 기록은 컨테이너를 바꿔 끼워도 남습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다.
 
 `npm run build`는 `shared/contract.json`에 적힌 모델 여덟 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
 ## 모델과 소리
 
-모델은 Blender 스크립트로 만듭니다. `npm run assets`가 네 스크립트를 차례로 돌리고, 스크립트마다 끝에 gltfpack으로 메시를 압축해 내려받는 크기를 절반쯤으로 줄입니다. `npm run check:assets`가 결과를 계약과 대조합니다. 저장소의 GLB는 압축된 상태이고 Blender 5.3은 그대로 읽습니다. 생성한 그림과 소리의 출처는 `assets-src/higgsfield/ASSETS.md`에, 녹음 소리의 출처는 `public/audio/ATTRIBUTION.md`에 있습니다.
+모델은 Blender 스크립트로 만듭니다. `npm run assets`가 네 스크립트를 차례로 돌리고, 스크립트마다 끝에 gltfpack으로 메시를 압축해 내려받는 크기를 절반쯤으로 줄입니다. `npm run check:assets`가 결과를 계약과 대조합니다. 저장소의 GLB는 압축된 상태이고 Blender 5.3은 그대로 읽습니다. 생성한 그림과 소리의 출처는 `assets-src/higgsfield/ASSETS.md`에, 녹음 소리와 라디오 음악의 출처는 `public/audio/ATTRIBUTION.md`에 있습니다. 선반 위 라디오에서 나오는 곡은 HoliznaCC0의 Ramen, Busted Jazz, Ease into Night (CC0 1.0, Free Music Archive)이고, 방 시계에 맞춰 틀기 때문에 어느 포장마차에서나 같은 순간에 같은 곡이 들립니다.
 
 ## 검증
 
@@ -67,6 +69,7 @@ npm run test:browser
 ## 코드 길잡이
 
 - `shared/` 방 규칙과 계약. 서버와 클라이언트가 같이 씁니다.
+- `room.js` 방 서버. `alley.js`는 골목 전체의 기억과 그 저장입니다.
 - `src/game.js` 방 스냅숏과 이벤트를 받아 화면 전체를 그립니다. 내 손님과 다른 손님은 같은 `src/actors/guest.js`로 그립니다.
 - `src/present/tables.js` 방 상태가 화면에서 무엇이 되는지 정한 표. `src/present/look.js`는 노출, 블룸, 조명, 김의 밝기를 한곳에 모은 값입니다.
 - `src/camera/director.js` 카메라를 움직이는 유일한 곳.
