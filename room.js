@@ -486,14 +486,14 @@ export function attachRoom(server, options = {}) {
     if (!there) return refuse("gone", { cart: msg.cart });
     if (there === here) return refuse("here", { cart: msg.cart });
     if (!hasRoom(there)) return refuse("full", { cart: msg.cart });
-    const { name, look } = here.core.guests.get(seat.id);
+    const { name, look, calm } = here.core.guests.get(seat.id);
     here.seats.delete(seat.id);
     feed(here, { type: "leave", id: seat.id });
     if (here.core.guests.size === 0) closeHall(here);
     Object.assign(seat, { hall: there, missed: [], wentAt: now });
     settleIn(
       seat,
-      { type: "join", id: seat.id, name, look, mouth: true },
+      { type: "join", id: seat.id, name, look, mouth: true, calm },
       { resumed: false, moved: false, went: true },
     );
   }
@@ -513,6 +513,9 @@ export function attachRoom(server, options = {}) {
     gaze: relay,
     act: relay,
     say: relay,
+    play: relay,
+    answer: relay,
+    calm: relay,
     go,
     bye(conn) {
       const { seat } = conn;

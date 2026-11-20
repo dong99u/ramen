@@ -62,7 +62,7 @@ const hud = createHud({
   },
   async onStart({ name, look }) {
     if (!muted) audio.unlock().then(renderSound);
-    game.start({ name, look, room, url: params.get("server") ?? undefined });
+    game.start({ name, look, room, url: params.get("server") ?? undefined, calm: hud.calm });
     boot.stage = "play";
     renderSound();
   },
@@ -77,6 +77,18 @@ const hud = createHud({
   },
   onGo(choice) {
     game?.go(choice);
+  },
+  onPlay(kind, guestId) {
+    game?.play(kind, guestId);
+  },
+  onAnswer(n, yes) {
+    game?.answer(n, yes);
+  },
+  onCalm(on) {
+    game?.calm(on);
+  },
+  onRingClose() {
+    game?.closeRing();
   },
   async onMute() {
     muted = audio.running;
@@ -180,11 +192,15 @@ function megabytes(bytes) {
   return (bytes / 1e6).toFixed(1);
 }
 
+/** The props of the play round: read when something first needs one, never while the loading bar is up. */
+const loadProps = () =>
+  loadModels({ base, tier: engine.tier, only: ["props"] }).then((loaded) => loaded.props);
+
 /** Builds the whole presentation for one tier and puts its shaders and textures on the GPU. */
 async function build(tier) {
   engine.setTier(tier);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const built = createGame({ engine, hud, audio, models, modules, quality: tier });
+  const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);
   await built.warm();

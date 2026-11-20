@@ -1,6 +1,7 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { contract } from "../config.js";
+import { LAZY_MODELS } from "./lazy.js";
 
 const GLB_MAGIC = 0x46546c67;
 const GUESS_BYTES = 4_000_000;
@@ -71,11 +72,16 @@ export function disposeModel(model) {
  * `onProgress` gets { fraction 0..1, loadedBytes, totalBytes, stage } from real
  * byte counts. A missing or broken file is an error that names the file.
  * `have` is an earlier result: a model already read from the same file is kept.
+ * `only` names the models to read; without it, all but the lazy ones.
  */
-export async function loadModels({ onProgress = () => {}, base = "/", tier = "high", have = {} } = {}) {
-  const paths = Object.fromEntries(
-    Object.keys(contract.models).map((name) => [name, modelPath(name, tier)]),
-  );
+export async function loadModels({
+  onProgress = () => {},
+  base = "/",
+  tier = "high",
+  have = {},
+  only = Object.keys(contract.models).filter((name) => !LAZY_MODELS.includes(name)),
+} = {}) {
+  const paths = Object.fromEntries(only.map((name) => [name, modelPath(name, tier)]));
   const names = Object.keys(paths).filter((name) => have[name]?.path !== paths[name]);
   if (!names.length) return have;
   const bytes = Object.fromEntries(names.map((name) => [name, [0, 0]]));

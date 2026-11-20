@@ -49,6 +49,10 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           id,
           base: actor.animator.state.base,
           shot: actor.animator.state.shot,
+          layer: actor.animator.state.layer,
+          speed: Math.round(actor.speed * 100) / 100,
+          yaw: Math.round(actor.rig.object.rotation.y * 1000) / 1000,
+          hand: actor.handPosition(point).toArray().map((v) => Math.round(v * 1000) / 1000),
           eating: actor.eating,
           biteTime: Math.round(actor.biteTime * 100) / 100,
           seat: Math.round(actor.seatBlend * 100) / 100,
@@ -57,6 +61,15 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         })),
         adScreen: game.world.adScreen.state,
         bubbles: game.labels.bubbleCount,
+        play: {
+          ring: game.playing.ring,
+          request: game.playing.request,
+          asking: game.playing.asking,
+          staged: game.playing.staged,
+          splashes: game.splashes.count,
+          splash: game.splashes.last,
+          props: game.props.loaded,
+        },
         audio: { running: audio.running, muted: audio.muted, loaded: audio.loaded },
       };
     },
@@ -98,6 +111,16 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
       if (kind === "stool") point.copy(game.world.seats[id].position);
       else if (kind === "ground") point.set(id.x, 0, id.z);
       else if (kind === "head" && game.actors.has(id)) game.actors.get(id).headPosition(point);
+      else if (kind === "body" && game.actors.has(id)) {
+        game.actors.get(id).headPosition(point);
+        point.y = (point.y + game.actors.get(id).rig.object.position.y) / 2 + 0.2;
+      } else if (kind === "tag" && game.actors.has(id)) {
+        const box = game.actors.get(id).tagBox;
+        if (!box) return null;
+        const x = rect.left + (box.left + box.right) / 2;
+        const y = rect.top + (box.top + box.bottom) / 2;
+        return { x, y, visible: true, onScreen: x > 0 && x < rect.right && y > 0 && y < rect.bottom };
+      }
       else if (kind === "bowl" && game.bowls.get(id)) game.bowls.get(id).object.getWorldPosition(point);
       else return null;
       point.project(engine.camera);

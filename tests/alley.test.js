@@ -154,6 +154,10 @@ test("포장마차의 흔적: 코드별로 기억하고, 빈 흔적은 지우고
 
   alley.remember("lane", stack(0));
   assert.equal(alley.recall("lane"), null);
+
+  const snowy = { ...stack(0), kept: { snowman: 2 } };
+  alley.remember("lane", snowy);
+  assert.deepEqual(alley.recall("lane"), snowy, "놀이가 남긴 것만 있어도 빈 흔적이 아니다");
 });
 
 const kept = {

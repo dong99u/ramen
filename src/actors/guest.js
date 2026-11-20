@@ -1,6 +1,16 @@
 import * as THREE from "three";
 import { AVATAR, contract, fullBowl, world as W } from "../config.js";
-import { GAZE, followLook, gazeTurn, headGoal, neckTurn, springTo, steering } from "../present/gaze.js";
+import {
+  GAZE,
+  bodyGoal,
+  emptiesHand,
+  followLook,
+  gazeTurn,
+  holdsHead,
+  neckTurn,
+  springTo,
+  steering,
+} from "../present/gaze.js";
 import { speechSeconds } from "../present/speech.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
@@ -11,9 +21,14 @@ const SEAT_BLEND_SECONDS = 0.75;
 const OWNER_LOOK = { seated: 0.8, standing: 0.5 };
 /** Metres above the bowl's foot that a glance at a bowl lands on. */
 const BOWL_RIM = 0.06;
+/** Seconds a body takes to turn to someone for a clip they play together, and to turn back. */
+const FACING = { in: 0.22, out: 0.3 };
 const seatPosition = new THREE.Vector3();
 const glancePoint = new THREE.Vector3();
+const footL = new THREE.Vector3();
+const footR = new THREE.Vector3();
 const bearing = { yaw: 0, pitch: 0 };
+const CLIPS = contract.clips.guest;
 
 function angleLerp(a, b, k) {
   const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -32,6 +47,9 @@ function angleLerp(a, b, k) {
  * glanceAt(glance) turns the head to a Glance from present/gaze.js; the actor
  * reports the two moments only it can see through ctx.onGuestMoment.
  * guest.gaze, the look a seated guest sent to the room, turns the head too.
+ * perform(clip) plays a layered clip of the play round and faceTo() turns the
+ * body for one; what plays when several things want the body is `bodyGoal`.
+ * Each step on the street is reported through ctx.onFootfall.
  */
 export function createGuestActor({ guest, model, ctx }) {
   const label = `guest_${guest.look.body}.glb`;
@@ -70,6 +88,29 @@ export function createGuestActor({ guest, model, ctx }) {
   let firstPerson = false;
   let mouthOpen = 0;
   let smile = 0;
+  /** What the face does while a layered clip plays: { clip, smile, mouth }. */
+  let face = null;
+  /** The body turned and moved for a clip two guests play together: { yaw, x, z, left, k }. */
+  let facing = null;
+  let walked = 0;
+  const lengthOf = (name) => model.animations.find((clip) => clip.name === name)?.duration ?? 1;
+  /** Metres one step covers: half of what the clip's cycle covers at the speed it was made for. */
+  const step = {
+    walk: (lengthOf("walk") * AVATAR.strideSpeed) / 2,
+    run: (lengthOf("run") * AVATAR.runSpeed) / 2,
+  };
+
+  /** Plays a clip unless `bodyGoal` gives the body to something else. True when it began. */
+  function playClip(clip, options = {}) {
+    if (!options.layer) {
+      animator.play(clip, options);
+      return true;
+    }
+    const full = bite !== null || animator.state.shot !== null;
+    if (!bodyGoal({ full, layer: CLIPS[clip]?.layer ?? null }).layer) return false;
+    animator.play(clip, options);
+    return animator.state.layer === clip;
+  }
 
   rig.object.position.set(street.x, 0, street.z);
   rig.object.rotation.y = street.yaw;
@@ -112,7 +153,12 @@ export function createGuestActor({ guest, model, ctx }) {
     animator,
     /** The Seat fields of present/gaze.js that only the actor knows. */
     get gaze() {
-      return { eating: bite !== null, busy: animator.state.shot !== null, sinceGlance };
+      const layer = CLIPS[animator.state.layer]?.layer;
+      return {
+        eating: bite !== null,
+        busy: animator.state.shot !== null || holdsHead(layer),
+        sinceGlance,
+      };
     },
     /** Radians the neck and head are turned right now on top of the clip. */
     get headTurn() {
@@ -122,12 +168,46 @@ export function createGuestActor({ guest, model, ctx }) {
       glance = { target, age: -delay, duration, side: 0 };
       sinceGlance = -delay;
     },
-    /** Rate the walk clip plays at, 0 while standing or seated. */
+    /** Rate the walk or run clip plays at, 0 while standing or seated. */
     get stride() {
       return stride;
     },
+    get running() {
+      return animator.state.base === "run";
+    },
+    /** Metres a second the body is drawn moving at. */
+    get speed() {
+      return speed;
+    },
+    /**
+     * A layered clip of the play round, `from` seconds in. `smile` and `mouth`
+     * (0..1) are what the face does meanwhile. False when the body is busy
+     * with a bite or a whole-body clip, which a layered clip never interrupts.
+     */
+    perform(clip, { from = 0, smile: grin = 0, mouth = 0 } = {}) {
+      if (!playClip(clip, { layer: true, from })) return false;
+      face = grin || mouth ? { clip, smile: grin, mouth } : null;
+      return true;
+    },
+    /**
+     * Turns the drawn body to `yaw` and moves it by { x, z } metres for
+     * `seconds`, then lets it back: two guests facing each other for a clip
+     * they play together. It is drawing only; a guest who walks off has their
+     * body back at once.
+     */
+    faceTo({ yaw, x = 0, z = 0, seconds }) {
+      facing = { yaw, x, z, left: seconds, k: facing?.k ?? 0 };
+    },
+    /** World position of the right hand, where a clap or a slap sounds. */
+    handPosition(out) {
+      return rig.sockets.socket_hand_R.getWorldPosition(out);
+    },
     get seatBlend() {
       return seat;
+    },
+    /** The name tag's box on the canvas in CSS pixels, or null while it is not shown. */
+    get tagBox() {
+      return tag.box;
     },
     /** What the name tag carries about the line right now, or null. */
     get badge() {
@@ -177,8 +257,10 @@ export function createGuestActor({ guest, model, ctx }) {
         street.x += (pose.x - street.x) * snap;
         street.z += (pose.z - street.z) * snap;
         street.yaw = angleLerp(street.yaw, pose.yaw, Math.min(1, dt * 10));
-        const moved = Math.hypot(street.x - before.x, street.z - before.z) / Math.max(dt, 1e-4);
+        const travelled = Math.hypot(street.x - before.x, street.z - before.z);
+        const moved = travelled / Math.max(dt, 1e-4);
         speed += (moved - speed) * Math.min(1, dt * 8);
+        walked = jumped || seated ? 0 : walked + travelled;
         // A jump is the room placing the guest, not the guest walking in.
         const under = street.z < W.norenZ;
         const walkedIn = under && underNoren === false && !jumped && !seated;
@@ -206,12 +288,45 @@ export function createGuestActor({ guest, model, ctx }) {
         rig.object.rotation.y = street.yaw;
       }
 
+      if (facing) {
+        facing.left -= dt;
+        // The turn belongs to the layered clip: a bite or a whole-body clip that takes the body takes it back.
+        const held =
+          facing.left > FACING.out &&
+          !(pose?.moving && !seated) &&
+          bite === null &&
+          animator.state.shot === null;
+        facing.k = THREE.MathUtils.clamp(
+          facing.k + (held ? dt / FACING.in : -dt / FACING.out),
+          0,
+          1,
+        );
+        const turned = facing.k * facing.k * (3 - 2 * facing.k);
+        rig.object.rotation.y = angleLerp(rig.object.rotation.y, facing.yaw, turned);
+        rig.object.position.x += facing.x * turned;
+        rig.object.position.z += facing.z * turned;
+        if (!held && facing.k === 0) facing = null;
+      }
+
       animator.setBase(guestBaseClip(guestNow, pose, env.cover));
+      const base = animator.state.base;
       stride =
-        animator.state.base === "walk"
+        base === "walk"
           ? THREE.MathUtils.clamp(speed / AVATAR.strideSpeed, 0.5, 1.8)
-          : 0;
+          : base === "run"
+            ? THREE.MathUtils.clamp(speed / AVATAR.runSpeed, 0.6, 1.3)
+            : 0;
       if (stride) animator.setSpeed(stride);
+      const pace = step[base];
+      if (!pace) walked = 0;
+      else if (walked >= pace) {
+        walked %= pace;
+        // The foot that is down is the lower one.
+        rig.bones["Foot.L"].getWorldPosition(footL);
+        rig.bones["Foot.R"].getWorldPosition(footR);
+        const down = footL.y < footR.y ? footL : footR;
+        ctx.onFootfall?.({ id: guest.id, x: down.x, z: down.z, running: base === "run" });
+      }
 
       releaseHead(rig, look);
       animator.update(dt);
@@ -223,6 +338,7 @@ export function createGuestActor({ guest, model, ctx }) {
       // The eat, sip and one-shot clips own the head: while one runs the goal
       // is the clip's own pose and the turn eases off before the head dips.
       const free = !bite && shot === null;
+      const layer = CLIPS[animator.state.layer]?.layer ?? null;
       let listen = null;
       if (free && env.lookTarget) {
         const weight = seated ? OWNER_LOOK.seated : OWNER_LOOK.standing;
@@ -245,7 +361,15 @@ export function createGuestActor({ guest, model, ctx }) {
       // 시선: the guest's own look comes from the room, the same for the guest's
       // own body as for everyone watching it.
       const own = followLook(steer, gazeTurn(seated ? guestNow.gaze : null), look, dt);
-      const goal = headGoal({ free, look: own, glance: glimpse, listen });
+      const { layer: layered, head: goal } = bodyGoal({
+        full: !free,
+        layer,
+        look: own,
+        glance: glimpse,
+        listen,
+      });
+      if (layer !== null && !layered) animator.stopLayer();
+      if (face && animator.state.layer !== face.clip) face = null;
       const { neck } = GAZE;
       look.yaw = THREE.MathUtils.clamp(springTo(turn.yaw, goal.yaw, dt).value, -neck.yaw, neck.yaw);
       look.pitch = THREE.MathUtils.clamp(springTo(turn.pitch, goal.pitch, dt).value, -neck.up, neck.down);
@@ -258,9 +382,12 @@ export function createGuestActor({ guest, model, ctx }) {
           bite.time > timing.mouth - 0.25 && bite.time < timing.swallow - 0.3 ? 1 : 0;
         mouthOpen += (open - mouthOpen) * Math.min(1, dt * 12);
         if (bite.time >= timing.duration) bite = null;
-      } else mouthOpen += (0 - mouthOpen) * Math.min(1, dt * 12);
+      } else mouthOpen += ((face?.mouth ?? 0) - mouthOpen) * Math.min(1, dt * 12);
       rig.setMorph("mouth_open", mouthOpen);
-      const happy = animator.state.shot === "satisfied" || animator.state.shot === null && guestNow.visit.phase === "finished" ? 1 : 0;
+      const content =
+        animator.state.shot === "satisfied" ||
+        (animator.state.shot === null && guestNow.visit.phase === "finished");
+      const happy = Math.max(content ? 1 : 0, face?.smile ?? 0);
       smile += (happy - smile) * Math.min(1, dt * 4);
       rig.setMorph("smile", smile);
 
@@ -283,7 +410,10 @@ export function createGuestActor({ guest, model, ctx }) {
         lift.dispose();
         lift = null;
       }
-      lift?.setHeld?.(guestNow.visit.phase === "served" || bite !== null);
+      const over = animator.state.layer;
+      lift?.setHeld?.(
+        (guestNow.visit.phase === "served" && !emptiesHand(over, CLIPS[over]?.layer)) || bite !== null,
+      );
       lift?.update(dt, t);
       if (lift && env.hideLift && !bite) lift.object.visible = false;
 
@@ -300,7 +430,7 @@ export function createGuestActor({ guest, model, ctx }) {
       const map = GUEST_EVENT_CLIP[event.kind];
       if (map) {
         const { clip, ...options } = map(event);
-        animator.play(clip, options);
+        playClip(clip, options);
       }
       if (event.kind === "bite") {
         const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;

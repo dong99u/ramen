@@ -7,13 +7,14 @@ function turnToward(from, to, maxStep) {
 }
 
 /**
- * The local guest's predicted street pose { x, z, yaw, moving }.
+ * The local guest's predicted street pose { x, z, yaw, moving, running }.
  * It is input integration only: the room snapshot still decides stools,
  * phases and everything other guests see. `route` is a list of {x,z}
- * waypoints from a tap or the walk-to-cart button.
+ * waypoints from a tap or the walk-to-cart button. Only the guest's own hand
+ * runs: a route is always walked.
  */
 export function createLocomotion({ world }) {
-  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false };
+  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false, running: false };
   let route = [];
   let stuck = 0;
   let onArrive = null;
@@ -33,7 +34,7 @@ export function createLocomotion({ world }) {
       pose.x = x;
       pose.z = z;
       if (Number.isFinite(yaw)) pose.yaw = yaw;
-      pose.moving = false;
+      pose.moving = pose.running = false;
       stop();
     },
     walkTo(points, arrive) {
@@ -42,17 +43,20 @@ export function createLocomotion({ world }) {
       stuck = 0;
     },
     stop,
-    /** intent { x, z } camera-relative, cameraYaw the heading the camera looks along. */
+    /** intent { x, z, run } camera-relative, cameraYaw the heading the camera looks along. */
     update(dt, intent, cameraYaw) {
       let vx = 0;
       let vz = 0;
       const manual = Math.hypot(intent.x, intent.z);
+      const run = manual > 0.05 && Boolean(intent.run);
       if (manual > 0.05) {
         stop();
         const sin = Math.sin(cameraYaw);
         const cos = Math.cos(cameraYaw);
-        vx = (-intent.x * cos + intent.z * sin) * AVATAR.walkSpeed;
-        vz = (intent.x * sin + intent.z * cos) * AVATAR.walkSpeed;
+        // A run is at full pace whichever way the stick leans.
+        const pace = run ? AVATAR.runSpeed / manual : AVATAR.walkSpeed;
+        vx = (-intent.x * cos + intent.z * sin) * pace;
+        vz = (intent.x * sin + intent.z * cos) * pace;
       } else if (route.length) {
         const next = route[0];
         const dx = next.x - pose.x;
@@ -82,6 +86,7 @@ export function createLocomotion({ world }) {
       }
       const travelled = Math.hypot(pose.x - before.x, pose.z - before.z);
       pose.moving = travelled > speed * dt * 0.25 && speed > 0.05;
+      pose.running = run && pose.moving;
       if (route.length) {
         stuck = travelled < speed * dt * 0.2 ? stuck + dt : 0;
         if (stuck > 0.9) stop();

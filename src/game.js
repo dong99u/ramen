@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { plays } from "../shared/play.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
-import { AVATAR, bodies, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
+import { AVATAR, bodies, contract, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
 import { createGuestActor } from "./actors/guest.js";
 import { createLabels } from "./actors/labels.js";
 import { createOwnerActor } from "./actors/owner.js";
@@ -11,6 +12,11 @@ import { createDirector } from "./camera/director.js";
 import { createEnvironment } from "./engine/environment.js";
 import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
+import { offers, playLine, requestPrompt, stage as stagePlay, kinds } from "./play/index.js";
+import { meeting } from "./play/meet.js";
+import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
+import { createProps } from "./play/props.js";
+import { BITE_WAITS, playRefusal } from "./play/words.js";
 import { createLocomotion } from "./player/locomotion.js";
 import {
   BITE_TIMING,
@@ -24,6 +30,7 @@ import {
   cameraMode,
   cartSheet,
   FIRST_PERSON,
+  footSplash,
   greetingFor,
   hushed,
   leftBowl,
@@ -33,6 +40,7 @@ import {
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
+import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
@@ -67,6 +75,16 @@ const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  */
 const OWN_BODY = { hideWithin: 0.85, showBeyond: 0.5 };
 const BITE_ANSWER_MS = 700;
+/** A free stool within this many metres of the tap's line is the stool tapped. */
+const STOOL_REACH = 0.34;
+/** Metres beyond which a picked guest is too far to do anything with, so the ring closes. */
+const RING_FAR = 16;
+/** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
+const MARK_GRACE = 0.12;
+/** Read out after a request's own line, for a guest who does not see the prompt. */
+const ASK_KEYS = "받으려면 Y, 거절하려면 N을 누르세요.";
+/** 장난 받지 않기, said to the guest who switched it. */
+const CALM_LINE = { true: "이제 장난을 받지 않아요.", false: "다시 장난을 받아요." };
 /** Events whose sentence is shown to the guest they are about, over the scene, as well as read out. */
 const TOLD = ["refused", "moved", "cleared", "unwaited", "went"];
 /** A second tap this soon after "줄 서기" is the same press: "줄에서 나가기" takes that button's place under the finger. */
@@ -76,13 +94,16 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const hit = new THREE.Vector3();
 const scratch = new THREE.Vector3();
+const feet = new THREE.Vector3();
+const crown = new THREE.Vector3();
+const onLine = new THREE.Vector3();
 
 /**
  * Game: the room client (truth), the presentation built from it, and the
  * local input that is not game state (predicted street pose, camera glance,
  * menu hover). `snapshot` is whatever the room last sent; nothing here edits it.
  */
-export function createGame({ engine, hud, audio, models, modules, quality }) {
+export function createGame({ engine, hud, audio, models, modules, quality, loadProps }) {
   const { scene, camera } = engine;
   const environment = createEnvironment({ renderer: engine.renderer, scene });
   const materials = modules.materials.createMaterialLibrary({
@@ -111,6 +132,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     lights: practicals,
     gain: VFX.rain,
   });
+  const splashes = createFootSplash({ scene, quality });
+  const props = createProps({ load: loadProps, materials });
   const labels = createLabels({ overlay: engine.overlay, camera, engine });
   const ramen = models.ramen.scene;
   const unknownMaterials = [...world.unknownMaterials, ...(materials.upgrade(ramen) ?? [])];
@@ -140,6 +163,21 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   let joined = false;
   /** The room is a new one (first join, or back from the solo room): its stack is shown as it is, not as bowls landing. */
   let newRoom = true;
+  /**
+   * 놀이, as this guest has it: the guest picked for the ring, the request
+   * waiting for their answer, their own request that is out, when each kind
+   * may be done again and until when a clip of two has this guest's body
+   * (server ms). `staged` keeps what was last shown, with the moment each
+   * mark fell, for the browser test.
+   */
+  const play = { ring: null, request: null, asking: null, cooling: {}, pairUntil: 0, staged: [] };
+  /** The body is spoken for until the room has answered what was just sent: a request, or a yes to one. */
+  const holdForPair = () => {
+    play.pairUntil = Math.max(play.pairUntil, serverNow() + BITE_ANSWER_MS);
+  };
+  /** Things to do at a later moment of the frame clock, in seconds: the marks of a clip. */
+  const timeline = [];
+  let frameTime = 0;
 
   const ctx = {
     scene,
@@ -152,6 +190,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     quality,
     actorOf: (id) => actors.get(id) ?? null,
     onGuestMoment: (moment) => lookAround(moment),
+    onFootfall({ x, z, running }) {
+      const splash = footSplash({ running, cover: world.coverAt(x, z), snow: snowCover });
+      if (splash) splashes.spawn({ x, z, ...splash });
+    },
     onOwnerLine(kind, line, mouth) {
       const key = OWNER_VOICE[kind];
       if (key && audio.has(key)) {
@@ -446,6 +488,12 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     }
     if (id === "eat") {
       if (chewing(mine)) return false;
+      const waits = biteWaits({ now: serverNow(), asking: play.asking, pairUntil: play.pairUntil });
+      if (waits) {
+        hud.toast(BITE_WAITS[waits]);
+        hud.announce(BITE_WAITS[waits]);
+        return false;
+      }
       local.biteSentAt = performance.now();
     }
     if (["order", "eat", "again", "stand"].includes(id)) {
@@ -456,51 +504,121 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     return false;
   }
 
+  /** What this guest and the room look like to the play table right now (play/emote.js `allowed`). */
+  function playView() {
+    const mine = me();
+    const now = serverNow();
+    return {
+      now,
+      sky: skyPin,
+      me: mine,
+      eating: chewing(mine),
+      asking: Boolean(play.asking && play.asking.until > now),
+      cooling: play.cooling,
+    };
+  }
+
+  /**
+   * The other guest under a point of the canvas (CSS pixels), by their name
+   * tag or their body, as { id, depth, tag, off }: metres from the camera and
+   * how far off the middle of the body the tap is, 0..1. `raycaster` is set.
+   */
+  function guestUnder(cx, cy) {
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const reach = coarse ? BODY_REACH.coarse : BODY_REACH.fine;
+    const pad = coarse ? TAG_REACH.coarse : TAG_REACH.fine;
+    let best = null;
+    for (const guest of snapshot?.guests ?? []) {
+      if (guest.id === client.id) continue;
+      const actor = actors.get(guest.id);
+      if (!actor) continue;
+      const box = actor.tagBox;
+      if (box && cx >= box.left - pad && cx <= box.right + pad && cy >= box.top - pad && cy <= box.bottom + pad) {
+        const depth = actor.headPosition(scratch).distanceTo(camera.position);
+        if (!best?.tag || depth < best.depth) best = { id: guest.id, depth, tag: true, off: 0 };
+        continue;
+      }
+      if (best?.tag) continue;
+      feet.copy(actor.rig.object.position).setY(0.15);
+      actor.headPosition(crown).y += 0.14;
+      const miss = Math.sqrt(raycaster.ray.distanceSqToSegment(feet, crown, onLine));
+      const depth = onLine.distanceTo(camera.position);
+      if (miss > reach || depth > RING_FAR) continue;
+      if (!best || depth < best.depth) best = { id: guest.id, depth, tag: false, off: miss / reach };
+    }
+    return best;
+  }
+
+  /** Opens the ring of actions for a guest, or closes it when that guest's ring is the one open. */
+  function pick(id) {
+    play.ring = play.ring === id ? null : id;
+    return play.ring !== null;
+  }
+
   function onTap(x, y) {
     const mine = me();
     local.lastTap = { x, y, mode, at: performance.now() };
     if (!local.started || !mine) return;
-    if (local.peek) {
-      local.peek = null;
-      if (mine.visit.phase === "served") act("eat");
-      return;
-    }
-    if (mode === "seat" && mine.visit.phase === "menu") {
-      const dish = board.pick(x, y);
-      if (dish) act("choose", { dish });
-      return;
-    }
-    if (mode === "bowl") {
-      act("eat");
-      return;
-    }
-    if (mode !== "follow") return;
+    const peek = Boolean(local.peek);
+    local.peek = null;
+    const phase = mine.visit.phase;
     const rect = engine.canvas.getBoundingClientRect();
     pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
+    const dish = mode === "seat" && phase === "menu" ? board.pick(x, y) : null;
+    const guest = peek || mode === "bowl" ? null : guestUnder(x - rect.left, y - rect.top);
     let stool = null;
-    let nearest = 0.34 ** 2;
-    const line = myLine();
-    for (const seat of world.seats) {
-      if (!line.stools.includes(seat.index)) continue;
-      const gap = raycaster.ray.distanceSqToPoint(seat.position);
-      if (gap < nearest) {
-        nearest = gap;
-        stool = seat.index;
+    let direct = false;
+    let onGround = false;
+    if (mode === "follow") {
+      let nearest = STOOL_REACH ** 2;
+      const line = myLine();
+      for (const seat of world.seats) {
+        if (!line.stools.includes(seat.index)) continue;
+        const gap = raycaster.ray.distanceSqToPoint(seat.position);
+        if (gap < nearest) {
+          nearest = gap;
+          stool = seat.index;
+          direct = true;
+        }
       }
+      onGround = Boolean(raycaster.ray.intersectPlane(ground, hit)) && hit.distanceTo(camera.position) <= 40;
+      const k = W.cartBody;
+      const intoCart =
+        onGround && hit.x > k.minX && hit.x < k.maxX && hit.z < W.stoolZ + 0.3 && hit.z > k.minZ - 2;
+      if (stool === null && intoCart) stool = nearestFreeStool({ x: hit.x, z: W.stoolZ }, Infinity, line.stools);
     }
-    const onGround = raycaster.ray.intersectPlane(ground, hit);
-    if (stool === null && (!onGround || hit.distanceTo(camera.position) > 40)) return;
-    const k = W.cartBody;
-    const intoCart =
-      onGround && hit.x > k.minX && hit.x < k.maxX && hit.z < W.stoolZ + 0.3 && hit.z > k.minZ - 2;
-    if (stool === null && intoCart) stool = nearestFreeStool({ x: hit.x, z: W.stoolZ }, Infinity, line.stools);
-    local.lastTap.stool = stool;
-    if (stool !== null) {
-      loco.walkTo(routeToStool(stool), sitOnArrival(stool));
+    const action = tapAction({
+      mode,
+      phase,
+      peek,
+      dish,
+      guest,
+      stool:
+        stool === null
+          ? null
+          : {
+              depth: world.seats[stool].position.distanceTo(camera.position),
+              direct,
+              off: direct ? Math.sqrt(raycaster.ray.distanceSqToPoint(world.seats[stool].position)) / STOOL_REACH : 1,
+            },
+      ground: onGround,
+    });
+    local.lastTap.did = action;
+    if (action === "pick") {
+      pick(guest.id);
       return;
     }
-    loco.walkTo([{ x: hit.x, z: hit.z }]);
+    play.ring = null;
+    if (action === "eat") act("eat");
+    else if (action === "choose") act("choose", { dish });
+    else if (action === "sit") {
+      local.lastTap.stool = stool;
+      loco.walkTo(routeToStool(stool), sitOnArrival(stool));
+    } else if (action === "walk") {
+      local.lastTap.stool = null;
+      loco.walkTo([{ x: hit.x, z: hit.z }]);
+    }
   }
 
   const controls = createControls({
@@ -549,6 +667,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     }
     lastOwnStool = null;
     newRoom = true;
+    play.ring = play.request = play.asking = null;
     local.glance = local.peek = null;
     local.insideNoren = undefined;
     hud.closeCarts();
@@ -584,6 +703,140 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     local.peekRest = now + PEEK.rest * 1000;
   }
 
+  /**
+   * The calls a kind's `stage` shows a `played` event through (play/index.js).
+   * The event's `t` is the moment it happened on the room's clock: a clip
+   * starts as far in as the news of it is late, so its marks fall at the same
+   * instant in every browser.
+   *
+   *   perform(id, clip, face)   the guest's layered clip; false when they do not show it
+   *   meet(a, b, how)           turns two guests to each other (play/meet.js)
+   *   glance(id, at, seconds)   turns a seated guest's head to another guest
+   *   mark(second, name, run)   runs `run` at that second of the clip, if every
+   *                             body that began a clip here still plays it
+   *   sound(key, { among, volume, rate })
+   *                             a recording at the hands of the guests `among`,
+   *                             or at the listener when the listener is one of them
+   *   props                     the small models of the round (play/props.js):
+   *                             `props.take("fx_star")` resolves to a copy to put in the scene
+   */
+  function stageOf(event) {
+    const late = Math.max(0, (serverNow() - event.t) / 1000);
+    const record = { play: event.play, id: event.id, to: event.to ?? null, t: event.t, late, marks: [] };
+    play.staged.push(record);
+    if (play.staged.length > 40) play.staged.shift();
+    let marking = null;
+    /** The bodies that began a clip for this event: [actor, clip]. */
+    const playing = [];
+    const shown = (id) => (hidden.has(id) ? null : (actors.get(id) ?? null));
+    const drawn = (actor) => ({
+      x: actor.rig.object.position.x,
+      z: actor.rig.object.position.z,
+      yaw: actor.rig.object.rotation.y,
+      seated: actor.seatBlend > 0.5,
+    });
+    return {
+      late,
+      props,
+      perform(id, clip, face) {
+        if (late >= (contract.clips.guest[clip]?.duration ?? Infinity)) return false;
+        const actor = shown(id);
+        if (!actor?.perform(clip, { ...face, from: late })) return false;
+        playing.push([actor, clip]);
+        return true;
+      },
+      meet(a, b, { gap, swivel, seconds }) {
+        const pair = [shown(a), shown(b)];
+        if (!pair[0] || !pair[1] || late >= seconds) return;
+        meeting(drawn(pair[0]), drawn(pair[1]), { gap, swivel }).forEach((place, i) =>
+          pair[i].faceTo({ ...place, seconds: seconds - late }),
+        );
+      },
+      glance(id, at, seconds) {
+        if (late < seconds) shown(id)?.glanceAt({ target: { head: at }, delay: 0, duration: seconds - late });
+      },
+      mark(second, name, run) {
+        const wait = second - late;
+        if (wait < -MARK_GRACE) return;
+        timeline.push({
+          at: frameTime + Math.max(0, wait),
+          run() {
+            // A bite or a whole-body clip that has taken one of the bodies since took the rest of the clip with it.
+            if (playing.some(([actor, clip]) => actor.animator.state.layer !== clip)) return;
+            marking = { name, at: serverNow(), sound: null };
+            record.marks.push(marking);
+            run();
+            marking = null;
+          },
+        });
+      },
+      sound(key, { among, volume = 1, rate = 1 }) {
+        const point = new THREE.Vector3();
+        const hands = among.map((id) => actors.get(id)).filter(Boolean);
+        if (!hands.length) return;
+        for (const actor of hands) point.add(actor.handPosition(scratch));
+        point.divideScalar(hands.length);
+        // How far the hands are from the point they are heard at: half the space between two palms.
+        const spread = Math.max(...hands.map((actor) => actor.handPosition(scratch).distanceTo(point)));
+        const own = among.includes(client.id);
+        const length = audio.play(key, { at: own ? null : point, volume, rate, priority: own ? 3 : 2 });
+        if (marking) marking.sound = { key, at: point.toArray(), spread, own, heard: length > 0 };
+      },
+    };
+  }
+
+  /** `played`, `requested` and `declined`: what they change for this guest, and what is shown of them. */
+  function onPlayEvent(event) {
+    const mine = event.id === client.id;
+    const toMe = event.to === client.id;
+    const rule = plays[event.play];
+    if (event.kind === "requested") {
+      if (mine) {
+        play.asking = { n: event.n, to: event.to, until: event.until };
+        if (rule) play.cooling[event.play] = event.t + rule.cooldownMs;
+        play.ring = null;
+      } else if (toMe) {
+        // A guest this viewer chose not to hear does not get to ask them anything either.
+        if (hidden.has(event.id)) client.answer(event.n, false);
+        else play.request = requestPrompt(event, names);
+        if (play.request) hud.announce(`${play.request.line}. ${ASK_KEYS}`);
+      }
+    } else {
+      if (play.asking && (event.n === play.asking.n || (mine && event.to === play.asking.to))) play.asking = null;
+      if (play.request && (event.n === play.request.n || (toMe && event.id === play.request.id))) play.request = null;
+    }
+    if (event.kind === "played") {
+      if (mine && rule && !rule.consent) play.cooling[event.play] = event.t + rule.cooldownMs;
+      if (event.to && (mine || toMe)) play.pairUntil = event.t + (kinds[event.play]?.seconds ?? 0) * 1000;
+      if (!hidden.has(event.id)) stagePlay(stageOf(event), event);
+    }
+    // The two of a request are told how it went; what one guest did alone is there to see.
+    const told = event.kind !== "played" || Boolean(event.to);
+    const line = told && (mine || toMe) ? playLine(event, { myId: client.id, names }) : null;
+    if (line) hud.toast(line);
+  }
+
+  /**
+   * Does a kind from the play table, at a guest when it has a target. A kind
+   * the guest cannot do right now says why and is not sent.
+   */
+  function doPlay(kind, targetId = null) {
+    const entry = kinds[kind];
+    if (!client || !entry) return false;
+    const target = targetId ? (snapshot?.guests.find((guest) => guest.id === targetId) ?? null) : null;
+    const off = entry.available(playView(), target);
+    if (off) {
+      const line = playRefusal({ ...off, play: kind });
+      hud.toast(line);
+      hud.announce(line);
+      return false;
+    }
+    client.play(kind, targetId ? { target: targetId } : undefined);
+    if (plays[kind]?.consent) holdForPair();
+    if (targetId) play.ring = null;
+    return true;
+  }
+
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
@@ -596,6 +849,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       audio.chime();
     }
     if (event.kind === "asked" && mine) local.asked = { why: event.why, until: event.until };
+    if (["played", "requested", "declined"].includes(event.kind)) onPlayEvent(event);
     if (["sat", "stood", "ordered", "went"].includes(event.kind) && mine) local.asked = null;
     // A hidden guest still waves; only the words are left out.
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
@@ -645,9 +899,9 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (event.kind === "left") names.delete(event.id);
   }
 
-  function start({ name, look, room, url }) {
+  function start({ name, look, room, url, calm = false }) {
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room, url });
+    client = connect({ name, look, room, url, calm });
     client.on("status", (next) => {
       if (next === "online") newRoom = true;
       status = next;
@@ -784,6 +1038,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         z: loco.pose.z,
         yaw: loco.pose.yaw,
         moving: loco.pose.moving,
+        running: loco.pose.running,
       });
     }
 
@@ -824,6 +1079,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
     scene.updateMatrixWorld();
+
+    frameTime = t;
+    timeline.sort((a, b) => a.at - b.at);
+    while (timeline.length && timeline[0].at <= t) timeline.shift().run();
 
     const specs = bowlSpecs();
     bowls.sync(
@@ -868,6 +1127,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       sceneView.sip = focusActor.sipLift();
     }
     sceneView.moving = Boolean(mine && loco.pose.moving);
+    sceneView.running = Boolean(mine && loco.pose.running);
     if (seated) {
       sceneView.seat = world.seats[mine.stool];
       world.bowls[mine.stool].getWorldPosition(sceneView.bowl);
@@ -893,6 +1153,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     world.update(dt, t, focus, mode === "bowl" ? sceneView.bowl : null);
     materials.update(dt, t);
     weather.update(dt, t);
+    splashes.update(dt, t);
     steam.update(dt, t);
     environment.follow(camera);
     environment.hemi.intensity = SKY_FILL[engine.tier] ?? SKY_FILL.high;
@@ -908,6 +1169,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         stoveDistance: camera.position.distanceTo(world.ownerCook.position),
         kettleDistance: camera.position.distanceTo(world.kettleSteam.getWorldPosition(scratch)),
         walking: Boolean(mine && !seated && loco.pose.moving),
+        running: Boolean(mine && !seated && actors.get(mine.id)?.running),
         stride: (mine && actors.get(mine.id)?.stride) || 1,
       }),
     );
@@ -934,9 +1196,43 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       }
     }
 
+    if (local.started) {
+      const now = serverNow();
+      if (play.request && play.request.until <= now) play.request = null;
+      if (play.asking && play.asking.until <= now) play.asking = null;
+      const picked = play.ring ? snapshot?.guests.find((guest) => guest.id === play.ring) : null;
+      const shown = onePrompt({
+        call: mine && !seated ? myLine().call : null,
+        request: play.request,
+        ring: picked?.id ?? null,
+        mode,
+        now,
+      });
+      hud.setAsk(
+        shown.ask && { n: shown.ask.n, line: shown.ask.line, seconds: Math.ceil((shown.ask.until - now) / 1000) },
+      );
+      // The ring stands at the guest's chest and goes when they are out of sight or out of reach.
+      const actor = shown.ring ? actors.get(shown.ring) : null;
+      let at = null;
+      if (actor) {
+        actor.headPosition(scratch);
+        const far = scratch.distanceTo(camera.position) > RING_FAR;
+        scratch.y = (scratch.y + actor.rig.object.position.y) / 2 + 0.2;
+        scratch.project(camera);
+        if (!far && scratch.z < 1 && Math.abs(scratch.x) < 1.05 && Math.abs(scratch.y) < 1.05)
+          at = { x: ((scratch.x + 1) / 2) * engine.size.width, y: ((1 - scratch.y) / 2) * engine.size.height };
+      }
+      play.ring = at ? shown.ring : null;
+      hud.setRing(
+        at && { id: picked.id, name: picked.name, ...at, actions: offers("ring", playView(), picked) },
+      );
+    }
+
     barTimer -= dt;
     if (barTimer <= 0 && local.started) {
       barTimer = 0.1;
+      const touch = matchMedia("(pointer: coarse)").matches;
+      hud.setEmotes(offers("emote", playView()));
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
       if (mine && snapshot) {
@@ -960,6 +1256,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
           },
           cartDistance: Math.hypot(loco.pose.x - world.entry.position.x, loco.pose.z - world.entry.position.z),
           autoWalking: loco.routing,
+          touch,
           eating: chewing(mine),
           glance: local.glance,
           neighbours: others,
@@ -970,7 +1267,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
         }),
       );
-      hud.setStick(Boolean(mine && !seated) && matchMedia("(pointer: coarse)").matches);
+      hud.setStick(Boolean(mine && !seated) && touch);
     }
 
     engine.begin();
@@ -1004,12 +1301,51 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     hide(guestId) {
       if (!guestId || guestId === client?.id || hidden.has(guestId)) return;
       hidden.add(guestId);
+      if (play.request?.id === guestId) {
+        client.answer(play.request.n, false);
+        play.request = null;
+      }
       actors.get(guestId)?.hush();
       hud.dropLines(guestId);
       const line = hushed(names.get(guestId));
       hud.toast(line);
       hud.announce(line);
     },
+    /** 놀이: a kind from the play table, at a guest's id when it has a target. False when it was not sent. */
+    play: doPlay,
+    /** Opens the ring of actions for a guest, or closes it when it is theirs that is open. */
+    pick,
+    closeRing() {
+      play.ring = null;
+    },
+    /**
+     * Yes or no to request `n`. The prompt goes at once; how it ended comes as
+     * an event. A yes waits for the mouthful to end, with the prompt still up:
+     * the room knows nothing of bites, and the other guest would play it alone.
+     */
+    answer(n, yes) {
+      if (yes && chewing(me())) {
+        const line = playRefusal({ reason: "bite" });
+        hud.toast(line);
+        hud.announce(line);
+        return;
+      }
+      if (play.request?.n === n) play.request = null;
+      if (!client?.answer(n, yes)) hud.toast(REFUSAL.connecting);
+      else if (yes) holdForPair();
+    },
+    /** 장난 받지 않기: the room then refuses pranks aimed at this guest. */
+    calm(on) {
+      client?.calm(on);
+      hud.toast(CALM_LINE[Boolean(on)]);
+      hud.announce(CALM_LINE[Boolean(on)]);
+    },
+    /** What this guest has of the play round right now (see `play` above). */
+    get playing() {
+      return play;
+    },
+    splashes,
+    props,
     world,
     materials,
     owner,
@@ -1060,6 +1396,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       bowls.dispose();
       board.dispose();
       labels.dispose();
+      splashes.dispose();
       weather.dispose();
       steam.dispose();
       materials.dispose();

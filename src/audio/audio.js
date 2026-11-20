@@ -36,6 +36,8 @@ const FILES = {
   dripA: { file: "drip.mp3", optional: true },
   dripB: { file: "drip-b.mp3", optional: true },
   dripC: { file: "drip-c.mp3", optional: true },
+  clap: { file: "clap.mp3", optional: true },
+  highFive: { file: "high-five.mp3", optional: true },
 };
 
 /* global __AUDIO_FILES__ */

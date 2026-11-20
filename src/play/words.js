@@ -1,0 +1,110 @@
+// The sentences of the play round. Like present/tables.js, nothing here keeps
+// state: an event and the names in the cart always read the same.
+import { plays } from "../../shared/play.js";
+
+const named = (names, id) => `${names.get(id) ?? "손님"} 님`;
+
+/**
+ * What a guest is told when the room turns a play down, by the refusal's
+ * `reason`. A row is a sentence, or a function of the event where `of` (whose
+ * turn it is to change: "me" or "them") and `need` choose it.
+ *
+ * `bite` is the page's own: the room would allow the play, but the body is
+ * busy with a mouthful and would not show it.
+ */
+export const PLAY_REFUSAL = {
+  pose: ({ of, need, play }) => {
+    if (of !== "them") return need === "seated" ? "앉아서만 할 수 있어요." : "서서만 할 수 있어요.";
+    if (plays[play]?.target?.who === "same") return "둘 다 서 있거나 나란히 앉아 있어야 해요.";
+    return need === "seated" ? "앉아 있는 손님에게만 할 수 있어요." : "서 있는 손님에게만 할 수 있어요.";
+  },
+  phase: ({ of }) => (of === "them" ? "그 손님은 지금 받을 수 없어요." : "지금은 할 수 없어요."),
+  hold: ({ of }) => (of === "them" ? "그 손님도 캔을 들고 있어야 해요." : "캔이 있어야 해요."),
+  weather: "눈이 올 때만 할 수 있어요.",
+  pick: "다시 골라 주세요.",
+  target: "그 손님은 여기 없어요.",
+  away: "잠깐 자리를 비운 손님이에요.",
+  far: "조금 더 가까이 가 주세요.",
+  calm: "이 손님은 조용히 드시고 싶대요.",
+  tooSoon: "조금 쉬었다 해 주세요.",
+  tooMany: "너무 자주 했어요. 조금 쉬었다 해 주세요.",
+  asking: "먼저 청한 것의 답을 기다리는 중이에요.",
+  busy: ({ of }) => (of === "them" ? "그 손님은 다른 청에 답하는 중이에요." : "먼저 받은 청에 답해 주세요."),
+  rest: "그 손님은 잠깐 쉬고 싶대요. 조금 뒤에 청해 주세요.",
+  connecting: "골목에 연결하는 중이에요. 잠시만요.",
+  noPlay: "이 포장마차는 아직 놀이를 할 수 없어요. 잠시 뒤에 다시 해 주세요.",
+  bite: "한입 먹는 중이에요.",
+};
+
+/** Why a bite waits for a play of two (play/pick.js `biteWaits`). */
+export const BITE_WAITS = {
+  asking: "청한 것의 답을 기다리는 동안에는 먹을 수 없어요.",
+  pair: "같이 하던 것을 마치고 드세요.",
+};
+
+/** A reason no row names: a later kind's own guard that came without its sentence. */
+const NOT_NOW = "지금은 할 수 없어요.";
+
+/** An answer the room would not take: the request is over, or the choice is not one of the kind's. */
+export const ANSWER_REFUSAL = {
+  gone: "이미 지나간 청이에요.",
+  pick: PLAY_REFUSAL.pick,
+};
+
+/** The sentence for a `refused` play, or for what `available` of a kind answered: { reason, of?, need?, play? }. */
+export function playRefusal(event) {
+  const row = PLAY_REFUSAL[event.reason] ?? NOT_NOW;
+  return typeof row === "function" ? row(event) : row;
+}
+
+export const answerRefusal = (event) => ANSWER_REFUSAL[event.reason] ?? null;
+
+/** Told to the guest who asked, by the `why` of `declined`. Any other `why` is the table's reason at the moment of the yes. */
+const DECLINED_ASKER = {
+  no: (who) => `${who}이 다음에 하재요.`,
+  expired: (who) => `${who}의 답이 없었어요.`,
+  left: (who) => `${who}이 자리를 떠났어요.`,
+  away: (who) => `${who}의 연결이 잠깐 끊겼어요.`,
+};
+
+/** Told to the guest who was asked. Their own no and a request that ran out need no words: the prompt goes. */
+const DECLINED_ASKED = {
+  no: () => null,
+  expired: () => null,
+  left: (who) => `${who}이 자리를 떠났어요.`,
+  away: () => null,
+};
+
+/**
+ * The sentence for a `declined` event, for the one of the two who reads it,
+ * or null. `names` maps guest id to name.
+ */
+export function declinedLine(event, { myId, names }) {
+  const asker = event.id === myId;
+  if (!asker && event.to !== myId) return null;
+  const row = (asker ? DECLINED_ASKER : DECLINED_ASKED)[event.why];
+  if (row) return row(named(names, asker ? event.to : event.id));
+  return playRefusal({ reason: event.why, of: "them", play: event.play });
+}
+
+/** The request prompt's line: "하루 님이 하이파이브를 청해요". `ask` is the kind's own word for what is asked. */
+export const requestLine = (event, names, ask) => `${named(names, event.id)}이 ${ask} 청해요`;
+
+/** Told to the guest whose request is out. */
+export const requestedLine = (event, names, ask) => `${named(names, event.to)}께 ${ask} 청했어요.`;
+
+/**
+ * Line for the live region when a play happened. `kind` is the page's entry
+ * for it: `did` is what one guest did ("박수를 쳤어요"), `together` what two
+ * did ("하이파이브를 했어요").
+ */
+export function playedLine(event, kind, { myId, names }) {
+  if (!kind) return null;
+  if (event.to && kind.together) {
+    if (event.id === myId) return `${named(names, event.to)}과 ${kind.together}`;
+    if (event.to === myId) return `${named(names, event.id)}과 ${kind.together}`;
+    return `${named(names, event.id)}과 ${named(names, event.to)}이 ${kind.together}`;
+  }
+  if (!kind.did) return null;
+  return event.id === myId ? kind.did : `${named(names, event.id)}이 ${kind.did}`;
+}

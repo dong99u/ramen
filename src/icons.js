@@ -5,8 +5,13 @@ import message from "lucide-static/icons/message-circle.svg?raw";
 import link from "lucide-static/icons/link.svg?raw";
 import gauge from "lucide-static/icons/gauge.svg?raw";
 import send from "lucide-static/icons/send-horizontal.svg?raw";
+import clap from "lucide-static/icons/party-popper.svg?raw";
+import bow from "lucide-static/icons/person-standing.svg?raw";
+import laugh from "lucide-static/icons/laugh.svg?raw";
+import warm from "lucide-static/icons/flame.svg?raw";
+import highfive from "lucide-static/icons/hand.svg?raw";
 
-export const icons = { arrow, sound, muted, message, link, gauge, send };
+export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive };
 
 export const icon = (key) =>
   '<span class="icon" aria-hidden="true">' + icons[key] + "</span>";

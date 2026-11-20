@@ -17,6 +17,12 @@ const BLEND = {
 
 const FOLLOW = { distance: 3.5, height: 1.42, pitch: 0.2, minPitch: -0.12, maxPitch: 0.95 };
 /**
+ * Behind a guest who runs the follow camera holds on tighter (`grip`, 1/s
+ * against 9 at a walk), comes round behind them sooner (`swing` against 0.9)
+ * and opens its lens by `fov` degrees, so the alley goes by faster.
+ */
+const RUN = { grip: 14, swing: 1.7, fov: 4 };
+/**
  * Walking up to the cart the follow camera drops below the noren hem and
  * slides off the guest's shoulder, so the owner's face and wave are in view
  * instead of hidden behind the cloth and the guest's own head.
@@ -85,7 +91,7 @@ function smoother(k) {
  *
  * update(dt, t, scene) where scene is:
  *   { mode, avatar:{position,yaw}, head:Vector3, seat, bowl:Vector3,
- *     neighbours:Vector3[], owner:Vector3, look:{dx,dy}, moving, biteDip }
+ *     neighbours:Vector3[], owner:Vector3, look:{dx,dy}, moving, running, biteDip }
  */
 export function createDirector({ engine, world }) {
   const camera = engine.camera;
@@ -103,6 +109,8 @@ export function createDirector({ engine, world }) {
   let orbitYaw = 0;
   let orbitPitch = FOLLOW.pitch;
   let distance = FOLLOW.distance;
+  /** 0..1 how much of a run the follow camera is in. */
+  let rush = 0;
   let peekYaw = 0;
   let peekPitch = 0;
   let exposure = 1;
@@ -133,13 +141,16 @@ export function createDirector({ engine, world }) {
       FOLLOW.minPitch,
       FOLLOW.maxPitch,
     );
+    rush += ((scene.running ? 1 : 0) - rush) * Math.min(1, dt * 3);
     if (scene.moving && sinceLook > 1.6) {
       const behind = avatar.yaw + Math.PI;
       const delta = Math.atan2(Math.sin(behind - orbitYaw), Math.cos(behind - orbitYaw));
-      if (Math.abs(delta) < 2.4) orbitYaw += delta * Math.min(1, dt * 0.9);
+      if (Math.abs(delta) < 2.4)
+        orbitYaw += delta * Math.min(1, dt * THREE.MathUtils.lerp(0.9, RUN.swing, rush));
     }
-    pivot.x += (avatar.position.x - pivot.x) * Math.min(1, dt * 9);
-    pivot.z += (avatar.position.z - pivot.z) * Math.min(1, dt * 9);
+    const grip = Math.min(1, dt * THREE.MathUtils.lerp(9, RUN.grip, rush));
+    pivot.x += (avatar.position.x - pivot.x) * grip;
+    pivot.z += (avatar.position.z - pivot.z) * grip;
     const facingCart = THREE.MathUtils.smoothstep(Math.cos(orbitYaw), 0.2, 0.8);
     const inPocket = Math.abs(avatar.position.x) < W.pocket.maxX ? 1 : 0;
     const wantApproach =
@@ -180,7 +191,7 @@ export function createDirector({ engine, world }) {
     shot.position.z += rightZ;
     shot.target.x += rightX;
     shot.target.z += rightZ;
-    shot.fov = portrait() ? 64 : 54;
+    shot.fov = (portrait() ? 64 : 54) + (reduced ? 0 : RUN.fov * rush);
   }
 
   function portraitShot(scene) {
