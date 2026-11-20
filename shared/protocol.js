@@ -158,6 +158,13 @@ const parsers = {
     });
   },
 
+  /** 시선: whole steps to the side and up or down. The room holds them to what a neck can do. */
+  gaze(raw) {
+    if (!Number.isInteger(raw.yaw) || !Number.isInteger(raw.pitch))
+      return bad("gaze");
+    return ok({ type: "gaze", yaw: raw.yaw, pitch: raw.pitch });
+  },
+
   act(raw) {
     if (!guestActions.includes(raw.action)) return bad("action");
     const msg = { type: "act", action: raw.action };
@@ -254,6 +261,7 @@ export const inputFor = {
     moving: msg.moving,
     at,
   }),
+  gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
     id,
@@ -322,6 +330,7 @@ export const toServer = {
     ...(adopt ? { adopt } : {}),
   }),
   move: ({ x, z, yaw, moving, t }) => ({ type: "move", x, z, yaw, moving, t }),
+  gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */
   say: (said) =>

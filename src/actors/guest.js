@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { AVATAR, contract, fullBowl, world as W } from "../config.js";
-import { GAZE, neckTurn, springTo } from "../present/gaze.js";
+import { GAZE, followLook, gazeTurn, headGoal, neckTurn, springTo, steering } from "../present/gaze.js";
 import { speechSeconds } from "../present/speech.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
@@ -30,6 +30,7 @@ function angleLerp(a, b, k) {
  * onEvent(event, env) for events that name this guest.
  * glanceAt(glance) turns the head to a Glance from present/gaze.js; the actor
  * reports the two moments only it can see through ctx.onGuestMoment.
+ * guest.gaze, the look a seated guest sent to the room, turns the head too.
  */
 export function createGuestActor({ guest, model, ctx }) {
   const label = `guest_${guest.look.body}.glb`;
@@ -50,6 +51,7 @@ export function createGuestActor({ guest, model, ctx }) {
   const street = { x: guest.x, z: guest.z, yaw: guest.yaw };
   const look = { yaw: 0, pitch: 0 };
   const turn = { yaw: { value: 0, speed: 0 }, pitch: { value: 0, speed: 0 } };
+  const steer = steering();
   let glance = null;
   let sinceGlance = Infinity;
   let underNoren = null;
@@ -216,15 +218,14 @@ export function createGuestActor({ guest, model, ctx }) {
       // The eat, sip and one-shot clips own the head: while one runs the goal
       // is the clip's own pose and the turn eases off before the head dips.
       const free = !bite && shot === null;
-      let yaw = 0;
-      let pitch = 0;
+      let listen = null;
       if (free && env.lookTarget) {
         const weight = seated ? OWNER_LOOK.seated : OWNER_LOOK.standing;
         const toward = neckTurn(headBearing(rig, env.lookTarget, bearing));
-        yaw = toward.yaw * weight;
-        pitch = toward.pitch * weight;
+        listen = { yaw: toward.yaw * weight, pitch: toward.pitch * weight };
       }
       sinceGlance += dt;
+      let glimpse = null;
       if (glance && (glance.age += dt) >= 0) {
         const point =
           glance.age < glance.duration && free && seated ? pointOf(glance.target) : null;
@@ -232,15 +233,17 @@ export function createGuestActor({ guest, model, ctx }) {
         // The guest's own head is the first-person camera's anchor, so it only
         // turns while the body is drawn.
         else if (!env.firstPerson) {
-          const toward = neckTurn(headBearing(rig, point, bearing), glance.side);
-          glance.side = toward.side;
-          yaw = toward.yaw;
-          pitch = toward.pitch;
+          glimpse = neckTurn(headBearing(rig, point, bearing), glance.side);
+          glance.side = glimpse.side;
         }
       }
+      // 시선: the guest's own look comes from the room, the same for the guest's
+      // own body as for everyone watching it.
+      const own = followLook(steer, gazeTurn(seated ? guestNow.gaze : null), look, dt);
+      const goal = headGoal({ free, look: own, glance: glimpse, listen });
       const { neck } = GAZE;
-      look.yaw = THREE.MathUtils.clamp(springTo(turn.yaw, yaw, dt).value, -neck.yaw, neck.yaw);
-      look.pitch = THREE.MathUtils.clamp(springTo(turn.pitch, pitch, dt).value, -neck.up, neck.down);
+      look.yaw = THREE.MathUtils.clamp(springTo(turn.yaw, goal.yaw, dt).value, -neck.yaw, neck.yaw);
+      look.pitch = THREE.MathUtils.clamp(springTo(turn.pitch, goal.pitch, dt).value, -neck.up, neck.down);
       turnHead(rig, look);
 
       if (bite) {

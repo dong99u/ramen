@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import contract from "../../shared/contract.json" with { type: "json" };
-import { GAZE, GLANCE, glances, neckTurn, springTo } from "./gaze.js";
+import { gazeSteps } from "../../shared/room-core.js";
+import {
+  GAZE,
+  GLANCE,
+  followLook,
+  gazeToSteps,
+  gazeTurn,
+  glances,
+  headGoal,
+  neckTurn,
+  springTo,
+  steering,
+  sweepTo,
+} from "./gaze.js";
 
 const { stoolX } = contract.world;
 
@@ -201,4 +214,207 @@ test("프레임이 길게 끊겨도 목표를 지나치지 않는다", () => {
   assert.ok(Math.abs(state.value) < 1e-6 && Math.abs(state.speed) < 1e-6);
   const still = springTo({ value: 0.3, speed: 0 }, 0.3, 0);
   assert.deepEqual(still, { value: 0.3, speed: 0 });
+});
+
+const rad = (degrees) => (degrees * Math.PI) / 180;
+const deg = (radians) => (radians * 180) / Math.PI;
+
+test("보는 곳은 5도 걸음으로 끊어 보내고, 받은 걸음은 목이 닿는 각도로 돌아온다", () => {
+  const table = [
+    [0, 0, { yaw: 0, pitch: 0 }, "정면"],
+    [2.4, -2.4, { yaw: 0, pitch: 0 }, "반 걸음이 안 되는 흔들림은 정면이다"],
+    [2.6, 0, { yaw: 1, pitch: 0 }, "반 걸음을 넘으면 한 걸음"],
+    [-42, 9, { yaw: -8, pitch: 2 }, "오른쪽으로 40도, 아래로 10도"],
+    [37.4, -12.6, { yaw: 7, pitch: -3 }, "가까운 걸음으로"],
+    [-69, 0, { yaw: -12, pitch: 0 }, "앉은 시점에서 끝까지 끌어도 60도"],
+    [86, 16, { yaw: 12, pitch: 3 }, "옆자리 보기: 바로 옆자리는 목이 닿는 데까지"],
+    [0, 43, { yaw: 0, pitch: 5 }, "아래로는 25도"],
+    [0, -43, { yaw: 0, pitch: -5 }, "위로도 25도"],
+  ];
+  for (const [yaw, pitch, expected, why] of table)
+    assert.deepEqual(gazeToSteps({ yaw: rad(yaw), pitch: rad(pitch) }), expected, why);
+
+  const { neck } = GAZE;
+  for (let yaw = -gazeSteps.yaw; yaw <= gazeSteps.yaw; yaw += 1)
+    for (let pitch = -gazeSteps.up; pitch <= gazeSteps.down; pitch += 1) {
+      const turn = gazeTurn([yaw, pitch]);
+      assert.deepEqual(gazeToSteps(turn), { yaw, pitch }, "보낸 걸음과 받은 걸음은 같다");
+      assert.ok(
+        Math.abs(turn.yaw) <= neck.yaw && turn.pitch <= neck.down && turn.pitch >= -neck.up,
+        `${yaw},${pitch}: 받은 시선은 목을 더 줄일 필요가 없다`,
+      );
+    }
+  assert.ok(Math.abs(deg(gazeTurn([-12, 5]).yaw) + 60) < 1e-9);
+  assert.ok(Math.abs(deg(gazeTurn([-12, 5]).pitch) - 25) < 1e-9);
+  assert.deepEqual(gazeTurn(undefined), { yaw: 0, pitch: 0 }, "시선이 실리지 않은 손님은 정면을 본다");
+});
+
+test("고개는 한 입, 내 시선, 저절로 돌아보기, 듣는 상대의 차례로 따른다", () => {
+  const look = { yaw: -1, pitch: 0.1 };
+  const glance = { yaw: 0.9, pitch: 0 };
+  const listen = { yaw: 0.3, pitch: -0.2 };
+  const ahead = { yaw: 0, pitch: 0 };
+  const table = [
+    [false, look, glance, listen, ahead, "한 입 먹는 동안에는 시선도 돌아보기도 진다"],
+    [false, null, glance, null, ahead, "동작 중에는 돌아보지 않는다"],
+    [true, look, glance, listen, look, "옆을 보는 시선은 저절로 돌아보기를 이긴다"],
+    [true, look, null, listen, look, "주인의 말을 듣는 중에도 내 시선이 먼저다"],
+    [true, look, null, null, look, "시선만 있을 때"],
+    [true, null, glance, listen, glance, "정면을 보면 돌아보기는 예전 그대로다"],
+    [true, null, null, listen, listen, "돌아볼 일이 없으면 말하는 주인을 본다"],
+    [true, null, null, null, ahead, "아무 일도 없으면 정면"],
+  ];
+  for (const [free, own, toward, heard, expected, why] of table)
+    assert.deepEqual(headGoal({ free, look: own, glance: toward, listen: heard }), expected, why);
+});
+
+test("시선은 정면을 벗어난 순간부터 고개가 정면에 돌아올 때까지만 고개를 잡는다", () => {
+  const dt = 1 / 60;
+  const still = { yaw: 0, pitch: 0 };
+  const steer = steering();
+  assert.equal(followLook(steer, gazeTurn(null), still, dt), null, "정면을 보는 손님");
+  assert.equal(followLook(steer, gazeTurn([0, 0]), still, dt), null);
+
+  const first = followLook(steer, gazeTurn([-12, 0]), still, dt);
+  assert.equal(first, steer);
+  assert.ok(Math.abs(first.yaw + GAZE.sweep * dt) < 1e-9, "고개가 있던 곳에서 정해진 빠르기로 떠난다");
+  for (let frame = 0; frame < 60; frame += 1) followLook(steer, gazeTurn([-12, 0]), still, dt);
+  assert.ok(Math.abs(steer.yaw - rad(-60)) < 1e-9, "본 곳에 닿으면 멈춘다");
+
+  assert.equal(followLook(steer, gazeTurn(null), still, dt), steer, "정면을 봐도 고개가 돌아올 때까지는 놓지 않는다");
+  let frames = 1;
+  while (followLook(steer, gazeTurn(null), still, dt)) frames += 1;
+  assert.ok(Math.abs(frames * dt - rad(60) / GAZE.sweep) < 2 * dt, `놓기까지 ${frames}프레임`);
+  assert.deepEqual([steer.yaw, steer.pitch, steer.on], [0, 0, false]);
+
+  const fromGlance = steering();
+  followLook(fromGlance, gazeTurn([-12, 0]), { yaw: 1.1, pitch: 0.2 }, dt);
+  assert.ok(
+    Math.abs(fromGlance.yaw - (1.1 - GAZE.sweep * dt)) < 1e-9 && fromGlance.pitch < 0.2 && fromGlance.pitch > 0.1,
+    "돌아보던 고개를 넘겨받으면 그 자리에서 이어 간다",
+  );
+
+  assert.equal(sweepTo(0, 1, 0.25, 2), 0.5);
+  assert.equal(sweepTo(0.75, 1, 0.25, 2), 1, "지나치지 않는다");
+  assert.equal(sweepTo(0.25, -1, 0.25, 2), -0.25);
+  assert.equal(sweepTo(0.5, 0.5, 0.25, 2), 0.5);
+});
+
+/**
+ * The head of a guest as another browser draws it. `script` is that guest's
+ * look as the snapshots report it: [[second it arrived, [yaw, pitch] steps or
+ * null], ...]. `glance` is a Turn an automatic glance wants over [from, until).
+ */
+function watch(script, { fps = 60, seconds, glance = null, bite = null } = {}) {
+  const steer = steering();
+  const turn = { yaw: { value: 0, speed: 0 }, pitch: { value: 0, speed: 0 } };
+  const head = { yaw: 0, pitch: 0 };
+  const dt = 1 / fps;
+  const frames = [];
+  for (let time = 0; time < seconds - 1e-9; time += dt) {
+    const steps = script.findLast(([at]) => at <= time)?.[1] ?? null;
+    const own = followLook(steer, gazeTurn(steps), head, dt);
+    const goal = headGoal({
+      free: !(bite && time >= bite[0] && time < bite[1]),
+      look: own,
+      glance: glance && time >= glance.from && time < glance.until ? glance : null,
+      listen: null,
+    });
+    const before = head.yaw;
+    head.yaw = springTo(turn.yaw, goal.yaw, dt).value;
+    head.pitch = springTo(turn.pitch, goal.pitch, dt).value;
+    frames.push({ time: time + dt, yaw: head.yaw, speed: (head.yaw - before) / dt });
+  }
+  frames.when = (time) => frames.findLast((frame) => frame.time <= time + 1e-9);
+  frames.jolt = Math.max(...frames.slice(1).map((frame, n) => Math.abs(frame.speed - frames[n].speed)));
+  frames.fastest = Math.max(...frames.map((frame) => Math.abs(frame.speed)));
+  return frames;
+}
+
+test("1초에 네 번 5도씩 계단으로 오는 시선도 고개는 멈칫하지 않고 따라간다", () => {
+  const stairs = Array.from({ length: 12 }, (_, n) => [n * 0.25, [-(n + 1), 0]]);
+  for (const fps of [144, 60, 30, 12]) {
+    const frames = watch(stairs, { fps, seconds: 4.5 });
+    const why = `${fps}fps`;
+    const turning = frames.filter((frame) => frame.time > 0.3 && frame.time < 2.9);
+    assert.ok(
+      turning.every((frame) => frame.speed < -0.15 && frame.speed > -0.6),
+      `${why}: 계단 사이에서 서지도 튀지도 않는다`,
+    );
+    assert.ok(frames.every((frame) => frame.speed <= 1e-9), `${why}: 되돌아가지 않는다`);
+    assert.ok(frames.jolt < 0.2, `${why}: 한 프레임 사이 속도 변화 ${frames.jolt}`);
+    assert.ok(Math.abs(deg(frames.at(-1).yaw) + 60) < 0.1, `${why}: 끝내 본 곳에 닿는다`);
+  }
+});
+
+test("천천히 돌리는 시선은 5도씩 띄엄띄엄 와도 고개는 걸음마다 끄덕이지 않고 이어서 돈다", () => {
+  for (const pan of [4, 5, 8, 12, 20]) {
+    const every = 5 / pan;
+    const steps = Array.from({ length: 12 }, (_, n) => [(n + 1) * every, [n + 1, 0]]);
+    for (const fps of [144, 60, 30, 12]) {
+      const frames = watch(steps, { fps, seconds: 13 * every + 2 });
+      const why = `1초에 ${pan}도, ${fps}fps`;
+      const turning = frames.filter((frame) => frame.time > 3 * every && frame.time < 12 * every);
+      const slowest = Math.min(...turning.map((frame) => deg(frame.speed)));
+      const fastest = Math.max(...turning.map((frame) => deg(frame.speed)));
+      assert.ok(slowest > pan / 2, `${why}: 걸음 사이에 서지 않는다 (가장 느릴 때 초당 ${slowest}도)`);
+      assert.ok(fastest < pan * 1.5, `${why}: 걸음마다 튀지 않는다 (가장 빠를 때 초당 ${fastest}도)`);
+      assert.ok(Math.abs(deg(frames.at(-1).yaw) - 60) < 0.1, `${why}: 끝내 본 곳에 닿는다`);
+    }
+  }
+});
+
+test("옆자리 보기를 누르면 0.8초 안에 고개가 돌아가고, 반대쪽으로 넘겨도 꺾이지 않고, 돌아오면 제자리다", () => {
+  const press = [
+    [0, [-12, 0]],
+    [2, [12, 0]],
+    [4, null],
+  ];
+  for (const fps of [144, 60, 30, 12]) {
+    const frames = watch(press, { fps, seconds: 6 });
+    const why = `${fps}fps`;
+    assert.ok(deg(frames.when(0.8).yaw) < -55, `${why}: 0.8초면 오른쪽 옆자리를 본다`);
+    assert.ok(deg(frames.when(3.2).yaw) > 55, `${why}: 반대쪽까지 120도는 1.2초`);
+    assert.ok(frames.every((frame) => Math.abs(deg(frame.yaw)) <= 60 + 1e-6), `${why}: 본 곳을 지나치지 않는다`);
+    assert.ok(Math.abs(deg(frames.when(5).yaw)) < 1, `${why}: 정면을 보면 1초 안에 돌아온다`);
+    assert.ok(Math.abs(frames.at(-1).yaw) < 1e-3, `${why}: 돌아간 채로 남지 않는다`);
+    assert.ok(frames.fastest < 4, `${why}: 초당 230도보다 빨리 돌면 꺾이는 것처럼 보인다 (${frames.fastest})`);
+    assert.ok(frames.jolt < 2, `${why}: 한 프레임 사이 속도 변화 ${frames.jolt}`);
+  }
+  assert.ok(deg(watch(press, { seconds: 1 })[0].yaw) > -0.1, "첫 프레임에 튀어 나가지 않는다");
+});
+
+test("돌아보던 고개를 시선이 넘겨받거나 한 입이 끊어도 속도는 이어진다", () => {
+  const glance = { yaw: GAZE.neck.yaw, pitch: 0, from: 0, until: 1.6 };
+  const taken = watch([[0.8, [-12, 0]]], { seconds: 3, glance });
+  assert.ok(taken.when(0.8).yaw > 1, "넘겨받기 전에는 돌아보는 쪽을 본다");
+  assert.ok(deg(taken.when(2).yaw) < -55, "넘겨받은 뒤에는 시선을 따른다");
+  assert.ok(taken.fastest < 4 && taken.jolt < 2, `빠르기 ${taken.fastest}, 변화 ${taken.jolt}`);
+
+  const ahead = watch([], { seconds: 3, glance });
+  assert.ok(ahead.when(0.8).yaw > 1 && ahead.when(2.4).yaw < 0.1, "정면을 보는 손님의 돌아보기는 그대로다");
+
+  const bitten = watch([[0, [-12, 0]]], { seconds: 4, bite: [1, 2.4] });
+  assert.ok(Math.abs(bitten.when(1.5).yaw) < 0.1, "한 입 먹는 동안 고개는 그릇으로 돌아와 있다");
+  assert.ok(deg(bitten.when(3.4).yaw) < -55, "다 먹으면 보던 곳을 다시 본다");
+  assert.ok(bitten.fastest < 4 && bitten.jolt < 2);
+});
+
+test("보던 시선을 놓는 사이에 반대쪽을 돌아볼 일이 생겨도 고개는 정면을 거쳐서 간다", () => {
+  const greeted = { yaw: -GAZE.neck.yaw, pitch: 0, from: 1.8, until: 3.4 };
+  const table = [
+    [2, "돌아보기가 막 시작됐을 때 놓는다"],
+    [2.6, "돌아보기가 반쯤 지났을 때 놓는다"],
+    [1.6, "놓고 돌아오는 길에 돌아볼 일이 생긴다"],
+  ];
+  for (const [released, when] of table)
+    for (const fps of [144, 60, 30, 12]) {
+      const frames = watch([[0, [12, 0]], [released, null]], { fps, seconds: 6, glance: greeted });
+      const why = `${when}, ${fps}fps`;
+      assert.ok(deg(frames.when(released).yaw) > 55, `${why}: 놓기 전에는 왼쪽 옆자리를 본다`);
+      assert.ok(frames.fastest < 4, `${why}: 한 번에 반대쪽까지 휘두르지 않는다 (${frames.fastest})`);
+      assert.ok(Math.abs(frames.at(-1).yaw) < 1e-3, `${why}: 돌아간 채로 남지 않는다`);
+    }
+  const frames = watch([[0, [12, 0]], [2, null]], { seconds: 6, glance: greeted });
+  assert.ok(Math.min(...frames.map((frame) => frame.yaw)) < -0.8, "정면에 돌아온 뒤 남은 시간만큼은 돌아본다");
 });

@@ -361,6 +361,103 @@ test("걷는 손님의 위치는 12Hz로 보내지고 받는 쪽에서 매끄럽
   assert.equal(rest.moving, false);
 });
 
+test("앉은 손님의 시선은 바뀔 때만, 1초에 네 번까지만 가고, 마지막에 본 곳은 반드시 닿는다", async (t) => {
+  const cart = await openCart(t);
+  const sent = [];
+  class CountingSocket extends WebSocket {
+    send(data) {
+      sent.push(JSON.parse(data));
+      super.send(data);
+    }
+  }
+  const looker = player(t, { url: cart.url, room: "gaze", WebSocket: CountingSocket });
+  const watcher = player(t, { url: cart.url, room: "gaze" });
+  await looker.status("online");
+  await watcher.status("online");
+  const id = looker.client.id;
+  const gazes = () => sent.filter((message) => message.type === "gaze");
+  const sees = (yaw, pitch, label) =>
+    watcher.until(() => String(watcher.seen(id)?.gaze) === `${yaw},${pitch}`, label);
+  const seesNone = (label) =>
+    watcher.until(() => watcher.seen(id) && watcher.seen(id).gaze === undefined, label);
+
+  looker.client.gaze({ yaw: -12, pitch: 0 });
+  await sleep(300);
+  assert.deepEqual(gazes(), [], "서 있는 동안에는 보내지 않는다");
+  await looker.sit(2);
+
+  const spanMs = 1100;
+  const began = performance.now();
+  for (let swing = 0; performance.now() - began < spanMs; swing += 1) {
+    looker.client.gaze({ yaw: swing % 2 ? 12 : -12, pitch: 0 });
+    await sleep(8);
+  }
+  const swings = gazes().length;
+  assert.ok(
+    swings >= 3 && swings <= Math.floor(spanMs / 250) + 1,
+    `좌우로 계속 흔들어도 1초에 네 번: ${spanMs}ms 동안 ${swings}번`,
+  );
+
+  looker.client.gaze({ yaw: 7, pitch: -2 });
+  await sees(7, -2, "마지막에 본 곳");
+  assert.deepEqual(gazes().at(-1), { type: "gaze", yaw: 7, pitch: -2 });
+  const settled = gazes().length;
+  for (let frame = 0; frame < 40; frame += 1) {
+    looker.client.gaze({ yaw: 7, pitch: -2 });
+    await sleep(8);
+  }
+  assert.equal(gazes().length, settled, "같은 곳을 보는 동안에는 보내지 않는다");
+
+  await sleep(260);
+  looker.client.gaze({ yaw: 99.4, pitch: 99 });
+  await sees(12, 5, "목이 닿는 데까지");
+  assert.deepEqual(gazes().at(-1), { type: "gaze", yaw: 12, pitch: 5 }, "보내기 전에 줄인다");
+
+  const held = gazes().length;
+  cart.dropSockets();
+  await looker.status("connecting");
+  await looker.status("online");
+  await watcher.status("online");
+  await sees(12, 5, "끊긴 동안 방이 잊은 시선은 돌아오자마자 다시 간다");
+  assert.deepEqual(gazes().slice(held), [{ type: "gaze", yaw: 12, pitch: 5 }]);
+
+  cart.dropSockets();
+  await looker.status("connecting");
+  looker.client.gaze({ yaw: 3, pitch: 0 });
+  await looker.status("online");
+  await watcher.status("online");
+  await sees(3, 0, "끊긴 사이에 돌린 고개는 돌아오자마자 간다");
+
+  looker.client.act("stand");
+  await looker.event("stood");
+  await seesNone("일어서면 사라진다");
+  const stoodAt = gazes().length;
+  looker.client.gaze({ yaw: 3, pitch: 0 });
+  await sleep(300);
+  assert.equal(gazes().length, stoodAt, "일어선 뒤에는 보내지 않는다");
+  await looker.sit(2);
+  assert.equal(looker.me().gaze, undefined, "다시 앉으면 정면부터다");
+  looker.client.gaze({ yaw: 3, pitch: 0 });
+  await sees(3, 0, "다시 앉아 같은 곳을 보면 다시 보낸다");
+});
+
+test("혼자 도는 방에서도 시선은 내 손님에게 실리고, 일어서면 사라진다", async (t) => {
+  const p = player(t, {});
+  await p.until(() => p.me(), "내 손님");
+  await p.sit(3);
+  p.client.gaze({ yaw: -12, pitch: 2 });
+  await p.until(() => String(p.me().gaze) === "-12,2", "내 시선");
+  p.client.gaze({ yaw: 0, pitch: 0 });
+  await p.until(() => p.me().gaze === undefined, "정면");
+  await sleep(260);
+  p.client.gaze({ yaw: 5, pitch: 0 });
+  await p.until(() => String(p.me().gaze) === "5,0", "다시 옆");
+  p.client.act("stand");
+  await p.event("stood");
+  assert.equal(p.me().gaze, undefined);
+  assert.deepEqual(p.of("refused"), []);
+});
+
 test("연결이 잠깐 끊겨도 같은 방, 같은 자리로 돌아온다", async (t) => {
   const cart = await openCart(t);
   const a = player(t, { url: cart.url });

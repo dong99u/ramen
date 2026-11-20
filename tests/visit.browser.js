@@ -640,6 +640,73 @@ try {
   await sleep(900);
   await shot(c, "09-bite-phone");
 
+  // 시선: A turns to a neighbour with the neighbour view. The other browsers see A's head go
+  // that way, with the face toward that neighbour's stool, and come back when the view does.
+  const others = [stoolB, stoolC];
+  const sidesOfA = [
+    ["left", Math.max(...others.filter((stool) => stool < stoolA))],
+    ["right", Math.min(...others.filter((stool) => stool > stoolA))],
+  ].filter(([, stool]) => Number.isFinite(stool));
+  // A's head as a page draws it: true once it has turned past 40 degrees to `sign` and the
+  // face points at least 30 degrees toward stool `toward`. The seated clip sways the face by
+  // itself, so the face gets there a little after the turn does and is waited for with it.
+  const facesNeighbour = ([id, own, toward, sign]) => {
+    const { actors, world } = window.__game.game;
+    const actor = actors.get(id);
+    const head = actor.rig.bones.Head.getWorldPosition(world.seats[0].position.clone());
+    const face = actor.rig.sockets.socket_mouth.getWorldPosition(head.clone()).sub(head);
+    const side = Math.sign(world.seats[toward].position.x - world.seats[own].position.x);
+    // Along the counter, 1 when the face points straight at the neighbour.
+    const along = (side * face.x) / Math.hypot(face.x, face.z);
+    return actor.headTurn.yaw * sign > 0.7 && along > 0.5;
+  };
+  for (const page of [b, c])
+    await until(
+      page,
+      (id) => {
+        const actor = window.__game.game.actors.get(id);
+        return !actor.eating && !actor.gaze.busy && Math.abs(actor.headTurn.yaw) < 0.05;
+      },
+      a.guestId,
+      { what: "A가 정면을 보고 앉아 있음" },
+    );
+  await a.locator("#world").focus();
+  for (const [side, stool] of sidesOfA) {
+    await a.keyboard.press("KeyQ");
+    await until(a, (wanted) => window.__game.state.camera === "glance" && window.__game.state.glance === wanted, side, {
+      what: `A의 ${side} 옆자리 보기`,
+    });
+    // The head turn is positive toward the guest's own left.
+    const sign = side === "left" ? 1 : -1;
+    for (const page of [b, c]) {
+      await until(page, facesNeighbour, [a.guestId, stoolA, stool, sign], {
+        timeout: 8000,
+        what: `A가 ${side} 옆자리를 보면 A의 고개가 그쪽으로 40도 넘게 돌아가고 얼굴이 그 손님 쪽을 향함`,
+      });
+      assert.equal(
+        await page.evaluate((id) => String(window.__game.state.guests.find((guest) => guest.id === id).gaze), a.guestId),
+        `${12 * sign},0`,
+        "바로 옆자리를 보는 시선은 목이 닿는 60도다",
+      );
+    }
+  }
+  await a.keyboard.press("KeyQ");
+  await until(a, () => window.__game.state.glance === null && window.__game.state.camera !== "glance", null, {
+    what: "A의 내 자리 보기",
+  });
+  for (const page of [b, c]) {
+    await until(page, (id) => Math.abs(window.__game.game.actors.get(id).headTurn.yaw) < 0.05, a.guestId, {
+      timeout: 8000,
+      what: "A가 내 자리로 돌아오면 A의 고개도 정면으로 돌아옴",
+    });
+    assert.equal(
+      await page.evaluate((id) => window.__game.state.guests.find((guest) => guest.id === id).gaze, a.guestId),
+      undefined,
+      "정면을 보는 손님의 시선은 스냅숏에 실리지 않는다",
+    );
+  }
+  pass(`옆자리 보기를 누른 손님의 고개가 다른 두 브라우저에서 그쪽(${sidesOfA.map(([side]) => side).join(", ")})으로 돌아갔다가 돌아옴`);
+
   const towardB = stoolB < stoolA ? "left" : "right";
   for (let press = 0; press < 3 && (await state(a)).glance !== towardB; press++) {
     await a.keyboard.press("KeyQ");
