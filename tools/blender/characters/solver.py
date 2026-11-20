@@ -187,6 +187,7 @@ class Skeleton:
         self.leg_length = min(self.limbs["leg_L"]["l1"] + self.limbs["leg_L"]["l2"], self.limbs["leg_R"]["l1"] + self.limbs["leg_R"]["l2"])
         self.arm_length = min(self.limbs["arm_L"]["l1"] + self.limbs["arm_L"]["l2"], self.limbs["arm_R"]["l1"] + self.limbs["arm_R"]["l2"])
         self.mouth = self.settings.get("mouth", h["Head"] + Vector((0, -0.11, 0.03)))
+        self.crown = self.settings.get("crown", h["Head"] + Vector((0, 0, 0.21)))
         self.props = [n for n in self.names if n.startswith("Prop.")]
 
     def socket_offset(self, key, which):
@@ -240,6 +241,7 @@ class Skeleton:
             "chest": (P["Chest"].translation, chest),
             "head": (P["Head"].translation, head),
             "mouth": (P["Head"].translation + head @ (self.mouth - h["Head"]), head),
+            "crown": (P["Head"].translation + head @ (self.crown - h["Head"]), head),
         }
 
         if "bowl" in torso:
@@ -261,15 +263,27 @@ class Skeleton:
             resolved = []
             for weight, spec in limbs["leg_" + key]:
                 pole = direction(spec.get("pole", (0.18, 0.1, 1.0)), "world", side)
+                # `heel` lifts the heel that many degrees with the ball of the foot staying where it is.
+                heel = spec.get("heel", 0.0)
+                if heel:
+                    lifted = math.radians(heel)
+                    rise = limb["ankle_height"] - limb["toe_height"]
+                    heel_up = limb["ball"] * math.sin(lifted) + rise * (math.cos(lifted) - 1)
+                    heel_forward = limb["ball"] * (1 - math.cos(lifted)) + rise * math.sin(lifted)
                 if "upper" in spec:
                     middle = start + direction(spec["upper"], "world", side) * limb["l1"]
                     end = middle + direction(spec["lower"], "world", side) * limb["l2"]
                 else:
                     offset = spec.get("at", (0, 0, 0))
+                    if heel:
+                        offset = (offset[0], offset[1] + heel_up, offset[2] + heel_forward)
                     end = limb["ankle"] + sided(offset, side) if spec.get("space", "rest") == "rest" else point(offset, spec["space"], side)
                     middle, end = two_bone(start, end, limb["l1"], limb["l2"], pole)
                 bend = perp(middle - start, (end - start).normalized(), pole)
-                resolved.append((weight, end, bend, spec.get("foot", (0, 0, 0)), spec.get("toe", 0.0)))
+                foot, toe = spec.get("foot", (0, 0, 0)), spec.get("toe", 0.0)
+                if heel:
+                    foot, toe = (foot[0] - heel, foot[1], foot[2]), 1.0
+                resolved.append((weight, end, bend, foot, toe))
             total = sum(w for w, *_ in resolved)
             end = sum((e * (w / total) for w, e, *_ in resolved), Vector())
             pole = sum((p * (w / total) for w, _, p, *_ in resolved), Vector())

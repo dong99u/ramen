@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
-// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d]
+// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props]
 // A name with _low (owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ const budgets = {
   owner: { triangles: 36_000, megabytes: 4, texture: 2048 },
   guest: { triangles: 36_000, megabytes: 4, texture: 2048 },
   ramen: { triangles: 280_000, megabytes: 9 },
+  props: { triangles: 60_000, megabytes: 2, texture: 1024 },
 };
 const lowBudget = { triangles: 16_000, megabytes: 2, texture: 1024 };
 const LOW = "_low";
@@ -105,19 +106,54 @@ function check(given) {
       if (!joints.has(bone)) problems.push("missing bone " + bone);
     for (const socket of Object.keys(spec.sockets))
       if (!nodes.has(socket)) problems.push("missing socket " + socket);
+    const parents = new Map();
+    (gltf.nodes ?? []).forEach((node, index) =>
+      (node.children ?? []).forEach((child) => parents.set(child, index)),
+    );
+    // The contract bone a node moves with: itself, or the nearest one above a finger, twist bone or Spine1.
+    const boneOf = (index) => {
+      for (let at = index; at !== undefined; at = parents.get(at))
+        if (spec.bones.includes(gltf.nodes[at].name)) return gltf.nodes[at].name;
+      return gltf.nodes[index].name;
+    };
     for (const [clip, rule] of Object.entries(contract.clips[role])) {
-      if (!clips.has(clip)) problems.push("missing clip " + clip);
-      else if (rule.duration) {
-        const animation = gltf.animations.find((item) => item.name === clip);
-        const end = Math.max(
-          ...animation.samplers.map(
-            (sampler) => gltf.accessors[sampler.input].max[0],
-          ),
+      if (!clips.has(clip)) {
+        problems.push("missing clip " + clip);
+        continue;
+      }
+      const animation = gltf.animations.find((item) => item.name === clip);
+      const end = Math.max(
+        ...animation.samplers.map(
+          (sampler) => gltf.accessors[sampler.input].max[0],
+        ),
+      );
+      if (rule.duration && Math.abs(end - rule.duration) > 0.15)
+        problems.push(
+          "clip " + clip + " lasts " + end.toFixed(2) + "s, contract says " + rule.duration,
         );
-        if (Math.abs(end - rule.duration) > 0.15)
-          problems.push(
-            "clip " + clip + " lasts " + end.toFixed(2) + "s, contract says " + rule.duration,
-          );
+      if (end < 0.2) problems.push("clip " + clip + " has no length");
+      for (const [mark, moments] of Object.entries(rule.marks ?? {}))
+        for (const moment of [moments].flat())
+          if (!(moment > 0 && moment <= end + 1e-3))
+            problems.push(
+              "clip " + clip + " marks " + mark + " at " + moment + "s, outside its " + end.toFixed(2) + "s",
+            );
+      if (rule.aim && rule.aim.length !== [rule.marks?.hits ?? []].flat().length)
+        problems.push("clip " + clip + " has " + rule.aim.length + " aim points for its hits");
+      if (rule.layer) {
+        const parts = rule.layer.split("+");
+        for (const part of parts)
+          if (!spec.layers?.[part]) problems.push("clip " + clip + " names unknown layer " + part);
+        const owned = new Set(parts.flatMap((part) => spec.layers?.[part] ?? []));
+        const moved = new Set(animation.channels.map((channel) => boneOf(channel.target.node)));
+        for (const bone of moved)
+          if (!owned.has(bone))
+            problems.push("clip " + clip + " is layered on " + rule.layer + " but moves " + bone);
+        for (const bone of owned)
+          if (!moved.has(bone))
+            problems.push("clip " + clip + " is layered on " + rule.layer + " but has no track for " + bone);
+        if (animation.channels.some((channel) => channel.target.path !== "rotation"))
+          problems.push("clip " + clip + " is layered but carries more than rotations");
       }
     }
     const targets = new Set(
@@ -127,6 +163,24 @@ function check(given) {
       if (!targets.has(morph)) problems.push("missing morph target " + morph);
     if (role === "guest" && !nodes.has(contract.guestLooks.scarfMesh))
       problems.push("missing scarf mesh " + contract.guestLooks.scarfMesh);
+  }
+  if (kind === "props") {
+    const joints = new Set(jointNames(gltf));
+    for (const bone of spec.bones)
+      if (!joints.has(bone)) problems.push("missing bone " + bone);
+    const targets = new Set(
+      (gltf.meshes ?? []).flatMap((mesh) => mesh.extras?.targetNames ?? []),
+    );
+    for (const morph of spec.morphs)
+      if (!targets.has(morph)) problems.push("missing morph target " + morph);
+    const lengths = clipLengths(gltf);
+    for (const [clip, rule] of Object.entries(spec.clips)) {
+      if (lengths[clip] === undefined) problems.push("missing clip " + clip);
+      else if (Math.abs(lengths[clip] - rule.duration) > 0.15)
+        problems.push(
+          "clip " + clip + " lasts " + lengths[clip].toFixed(2) + "s, contract says " + rule.duration,
+        );
+    }
   }
   if (kind === "alley" || kind === "yatai") {
     for (const prefix of ["col_", "light_"])

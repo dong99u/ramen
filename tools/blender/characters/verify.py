@@ -3,7 +3,9 @@ contact sheets of every clip plus stills and morph close-ups, and measures the c
 
 Usage: tools/blender/run.sh tools/blender/characters/verify.py [names...] [--dir DIR] [--out DIR]
        [--clips a,b] [--no-stills] [--side] [--numbers]
-Names are owner, guest_a to guest_d and their <name>_low files.
+Names are owner, guest_a to guest_d and their <name>_low files. A layered clip is rendered twice, over
+idle and over sit_idle (<clip>_seated); one with a <clip>_seated twin of its own only over idle, and the
+twin only over sit_idle. --side adds a side view of every clip rendered.
 """
 
 import json
@@ -19,16 +21,20 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+import clips as tables
 import stage
 
 FPS = 30
 CONTRACT = json.load(open(os.path.join(ROOT, "shared", "contract.json")))
-SEATED = ("sit_idle", "eat", "sip", "satisfied", "sit_down", "stand_up")
-OWNER_COUNTER = ("idle", "wipe", "greet", "serve", "bow")
+SEATED = ("sit_idle", "eat", "sip", "satisfied", "sit_down", "stand_up", "flinch_seated", "wobble")
+OWNER_COUNTER = ("idle", "wipe", "greet", "serve", "bow", "rap", "rap_once", "glare")
 OWNER_STOVE = ("cook", "plate")
 OWNER_CARRY = ("plate", "serve", "walk", "sidestep_L", "sidestep_R")
+OWNER_RAPS = ("rap", "rap_once")
+CAN_CLIPS = ("hold_can", "cheers", "drink", "hold_can_seated", "cheers_seated", "drink_seated")
+CAN_RADIUS, CAN_HEIGHT = 0.026, 0.105
 STRIDE = {
-    "guest": {"walk": (1.25, 1)},
+    "guest": {"walk": (1.25, 1), "run": (tables.RUN_GAIT["speed"], 1, 0.003)},
     "owner": {"walk": (1.0, 1), "walk_free": (1.0, 1), "sidestep_L": (0.6, 0), "sidestep_R": (0.6, 0),
               "sidestep_free_L": (0.6, 0), "sidestep_free_R": (0.6, 0)},
 }
@@ -97,6 +103,37 @@ def sticks_proxy(socket):
         obj.parent = socket
         made.append(obj)
     return made
+
+
+def can_proxy(socket):
+    bpy.ops.mesh.primitive_cylinder_add(radius=CAN_RADIUS, depth=CAN_HEIGHT, vertices=16)
+    obj = bpy.context.object
+    obj.name = "proxy_can"
+    obj.data.materials.append(stage.material("P_can", (0.8, 0.12, 0.1), 0.35))
+    obj.parent = socket
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    return obj
+
+
+def bases_for(role, clip):
+    """The body loops a layered clip is made to play over."""
+    if clip.endswith("_seated"):
+        return ("sit_idle",)
+    return ("idle",) if clip + "_seated" in CONTRACT["clips"][role] else ("idle", "sit_idle")
+
+
+def marks_of(role, clip):
+    """Every moment the contract times inside a clip, in order."""
+    found = []
+    for value in CONTRACT["clips"][role].get(clip, {}).get("marks", {}).values():
+        found += value if isinstance(value, list) else [value]
+    return sorted(found)
+
+
+def rap_head(clip, t):
+    """Where the guest's crown is while the owner raps: seated, then ducked once the first rap has landed."""
+    hits = CONTRACT["clips"]["owner"][clip]["marks"]["hits"]
+    return tables.RAP_HEADS[1 if len(hits) > 1 and t > (hits[0] + hits[1]) / 2 else 0]
 
 
 def sip_bowl(t, mouth):
@@ -169,12 +206,17 @@ def measure(name, role, arm, meshes, sockets, actions):
     numbers["origin_between_feet"] = [round(ankles.x, 3), round(ankles.y, 3)]
     crown = float(co[:, 2].max())
     numbers["head_top_above_crown"] = round(sockets["socket_head_top"].matrix_world.translation.z - crown, 3)
+    top = sockets["socket_head_top"].matrix_world
+    crown_local = top.inverted() @ (top.translation - Vector((0, 0, numbers["head_top_above_crown"])))
     limits = stage.COUNTER_TOP, stage.COUNTER_EDGE if role == "guest" else stage.OWNER_COUNTER_EDGE
 
     _, owners = skinned_points(meshes, with_owner=True)
 
-    def through_counter(clip, samples=16):
+    def through_counter(clip, samples=16, under=None):
         action = actions[clip]
+        if under:
+            play(arm, actions[under])
+            set_time(0)
         play(arm, action)
         start, end = action.frame_range
         worst, who = 0.0, ""
@@ -191,8 +233,12 @@ def measure(name, role, arm, meshes, sockets, actions):
                 worst, who = float(depth[index]), owners[index]
         return [round(worst * 1000, 1), who]
 
-    for clip in (SEATED[:4] if role == "guest" else OWNER_COUNTER):
+    for clip in (SEATED[:4] + SEATED[6:] if role == "guest" else OWNER_COUNTER):
         numbers[f"{clip}_into_counter_mm"] = through_counter(clip)
+    layered = [c for c, rule in CONTRACT["clips"][role].items() if rule.get("layer")]
+    for clip in layered:
+        if "sit_idle" in bases_for(role, clip):
+            numbers[f"{clip}_on_sit_idle_into_counter_mm"] = through_counter(clip, under="sit_idle")
 
     def slide(clip):
         action = actions[clip]
@@ -207,8 +253,9 @@ def measure(name, role, arm, meshes, sockets, actions):
 
     numbers["idle_foot_slide_mm"] = slide("idle")
 
-    def planted(clip, axis):
-        """Speed of the sole vertices while they are on the ground, and how far they drift from it."""
+    def planted(clip, axis, settle=0.0004):
+        """Speed of the sole vertices while they are on the ground and rise or sink less than `settle` in a
+        quarter frame. A run's five-frame stance rolls from heel to toe the whole time, so it is given more."""
         action = actions[clip]
         play(arm, action)
         start, end = action.frame_range
@@ -225,7 +272,7 @@ def measure(name, role, arm, meshes, sockets, actions):
         speeds = []
         for a, b in zip(frames, frames[1:]):
             down = (a[:, 2] < floor) & (b[:, 2] < floor)
-            still = np.abs(b[:, 2] - a[:, 2]) < 0.0004
+            still = np.abs(b[:, 2] - a[:, 2]) < settle
             for side in (a[:, 0] > 0, a[:, 0] < 0):
                 pick = down & still & side
                 if pick.sum() >= 3:
@@ -235,8 +282,8 @@ def measure(name, role, arm, meshes, sockets, actions):
         speeds = np.array(speeds)
         return [round(float(np.median(speeds)), 3), round(float(np.percentile(speeds, 10)), 3), round(float(np.percentile(speeds, 90)), 3)]
 
-    for clip, (speed, axis) in STRIDE[role].items():
-        numbers[f"{clip}_planted_sole_speed_median_p10_p90"] = planted(clip, axis)
+    for clip, (speed, axis, *settle) in STRIDE[role].items():
+        numbers[f"{clip}_planted_sole_speed_median_p10_p90"] = planted(clip, axis, *settle)
         numbers[f"{clip}_stride_speed"] = speed
     if role == "guest":
         numbers["shiver_foot_slide_mm"] = slide("shiver")
@@ -263,6 +310,67 @@ def measure(name, role, arm, meshes, sockets, actions):
         numbers["sip_palm_off_bowl_side_max"] = round(worst, 3)
         set_time(1.5)
         numbers["sip_1.5s_mouth_height"] = round(sockets["socket_mouth"].matrix_world.translation.z, 3)
+
+        def three(v):
+            """A Blender point as [to the character's right, up, ahead of it], from its root."""
+            return [round(-v.x, 3), round(v.z, 3), round(-v.y, 3)]
+
+        rules = CONTRACT["clips"]["guest"]
+        for clip, mark in (("cheers", "contact"), ("cheers_seated", "contact"), ("highfive", "contact")):
+            for base in bases_for("guest", clip):
+                play(arm, actions[base])
+                set_time(0)
+                play(arm, actions[clip])
+                set_time(rules[clip]["marks"][mark])
+                numbers[f"{clip}_{mark}_grip_on_{base}"] = three(sockets["socket_grip_R"].matrix_world.translation)
+        play(arm, actions["idle"])
+        set_time(0)
+        play(arm, actions["hold_can"])
+        set_time(0)
+        grip = sockets["socket_grip_R"].matrix_world
+        tilt = lambda m: round(math.degrees(math.acos(max(-1.0, min(1.0, (m.to_3x3() @ Vector((0, 0, 1))).normalized().z)))), 1)
+        numbers["hold_can_grip_on_idle"] = three(grip.translation)
+        numbers["hold_can_tilt_degrees"] = tilt(grip)
+        play(arm, actions["sit_idle"])
+        set_time(0)
+        play(arm, actions["hold_can_seated"])
+        set_time(0)
+        grip = sockets["socket_grip_R"].matrix_world
+        numbers["hold_can_seated_grip_on_sit_idle"] = three(grip.translation)
+        numbers["hold_can_seated_tilt_degrees"] = tilt(grip)
+        numbers["hold_can_seated_can_above_counter_mm"] = round((grip.translation.z - CAN_HEIGHT / 2 - stage.COUNTER_TOP) * 1000, 1)
+        play(arm, actions["cheers_seated"])
+        set_time(rules["cheers_seated"]["marks"]["contact"])
+        numbers["cheers_seated_contact_tilt_degrees"] = tilt(sockets["socket_grip_R"].matrix_world)
+        play(arm, actions["drink_seated"])
+        set_time(rules["drink_seated"]["marks"]["sip"][0])
+        rim = sockets["socket_grip_R"].matrix_world @ Vector((0, 0, CAN_HEIGHT / 2))
+        numbers["drink_seated_can_top_to_mouth"] = round((rim - sockets["socket_mouth"].matrix_world.translation).length, 3)
+        play(arm, actions["idle"])
+        set_time(0)
+        play(arm, actions["drink"])
+        set_time(rules["drink"]["marks"]["sip"][0])
+        rim = sockets["socket_grip_R"].matrix_world @ Vector((0, 0, CAN_HEIGHT / 2))
+        numbers["drink_can_top_to_mouth"] = round((rim - sockets["socket_mouth"].matrix_world.translation).length, 3)
+        play(arm, actions["throw"])
+        set_time(rules["throw"]["marks"]["release"])
+        numbers["throw_release_grip"] = three(sockets["socket_grip_R"].matrix_world.translation)
+        play(arm, actions["flinch_seated"])
+        crowns = []
+        for t in (0.0, tables.RAP_HITS[1] - tables.RAP_HITS[0]):
+            set_time(t)
+            crowns.append(three(sockets["socket_head_top"].matrix_world @ crown_local))
+        numbers["flinch_seated_crown_at_raps"] = crowns
+        lane = CONTRACT["world"]["stoolZ"] - CONTRACT["world"]["ownerLaneZ"]
+        numbers["flinch_seated_crown_at_raps_from_owner"] = [[x, y, round(lane - z, 3)] for x, y, z in crowns]
+        play(arm, actions["flinch_seated"])
+        set_time(rules["flinch_seated"]["marks"]["rubs"][0])
+        numbers["flinch_seated_grip_to_crown"] = round((sockets["socket_grip_R"].matrix_world.translation - sockets["socket_head_top"].matrix_world @ crown_local).length, 3)
+        play(arm, actions["crouch_idle"])
+        set_time(0)
+        numbers["crouch_idle_grip"] = three(sockets["socket_grip_R"].matrix_world.translation)
+        numbers["crouch_idle_foot_slide_mm"] = slide("crouch_idle")
+        numbers["sit_bench_foot_slide_mm"] = slide("sit_bench")
     else:
         names = [g.name for g in body.vertex_groups]
         hands = {i for i, n in enumerate(names) if n.split(".")[0] == "Hand" or n.split(".")[0].rstrip("123") in ("Thumb", "Index", "Mid", "Ring", "Pinky")}
@@ -287,13 +395,28 @@ def measure(name, role, arm, meshes, sockets, actions):
         numbers["serve_1.0s_bowl_ahead"] = round(-bowl.y, 3)
         hands = (sockets["socket_hand_L"].matrix_world.translation - sockets["socket_hand_R"].matrix_world.translation).length
         numbers["serve_1.0s_hands_apart"] = round(hands, 3)
+        ladle = next(o for o in meshes if o.name == "Prop_ladle")
+        for clip in OWNER_RAPS:
+            play(arm, actions[clip])
+            misses = []
+            for t in CONTRACT["clips"]["owner"][clip]["marks"]["hits"]:
+                set_time(t)
+                p = skinned_points([ladle])
+                low = p[int(p[:, 2].argmin())]
+                x, height, ahead = rap_head(clip, t)
+                misses.append([round(float(low[0] - x) * 1000), round(float(low[2] - height) * 1000), round(float(-low[1] - ahead) * 1000)])
+            numbers[f"{clip}_ladle_from_crown_mm_side_up_ahead"] = misses
     play(arm, None)
     return numbers
 
 
 def furniture_for(role, clip):
     if role == "guest":
+        if clip == "sit_bench":
+            return stage.bench_furniture()
         return stage.guest_furniture() if clip in SEATED else []
+    if clip in OWNER_RAPS:
+        return stage.owner_furniture() + [stage.head_proxy("guest_head", tables.RAP_HEADS[0])]
     if clip in OWNER_COUNTER:
         return stage.owner_furniture()
     if clip in OWNER_STOVE:
@@ -305,9 +428,9 @@ def view_for(role, clip, side=False):
     if role == "guest":
         if clip in SEATED:
             return (88, 6, 3.4, (0, -0.25, 0.95), 70) if side else (-52, 18, 3.3, (0, -0.3, 1.05), 70)
-        return (-35, 8, 4.0, (0, 0, 0.88), 70)
+        return (88, 6, 4.0, (0, -0.1, 0.88), 70) if side else (-35, 8, 4.0, (0, 0, 0.88), 70)
     if side:
-        return (88, 6, 3.8, (0, -0.35, 0.95), 70)
+        return (88, 6, 4.3, (0, -0.5, 1.05), 70) if clip in OWNER_RAPS else (88, 6, 3.8, (0, -0.35, 0.95), 70)
     if clip.startswith("sidestep"):
         return (-8, 8, 4.1, (0, 0, 0.9), 70)
     return (-38, 14, 3.9, (0, -0.35, 1.05), 70) if clip in OWNER_COUNTER + OWNER_STOVE else (-35, 8, 4.1, (0, 0, 0.9), 70)
@@ -322,6 +445,9 @@ def render_clip(name, role, clip, arm, sockets, action, out, side=False, under=N
     extra = []
     if role == "guest" and clip in ("eat", "sit_idle"):
         extra += sticks_proxy(sockets["socket_hand_R"])
+    if role == "guest" and clip in CAN_CLIPS:
+        extra.append(can_proxy(sockets["socket_grip_R"]))
+    head = next((item for item in items if item.name == "guest_head"), None)
     bowl = None
     if (role == "guest" and clip == "sip") or (role == "owner" and clip in OWNER_CARRY):
         bowl = bowl_proxy("proxy_carried")
@@ -336,18 +462,24 @@ def render_clip(name, role, clip, arm, sockets, action, out, side=False, under=N
     play(arm, action)
     start, end = action.frame_range
     loop = CONTRACT["clips"][role].get(clip, {}).get("loop", False)
-    count = 4 if side else 8
+    marks = marks_of(role, clip)
+    count = 4 if side and not marks else 8
     times = TIMES.get(clip)
     if times is None or side:
         span = (end - start) / FPS
         times = [span * i / (count if loop else count - 1) for i in range(count)]
         if side and clip in TIMES:
             times = TIMES[clip][1:8:2]
+        for mark in marks:
+            nearest = min(range(1, len(times) - 1), key=lambda i: abs(times[i] - mark))
+            times[nearest] = mark
     camera = bpy.context.scene.camera
     stage.aim(camera, *view_for(role, under[0] if under else clip, side))
     paths = []
     for i, t in enumerate(times):
         set_time(t)
+        if head is not None:
+            stage.move_head(head, rap_head(clip, t))
         if bowl is not None:
             if role == "guest":
                 bowl.matrix_world = sip_bowl(t, sockets["socket_mouth"].matrix_world.translation.copy())
@@ -444,13 +576,15 @@ def main():
         for clip in CONTRACT["clips"][role]:
             if only and clip not in only:
                 continue
-            if clip == "wave":
-                for base in ("idle", "sit_idle"):
-                    tag = "wave" if base == "idle" else "wave_seated"
-                    render_clip(name, role, clip, arm, sockets, actions[clip], os.path.join(out, f"{name}_{tag}.jpg"), under=(base, actions[base]))
+            if CONTRACT["clips"][role][clip].get("layer"):
+                for base in bases_for(role, clip):
+                    tag = clip if base == "idle" or clip.endswith("_seated") else clip + "_seated"
+                    for side in (False, True) if "--side" in args else (False,):
+                        path = os.path.join(out, f"{name}_{tag}{'_side' if side else ''}.jpg")
+                        render_clip(name, role, clip, arm, sockets, actions[clip], path, side=side, under=(base, actions[base]))
                 continue
             render_clip(name, role, clip, arm, sockets, actions[clip], os.path.join(out, f"{name}_{clip}.jpg"))
-            if "--side" in args and (clip in SEATED or (role == "owner" and clip in OWNER_COUNTER + OWNER_STOVE)):
+            if "--side" in args:
                 render_clip(name, role, clip, arm, sockets, actions[clip], os.path.join(out, f"{name}_{clip}_side.jpg"), side=True)
         print("RENDERED", name)
     with open(report_path, "w") as handle:

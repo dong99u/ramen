@@ -1,0 +1,16 @@
+{
+ "cat": {
+  "prompt": "a small Korean street cat, short-haired brown mackerel tabby with a white chest, white muzzle and white paws, sitting upright and calm with its front legs straight and together, head facing forward, ears up, amber eyes open, mouth closed, its long striped tail lying straight out behind it on the ground, clearly away from the body and not wrapped around the legs, slightly scruffy alley cat, stylized hand-painted game asset with soft painterly fur, single animal, no base, no collar",
+  "generator": "Tripo P1-20260311 text_to_model, face_limit 9000, texture v3.5-20260815 (tripo make --model tripo-p1 -p face_limit=9000)",
+  "rig": "none from Tripo: tools/blender/props/cat.py straightens the head, cuts off both tails and lays a new one, mirrors the left eye onto the right, adds eyelids and skins it",
+  "tasks": [
+   {
+    "task_id": "b5412d0b-9f13-4ec6-a569-66567ab8aa39",
+    "type": "text_to_model",
+    "credits_consumed": 40
+   }
+  ],
+  "credits": 40,
+  "file": "tools/blender/props/src/cat/tripo-out/props-cat-b5412d0b/model.glb"
+ }
+}
