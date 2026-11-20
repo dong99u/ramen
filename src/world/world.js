@@ -3,6 +3,10 @@ import { dishIds, sanitize, world as W } from "../config.js";
 import { collectColliders } from "./colliders.js";
 import { SURFACE_TONE } from "../present/look.js";
 import { createLightRig, matchFlickerChannels, readLightAnchors } from "./lights.js";
+import { createAdScreen } from "./adscreen.js";
+
+/* global __AD_FILES__ */
+const AD_FILES = typeof __AD_FILES__ === "undefined" ? [] : __AD_FILES__;
 
 const forward = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
@@ -246,8 +250,11 @@ export function assembleWorld({ engine, models, materials }) {
     }
   }
 
+  const adScreen = createAdScreen({ screen: need(yatai, "tv_screen", "yatai"), files: AD_FILES });
+
   return {
     root,
+    adScreen,
     alley,
     yatai,
     seats,
@@ -280,8 +287,10 @@ export function assembleWorld({ engine, models, materials }) {
       sway.kick.value += kickSpeed * step;
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
       cullSmallProps(dt);
+      adScreen.update(Date.now());
     },
     dispose() {
+      adScreen.dispose();
       lights.dispose();
       for (const item of small) item.node.visible = true;
       root.remove(alley, yatai);
