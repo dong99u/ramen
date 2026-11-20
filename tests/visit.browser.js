@@ -3,6 +3,7 @@
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
+//   RAMEN_URL=https://host   test a server that is already running, in its own room
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -29,15 +30,18 @@ const query = `?room=${room}${software ? "&quality=low" : ""}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pass = (message) => console.log("PASS " + message);
 
-const server = spawn(process.execPath, ["server.js"], {
-  env: {
-    ...process.env,
-    HOST: "127.0.0.1",
-    PORT: "0",
-    ROOM_RULES: JSON.stringify({ cookMs: 4500 }),
-  },
-  stdio: ["ignore", "pipe", "inherit"],
-});
+const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
+const server = deployed
+  ? null
+  : spawn(process.execPath, ["server.js"], {
+      env: {
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: "0",
+        ROOM_RULES: JSON.stringify({ cookMs: 4500 }),
+      },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
 
 let browser;
 let url;
@@ -182,15 +186,18 @@ async function everyoneSees(what, fn, arg) {
 }
 
 try {
-  const [line] = await Promise.race([
-    once(server.stdout, "data"),
-    once(server, "exit").then(([code]) => {
-      throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
-    }),
-  ]);
-  url = String(line)
-    .match(/http:\/\/localhost:\d+/)?.[0]
-    ?.replace("localhost", "127.0.0.1");
+  if (deployed) url = deployed;
+  else {
+    const [line] = await Promise.race([
+      once(server.stdout, "data"),
+      once(server, "exit").then(([code]) => {
+        throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
+      }),
+    ]);
+    url = String(line)
+      .match(/http:\/\/localhost:\d+/)?.[0]
+      ?.replace("localhost", "127.0.0.1");
+  }
   assert.ok(url, "서버 주소를 읽지 못했다");
 
   browser = await chromium.launch({ args: glArgs });
@@ -584,5 +591,5 @@ try {
   pass("휴대폰 레이아웃, 페이지 오류 0건, 콘솔 오류 0건");
 } finally {
   await browser?.close();
-  server.kill();
+  server?.kill();
 }

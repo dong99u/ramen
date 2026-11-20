@@ -9,6 +9,7 @@
     "start": "node server.js",
     "preview": "node server.js",
     "online": "node scripts/online.mjs",
+    "deploy": "sh scripts/deploy.sh",
     "test": "node --test tests/*.test.js src/present/*.test.js",
     "test:browser": "node tests/visit.browser.js",
     "shots": "node scripts/shots.mjs",

@@ -43,6 +43,8 @@ npm start
 
 친구를 밖에서 초대하려면 `npm run online`을 쓰세요. 서버와 cloudflared 터널을 함께 띄우고 초대 링크를 보여 줍니다(`--room=<코드>`, `--port=<번호>`, `--no-tunnel`, `--wait=<초>`, cloudflared 위치는 `CLOUDFLARED`). 서버 설정은 환경 변수로 바꿉니다: `PORT`(기본 4173), `HOST`, `STATIC_DIR`(기본 dist), `ROOM_RULES`(규칙 JSON, 예: `{"cookMs":4000}`), `ROOM_GRACE_MS`(기본 20000), `MAX_SOCKETS`(기본 300), `MAX_SOCKETS_PER_ADDRESS`(기본 24). 상태 확인은 `/healthz`입니다.
 
+서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다.
+
 `npm run build`는 `shared/contract.json`에 적힌 모델 여덟 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
 ## 모델과 소리

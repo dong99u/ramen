@@ -1,0 +1,29 @@
+#!/bin/sh
+# Builds the image on a server from the HEAD commit and swaps the running container.
+# The container listens on the server's loopback only; a reverse proxy in front adds HTTPS.
+#
+#   scripts/deploy.sh <ssh-host> [port]
+set -eu
+host="${1:?usage: scripts/deploy.sh <ssh-host> [port]}"
+port="${2:-4173}"
+sha="$(git rev-parse --short HEAD)"
+
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "커밋하지 않은 변경이 있습니다. 배포는 HEAD 커밋($sha)만 올립니다." >&2
+  exit 1
+fi
+
+git archive --format=tar HEAD | ssh "$host" "docker build -q -t bambi-ramen:$sha -"
+ssh "$host" "
+  docker rm -f bambi-ramen >/dev/null 2>&1
+  docker run -d --name bambi-ramen --restart unless-stopped \
+    --memory 512m --cpus 1 --pids-limit 256 --log-opt max-size=10m --log-opt max-file=3 \
+    -p 127.0.0.1:$port:4173 bambi-ramen:$sha >/dev/null || exit 1
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    curl -sf http://127.0.0.1:$port/healthz && echo && exit 0
+  done
+  docker logs --tail 20 bambi-ramen
+  exit 1
+"
+echo "배포 완료: $host, 커밋 $sha"
