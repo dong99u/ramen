@@ -4,7 +4,7 @@ Everything below was generated with the Higgsfield CLI (`higgsfield generate cre
 
 Sources live in this folder (`assets-src/higgsfield/`): untouched downloads in `raw/` and `audio-raw/`, which are kept out of the repository and exist only on the machine that generated them, verbatim image prompts in `prompts/`, and `tools/build_audio.py`, which rebuilds every mp3 listed here from `audio-raw/` (`uv run assets-src/higgsfield/tools/build_audio.py`).
 
-Total spent: 8.07 Higgsfield credits (6.5 images, 1.57 audio, of which 0.5 went on effect takes that were not used and 0.03 on voice auditions).
+Total spent: 9.00 Higgsfield credits (6.5 images, 2.50 audio, of which 0.5 went on effect takes that were not used, 0.03 on voice auditions, and 0.92 on two Eleven v4 takes of the owner (voices Holden and Grady) that were tried on 2026-11-20 and not used: the owner of the game preferred the Qwen voice. Those takes are kept in `audio-raw/voice/owner-*_v4_*.wav`).
 
 ## Images
 
@@ -48,6 +48,7 @@ Model `qwen_audio_tts` (Qwen Audio 3.0 TTS Flash), `--language ko`, preset voice
 | `owner-order.mp3` | 네, 금방 해 드릴게요! | 3.18 s | -17.7 LUFS | 0.01 |
 | `owner-serve.mp3` | 맛있게 드세요! | 1.35 s | -17.9 LUFS | 0.01 |
 | `owner-thanks.mp3` | 감사합니다, 또 오세요! | 2.50 s | -17.9 LUFS | 0.01 |
+| `owner-clear.mp3` | 치워 드릴게요. | 1.08 s | -17.9 LUFS | 0.01 |
 
 Why this model: Inworld has native Korean voices but costs 2.0 credits per line, Eleven v4 costs 0.23 per line, Text to Speech V2 0.10 to 0.15. Three Qwen voices were auditioned on the welcome line (0.03 credits; Arthur, Harrison, Gideon). All three transcribed correctly; Harrison was chosen for a median pitch near 105 Hz and the least hurried delivery. All four final mp3s transcribe word for word with whisper.cpp (large-v3-turbo).
 

@@ -69,8 +69,11 @@ const hud = createHud({
   onAction(id) {
     game?.act(id);
   },
-  onSay(index) {
-    game?.say(index);
+  onSay(said) {
+    return game?.say(said) ?? false;
+  },
+  onHide(guestId) {
+    game?.hide(guestId);
   },
   async onMute() {
     muted = audio.running;

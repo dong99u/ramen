@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { spawnSpots } from "../shared/room-core.js";
+import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
 import { AVATAR, bodies, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
 import { createGuestActor } from "./actors/guest.js";
 import { createLabels } from "./actors/labels.js";
@@ -14,6 +15,7 @@ import { createLocomotion } from "./player/locomotion.js";
 import {
   BITE_TIMING,
   OWNER_VOICE,
+  REFUSAL,
   SEATED,
   actionBar,
   ambience,
@@ -21,7 +23,10 @@ import {
   bowlFor,
   cameraMode,
   FIRST_PERSON,
+  hushed,
+  leftBowl,
 } from "./present/tables.js";
+import { glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -110,8 +115,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   const actors = new Map();
   const actorKeys = new Map();
   const names = new Map();
+  /** Guests this viewer chose not to hear. Kept for the visit and nowhere else. */
+  const hidden = new Set();
   const events = [];
-  const local = { started: false, glance: null, peek: null, hover: null, browse: null };
+  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -122,6 +129,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   let barTimer = 0;
   let lastOwnStool = null;
   let joined = false;
+  /** The room is a new one (first join, or back from the solo room): its stack is shown as it is, not as bowls landing. */
+  let newRoom = true;
 
   const ctx = {
     scene,
@@ -133,6 +142,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     materials,
     quality,
     actorOf: (id) => actors.get(id) ?? null,
+    onGuestMoment: (moment) => lookAround(moment),
     onOwnerLine(kind, line, mouth) {
       const key = OWNER_VOICE[kind];
       if (key && audio.has(key)) {
@@ -156,16 +166,49 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
           priority: 2,
         });
         bowls.get(guest.stool)?.puff?.(1);
+        lookAround({ kind: "served", id: guest.id, stool: guest.stool });
       }
     },
   };
   const owner = createOwnerActor({ model: models.owner, ctx });
-  const bowls = createBowls({ scene, world, ramen, modules, materials, steam, quality });
+  const bowls = createBowls({
+    scene,
+    world,
+    ramen,
+    modules,
+    materials,
+    steam,
+    quality,
+    labels,
+    onStacked: (at) => audio.play("bowlDown", { at, volume: 0.6, rate: 1.12, priority: 1 }),
+  });
   const board = createMenuBoard({ world, engine });
   const director = createDirector({ engine, world });
   const loco = createLocomotion({ world });
 
   const serverNow = () => (client ? client.serverNow() : Date.now());
+  const skyPin = readPin(new URLSearchParams(location.search).get("weather"));
+  let sky = weatherAt(serverNow(), skyPin);
+  let skySound = weatherSound(sky);
+  let skyLine = null;
+  let snowCover = sky.dust;
+
+  /**
+   * The sky of this instant on the server's clock, handed to everything that
+   * shows or sounds it. Every cart computes the same one, so nothing is sent.
+   */
+  function followSky(dt) {
+    sky = weatherAt(serverNow(), skyPin);
+    skySound = weatherSound(sky);
+    snowCover += (sky.dust - snowCover) * (1 - Math.exp(-dt * 0.8));
+    weather.setSky(sky);
+    world.setGust(reducedMotion ? sky.gust * 0.25 : sky.gust);
+    materials.setRain(sky.rain);
+    materials.setSnow(snowCover);
+    audio.setWeather(skySound);
+    const line = weatherLine(sky);
+    if (line !== skyLine) hud.setSky((skyLine = line));
+  }
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
@@ -206,6 +249,14 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       actors.delete(id);
       actorKeys.delete(id);
     }
+  }
+
+  /** 시선: seated guests turn their heads toward what just happened at the counter. */
+  function lookAround(moment) {
+    const seats = (snapshot?.guests ?? [])
+      .filter(SEATED)
+      .map((guest) => ({ id: guest.id, stool: guest.stool, ...actors.get(guest.id)?.gaze }));
+    for (const glance of glances(moment, seats)) actors.get(glance.guest)?.glanceAt(glance);
   }
 
   /** Seated neighbours' head positions on each side of a seated guest. */
@@ -440,6 +491,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
+    // A hidden guest still waves; only the words are left out.
+    if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
     const actor = actors.get(event.id);
@@ -450,8 +503,18 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       sipTarget: mine ? cameraSip : null,
     });
     owner.onEvent(event);
-    if (!mine) peekAt(event);
+    if (event.kind === "cleared") bowls.clear(event);
+    if (event.kind === "said") lookAround(event);
+    if (!mine && !hidden.has(event.id)) peekAt(event);
     const line = announce(event, { myId: client.id, names });
+    if (event.kind === "said" && event.text)
+      hud.addLine({
+        id: event.id,
+        name: mine ? "나" : (names.get(event.id) ?? "손님"),
+        text: event.text,
+        mine,
+      });
+    if (event.kind === "refused" && event.action === "line" && mine) hud.restoreLine();
     if (event.kind === "bite") {
       const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;
       const at = mine || !actor ? null : actor.headPosition(new THREE.Vector3());
@@ -469,9 +532,9 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         delay: 3.3,
       });
     if (event.kind === "sat" && mine) local.glance = null;
-    if ((event.kind === "refused" || event.kind === "moved") && mine && line) hud.toast(line);
+    if (["refused", "moved", "cleared"].includes(event.kind) && mine && line) hud.toast(line);
     if (line && event.kind !== "greeted") hud.announce(line);
-    if (line && !mine && ["joined", "left", "said"].includes(event.kind)) hud.toast(line);
+    if (line && !mine && ["joined", "left"].includes(event.kind)) hud.toast(line);
     if (event.kind === "left") names.delete(event.id);
   }
 
@@ -479,11 +542,14 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url });
     client.on("status", (next) => {
+      if (next === "online") newRoom = true;
       status = next;
       hud.setGuests(snapshot?.guests.length ?? 1, status);
     });
     client.on("state", onState);
     client.on("event", onEvent);
+    client.on("alley", hud.setAlley);
+    hud.setAlley(client.alley ?? null);
     status = client.status ?? "connecting";
     if (client.state) onState(client.state);
     local.started = true;
@@ -505,6 +571,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         owner.view.stage,
       );
     }
+    for (const entry of snapshot.left ?? [])
+      if (snapshot.stools[entry.stool] === null) specs[entry.stool] = leftBowl(entry);
     return specs;
   }
 
@@ -635,7 +703,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       const pose = own ? loco.pose : (client?.sample?.(guest.id, now) ?? guest);
       const position = actor.rig.object.position;
       let lookTarget = null;
-      if (SEATED(guest) && snapshot?.owner?.guestId === guest.id) lookTarget = owner.rig.bones.Head.getWorldPosition(scratch);
+      if (SEATED(guest) && (snapshot?.owner?.guestId === guest.id || owner.view.talkingTo === guest.id))
+        lookTarget = owner.rig.bones.Head.getWorldPosition(scratch);
       actor.sync(guest, pose, dt, t, {
         cover: world.coverAt(position.x, position.z),
         firstPerson: own && firstPerson,
@@ -663,9 +732,18 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         };
       },
       dt,
+      {
+        now: serverNow(),
+        stack: joined && !newRoom ? (snapshot.stack ?? 0) : null,
+        owner: owner.position,
+        camera,
+        closeUp: mode === "bowl" && mine ? mine.stool : null,
+      },
     );
 
+    if (joined) newRoom = false;
     if (seated) bowls.get(mine.stool)?.setSteam?.(mode !== "glance");
+    if ((mode === "bowl") !== local.closeUp) hud.setCloseUp((local.closeUp = mode === "bowl"));
     board.setActive(mode === "seat" && mine?.visit.phase === "menu");
     board.setHover(local.hover);
     board.setSelected(mine && mine.visit.phase !== "street" ? mine.visit.dish : null);
@@ -702,6 +780,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     director.update(dt, t, sceneView);
 
     const focus = sceneView.avatar.position;
+    followSky(dt);
     world.update(dt, t, focus, mode === "bowl" ? sceneView.bowl : null);
     materials.update(dt, t);
     weather.update(dt, t);
@@ -723,7 +802,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         stride: (mine && actors.get(mine.id)?.stride) || 1,
       }),
     );
-    dripTimer -= dt;
+    if (local.started) audio.setRadio({ now: serverNow() });
+    dripTimer -= dt * skySound.drips;
     if (dripTimer <= 0 && world.dripPoints.length) {
       dripTimer = 0.9 + Math.random() * 2.6;
       const point = world.dripPoints[Math.floor(Math.random() * world.dripPoints.length)];
@@ -793,8 +873,21 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     start,
     act,
     setPreview,
-    say(index) {
-      client?.say(index);
+    /** Says a greeting by number or a typed line. False when it could not be sent. */
+    say(said) {
+      const sent = client?.say(said) ?? false;
+      if (!sent) hud.toast(REFUSAL.connecting);
+      return sent;
+    },
+    /** Stops showing what a guest says, for this viewer, until the page is left. */
+    hide(guestId) {
+      if (!guestId || guestId === client?.id || hidden.has(guestId)) return;
+      hidden.add(guestId);
+      actors.get(guestId)?.hush();
+      hud.dropLines(guestId);
+      const line = hushed(names.get(guestId));
+      hud.toast(line);
+      hud.announce(line);
     },
     world,
     materials,
@@ -828,6 +921,13 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       return local;
     },
     serverNow,
+    /** The sky as it is shown now, with what is falling against the tier's particle budget. */
+    get sky() {
+      return { ...sky, cover: snowCover, line: skyLine, falling: weather.counts };
+    },
+    get radio() {
+      return audio.radio;
+    },
     dispose() {
       client?.close();
       engine.canvas.removeEventListener("webglcontextrestored", onContextRestored);

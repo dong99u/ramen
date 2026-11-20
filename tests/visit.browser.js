@@ -1,5 +1,7 @@
 // End-to-end visit against the built app: two desktop browsers and one
-// phone-sized browser share a room, walk in, sit, order, eat and leave.
+// phone-sized browser share a room, walk in, sit, order, eat and leave. The
+// guest who leaves comes back as a new guest, finds the bowl still on the
+// counter, and sits where it stands.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -12,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dishById, fullBowl } from "../shared/dishes.js";
+import { OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
 
 const contract = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
 
@@ -179,6 +182,21 @@ async function teleport(page, x, z) {
 }
 
 const act = (page, label) => page.locator("#bar-actions").getByRole("button", { name: label });
+/** The cart pill as the guest reads it: a narrow screen leaves out the long parts. */
+const pillSays = (page, text) =>
+  until(page, (wanted) => document.querySelector("#guests-text").innerText === wanted, text, {
+    what: `알림 칸 "${text}"`,
+  });
+const newsSeen = (page) => page.evaluate(() => window.__game.events.filter((e) => e.kind === "news"));
+const remainingOf = (page, id) =>
+  page.evaluate((guestId) => window.__game.state.guests.find((g) => g.id === guestId).visit.remaining, id);
+/** A line in the log of what was said, as the guest reads it: "이름 말". */
+const logLine = (page, name, text) =>
+  page.locator("#log li").filter({ hasText: `${name} ${text}` });
+const heardSaid = (page, id, text) =>
+  until(page, ([from, said]) => window.__game.events.some((e) => e.kind === "said" && e.id === from && e.text === said), [id, text], {
+    what: `"${text}" 도착`,
+  });
 
 async function everyoneSees(what, fn, arg) {
   for (const page of guests.filter((item) => !item.isClosed()))
@@ -213,28 +231,80 @@ try {
   const a = await openGuest("데스크톱 A", desktop, { meterAudio: true });
   await enter(a, "동규", "a", 0);
   await until(a, () => window.outputSignal?.(), null, { what: "빗소리 출력" });
+  await until(a, () => window.__game.game.radio?.level > 0.0001, null, { what: "라디오 음악 출력" });
   await a.getByRole("button", { name: "소리 끄기" }).click();
   await until(a, () => !window.outputSignal(), null, { what: "음소거" });
+  await until(a, () => window.__game.game.radio.level < 0.00001, null, { what: "라디오 음소거" });
   await a.getByRole("button", { name: "소리 켜기" }).click();
   await until(a, () => window.outputSignal(), null, { what: "소리 다시 켜기" });
   assert.equal((await state(a)).camera, "follow");
-  pass("로딩 100%, 시작 카드, 빗소리 출력과 음소거");
+  pass("로딩 100%, 시작 카드, 빗소리와 라디오 출력, 음소거");
 
   const b = await openGuest("데스크톱 B", desktop, { stallAudio: true });
   await enter(b, "하루", "b", 1);
   const c = await openGuest("휴대폰 C", phone);
   await enter(c, "민지", "d", 2);
   await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
-  for (const page of [a, b])
-    await page.getByText("골목 손님 3명", { exact: true }).waitFor();
-  assert.equal(await c.locator("#guests").getAttribute("aria-label"), "골목 손님 3명");
+  for (const page of [a, b]) await pillSays(page, "1번째 포장마차 · 3명");
+  await pillSays(c, "1번째 · 3명");
+  assert.match(
+    await c.locator("#guests").getAttribute("aria-label"),
+    /^1번째 포장마차 · 손님 3명 · 오늘 밤 포장마차 \d+곳$/,
+    "알림 칸은 화면 낭독기에 포장마차 번호와 손님 수, 골목의 포장마차 수를 말한다",
+  );
+  for (const page of [a, c])
+    await until(
+      page,
+      () => {
+        const lamps = [...document.querySelectorAll("#lamps .lamp")];
+        return (
+          lamps.length === 1 &&
+          lamps[0].classList.contains("mine") &&
+          lamps[0].style.getPropertyValue("--fill") === "0.50"
+        );
+      },
+      null,
+      { what: "포장마차가 하나면 등불도 하나, 여섯 자리 중 셋이 찬 밝기" },
+    );
+  assert.match(await a.locator("#alley-open").innerText(), /^오늘 밤 포장마차 \d+곳$/);
   assert.equal((await state(a)).status, "online");
   await settle(a);
   await shot(a, "01-alley-desktop");
   await shot(c, "01-alley-phone");
   pass("세 브라우저가 같은 방에 입장");
 
-  // 2. Walking in: keyboard, auto-walk, tap, touch stick.
+  // 2. Typing a line: every letter goes into the field and none of them is a game key.
+  await a.locator("#world").focus();
+  const stood = (await state(a)).pose;
+  await a.keyboard.press("Enter");
+  assert.equal(await a.evaluate(() => document.activeElement.id), "line-text", "Enter는 말 적는 칸을 연다");
+  await a.keyboard.type("wasd 반가워요 efqxm");
+  await sleep(400);
+  const typing = await state(a);
+  assert.deepEqual(
+    [typing.pose.x, typing.pose.z, typing.walking, typing.me.stool, typing.audio.muted],
+    [stood.x, stood.z, false, null, false],
+    "글을 적는 동안에는 걷기, 앉기, 자동 걷기, 음소거 단축키가 듣지 않는다",
+  );
+  assert.equal(await a.locator("#line-text").inputValue(), "wasd 반가워요 efqxm");
+  await a.keyboard.press("Enter");
+  for (const page of [b, c]) {
+    await heardSaid(page, a.guestId, "wasd 반가워요 efqxm");
+    await logLine(page, "동규", "wasd 반가워요 efqxm").waitFor();
+    assert.ok((await state(page)).bubbles >= 1, "적은 말은 3D 말풍선으로도 보인다");
+  }
+  await logLine(a, "나", "wasd 반가워요 efqxm").waitFor();
+  assert.equal(await a.evaluate(() => document.activeElement.id), "world", "보낸 뒤에는 다시 게임 화면이 키를 받는다");
+  assert.ok(await a.locator("#say").isHidden(), "보낸 뒤에는 칸이 접힌다");
+  await a.keyboard.press("KeyT");
+  await a.keyboard.type("보내지 않은 말");
+  await a.keyboard.press("Escape");
+  assert.ok(await a.locator("#say").isHidden(), "Esc는 칸을 닫는다");
+  await a.locator("#line-text").evaluate((field) => (field.value = ""));
+  await shot(c, "01-typed-line-phone");
+  pass("키보드로 적은 말이 다른 손님의 말풍선과 대화 기록에 뜨고, 적는 동안 손님은 움직이지 않음");
+
+  // Walking in: keyboard, auto-walk, tap, touch stick.
   const startZ = (await state(a)).pose.z;
   await a.locator("#world").focus();
   await a.keyboard.down("KeyW");
@@ -425,31 +495,119 @@ try {
   await shot(c, "08-served-phone");
   pass("주인이 주문 순서대로 조리하고, 나르고, 내려놓음");
 
-  // 5. Greetings.
+  // 5. Greetings. A seated neighbour within two stools turns their head to the guest who speaks.
   assert.ok(await a.locator("#chips").isHidden(), "인사말은 인사 버튼을 누르기 전에는 접혀 있어야 한다");
+  const looker = [c, b].find((page) => Math.abs(seats[page.guestId] - stoolA) <= 2);
+  assert.ok(looker, "A에게서 두 자리 안에 앉은 손님이 있어야 한다");
+  await until(
+    a,
+    (id) => {
+      const actor = window.__game.game.actors.get(id);
+      const { eating, busy, sinceGlance } = actor.gaze;
+      return !eating && !busy && sinceGlance >= 4 && Math.abs(actor.headTurn.yaw) < 0.05;
+    },
+    looker.guestId,
+    { what: "옆자리 손님이 가만히 앉아 있음" },
+  );
   await a.getByRole("button", { name: "인사" }).click();
   await a.locator("#chips").getByRole("button", { name: "맛있게 드세요!" }).click();
   assert.ok(await a.locator("#chips").isHidden(), "인사를 건넨 뒤에는 다시 접혀야 한다");
+  await until(a, (id) => Math.abs(window.__game.game.actors.get(id).headTurn.yaw) > 0.3, looker.guestId, {
+    timeout: 8000,
+    what: "옆자리 손님이 인사하는 손님 쪽으로 고개를 돌림",
+  });
+  await until(a, (id) => Math.abs(window.__game.game.actors.get(id).headTurn.yaw) < 0.05, looker.guestId, {
+    timeout: 12000,
+    what: "돌린 고개가 제자리로 돌아옴",
+  });
   for (const page of [b, c]) {
-    await until(
-      page,
-      (id) => window.__game.events.some((e) => e.kind === "said" && e.id === id && e.text === "맛있게 드세요!"),
-      a.guestId,
-      { what: "인사 도착" },
-    );
-    await page.locator("#toast.show").filter({ hasText: "동규: 맛있게 드세요!" }).waitFor();
+    await heardSaid(page, a.guestId, "맛있게 드세요!");
+    await logLine(page, "동규", "맛있게 드세요!").waitFor();
   }
   assert.ok((await state(b)).bubbles >= 1, "인사는 3D 말풍선으로도 보인다");
   await c.getByRole("button", { name: "인사" }).tap();
   await c.locator("#chips").getByRole("button", { name: "안녕하세요!" }).tap();
-  await a.locator("#toast.show").filter({ hasText: "민지: 안녕하세요!" }).waitFor();
-  pass("인사가 다른 손님에게 도착");
+  await logLine(a, "민지", "안녕하세요!").waitFor();
+  pass("인사가 다른 손님에게 도착하고, 옆자리 손님이 고개를 돌렸다가 되돌림");
+
+  // A typed line at the counter: Space is a letter, not a bite. The phone sends with its button.
+  await a.locator("#world").focus();
+  await a.keyboard.press("Enter");
+  await a.keyboard.type("국물이 진하네요 씨발 ");
+  await a.keyboard.press("Enter");
+  for (const page of [b, c]) await logLine(page, "동규", "국물이 진하네요 **").waitFor();
+  assert.equal(await remainingOf(a, a.guestId), fullBowl, "말에 든 빈칸은 한입 먹기가 아니다");
+
+  await c.getByRole("button", { name: "인사" }).tap();
+  const field = c.locator("#line-text");
+  await field.tap();
+  assert.equal(await field.evaluate((el) => getComputedStyle(el).fontSize), "16px", "휴대폰이 화면을 확대하지 않는 글자 크기");
+  await c.keyboard.type("저는 미소 버터 라멘이에요");
+  const fieldBox = await field.boundingBox();
+  assert.ok(
+    fieldBox.y >= 0 && fieldBox.y + fieldBox.height < 844 / 2,
+    "말 적는 칸은 화면 위쪽 절반에 있어 자판에 가리지 않는다",
+  );
+  await shot(c, "08-typing-phone");
+  await c.getByRole("button", { name: "보내기" }).tap();
+  for (const page of [a, b]) await logLine(page, "민지", "저는 미소 버터 라멘이에요").waitFor();
+  await logLine(c, "나", "저는 미소 버터 라멘이에요").waitFor();
+  assert.ok(await c.locator("#say").isHidden(), "휴대폰에서도 보낸 뒤에는 칸이 접힌다");
+  await until(c, () => window.__game.state.camera === "bowl" && !window.__game.state.blending, null, {
+    what: "C의 그릇 클로즈업",
+  });
+  assert.ok(
+    await c.evaluate(() => {
+      const log = document.querySelector("#log").getBoundingClientRect();
+      const bowl = window.__game.locate("bowl", window.__game.state.me.stool);
+      return log.bottom < bowl.y - 60;
+    }),
+    "대화 기록은 클로즈업의 그릇을 가리지 않는다",
+  );
+  await shot(a, "08-typed-line-desktop");
+  await shot(c, "08-typed-line-phone");
+
+  // Hiding a guest is this viewer's own: B stops seeing C's words, A still sees them.
+  await logLine(b, "민지", "저는 미소 버터 라멘이에요").getByRole("button").first().click();
+  await b.getByRole("button", { name: "이 손님 말 숨기기" }).click();
+  await b.locator("#toast.show").filter({ hasText: "민지 님의 말을 숨겼어요." }).waitFor();
+  assert.equal(await b.locator("#log li").filter({ hasText: "민지" }).count(), 0, "숨긴 손님의 말은 기록에서도 사라진다");
+  await c.getByRole("button", { name: "인사" }).tap();
+  await c.locator("#chips").getByRole("button", { name: "따뜻하네요." }).tap();
+  await logLine(a, "민지", "따뜻하네요.").waitFor();
+  await until(
+    b,
+    (id) => window.__game.events.filter((e) => e.kind === "said" && e.id === id).at(-1)?.text === null,
+    c.guestId,
+    { what: "숨긴 손님의 말은 글 없이 도착" },
+  );
+  await sleep(300);
+  assert.equal(await b.locator("#log li").filter({ hasText: "민지" }).count(), 0, "숨긴 뒤의 말도 보이지 않는다");
+
+  // Sixty letters can be sixty of the widest ones. The log shows three rows of them and keeps off the bowl and the buttons.
+  const wide = "\ufdfd".repeat(60);
+  await a.locator("#world").focus();
+  await a.keyboard.press("Enter");
+  await a.keyboard.insertText(wide);
+  await a.keyboard.press("Enter");
+  for (const page of [b, c]) {
+    await heardSaid(page, a.guestId, wide);
+    const entry = await logLine(page, "동규", wide).boundingBox();
+    assert.ok(entry && entry.height < 90, `${page.label}: 넓은 글자 60자도 기록에서는 세 줄까지만 보인다 (${entry?.height}px)`);
+  }
+  const covered = await c.evaluate(() => {
+    const log = document.querySelector("#log").getBoundingClientRect();
+    const bowl = window.__game.locate("bowl", window.__game.state.me.stool);
+    const button = document.querySelector("#bar-actions button").getBoundingClientRect();
+    const under = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
+    return { log: log.bottom, limit: innerHeight * 0.4 + log.top, bowl: bowl.y, button: Boolean(under?.closest("#log")) };
+  });
+  assert.ok(covered.log < covered.bowl - 60, `넓은 글자로 채운 말도 클로즈업의 그릇을 가리지 않는다 ${JSON.stringify(covered)}`);
+  assert.ok(covered.log <= covered.limit + 1 && !covered.button, `대화 기록은 화면 위쪽에 머물고 버튼을 덮지 않는다 ${JSON.stringify(covered)}`);
+  await shot(c, "08-wide-line-phone");
+  pass("자리에서 적은 말이 가려져 전해지고, 휴대폰은 보내기 버튼으로 말하고, 숨긴 손님의 말은 그 손님에게만 보이지 않고, 넓은 글자로 채운 말은 세 줄로 줄어듦");
 
   // 6. Eating. B's sound files never arrive.
-  const remainingOf = (page, id) =>
-    page.evaluate((guestId) => window.__game.state.guests.find((g) => g.id === guestId).visit.remaining, id);
-  const bowlOf = (page, stool) => page.evaluate((s) => window.__game.state.bowls[s]?.remaining, stool);
-
   await a.locator("#world").focus();
   await a.keyboard.press("Space");
   await until(a, () => window.__game.state.me.visit.remaining === 4, null, { what: "A 한입" });
@@ -492,6 +650,7 @@ try {
   });
 
   assert.deepEqual((await state(b)).audio.loaded, [], "B의 음원 다운로드는 멈춰 있어야 한다");
+  assert.equal(await game(b, () => window.__game.game.radio.song), null, "B의 라디오는 곡을 받지 못해 조용해야 한다");
   const seen = [await remainingOf(a, b.guestId)];
   for (let bite = 1; bite <= fullBowl; bite++) {
     const button = act(b, bite === fullBowl ? "국물까지 마시기" : "한입 먹기");
@@ -542,6 +701,29 @@ try {
   );
   await sleep(3200);
   await shot(b, "11-finished-desktop");
+
+  // 사장님의 전언: once, to the guest who has just finished, and everyone seated sees it.
+  for (const page of [a, b, c])
+    await until(page, () => window.__game.events.some((e) => e.kind === "news"), null, {
+      what: "사장님의 전언",
+    });
+  const [firstNews] = await newsSeen(b);
+  const firstLine = OWNER_LINE.news(firstNews);
+  assert.ok(firstLine, `전언 "${firstNews.topic}"에 문장이 있어야 한다`);
+  // A server that is already running has a night behind it: its owner may have spoken earlier,
+  // to another guest and about something else. Only a fresh server fixes who hears what, and when.
+  if (!deployed) {
+    assert.equal(firstNews.id, b.guestId, "전언은 방금 다 먹은 손님에게 건넨다");
+    assert.equal(firstLine, "오늘 밤 골목에서 3그릇 나갔어요.");
+    for (const page of [a, b, c]) {
+      await until(page, (text) => window.__game.state.ownerView.said?.text === text, firstLine, {
+        what: "전언 말풍선",
+      });
+      assert.ok((await state(page)).bubbles >= 1, "전언은 사장님의 말풍선으로 보인다");
+      assert.equal((await newsSeen(page)).length, 1, `${page.label}: 전언은 한 번만 온다`);
+    }
+  }
+  await shot(b, "11-owner-news-desktop");
   pass("음원 다운로드가 멈춰도 다섯 입을 모두 먹고, 옆자리 손님이 앉아 먹는 모습과 줄어드는 그릇(5→0)을 봄");
 
   await a.keyboard.press("KeyQ");
@@ -556,7 +738,12 @@ try {
     await until(page, (stool) => window.__game.state.stools[stool] === null, stoolB, {
       what: "빈 자리",
     });
-    assert.equal(await bowlOf(page, stoolB), undefined, "떠난 손님의 그릇은 치워진다");
+    await until(page, (stool) => window.__game.state.bowls[stool]?.left, stoolB, { what: "남겨진 그릇" });
+    assert.deepEqual(
+      (await state(page)).bowls[stoolB],
+      { dish: "kimchi", remaining: 0, left: true, away: false, caption: null },
+      "떠난 손님의 빈 그릇은 자리에 남는다",
+    );
   }
   await settle(b);
   await sleep(1200);
@@ -566,13 +753,132 @@ try {
     await until(page, () => window.__game.state.guests.length === 2, null, { what: "손님 두 명" });
     assert.ok(await page.evaluate((id) => window.__game.events.some((e) => e.kind === "left" && e.id === id), b.guestId));
   }
-  await a.getByText("골목 손님 2명", { exact: true }).waitFor();
-  pass("일어서면 모두에게 자리가 비고, 떠나면 손님 수가 줄어듦");
+  await pillSays(a, "1번째 포장마차 · 2명");
+  pass("일어서면 모두에게 자리가 비고 그릇은 남으며, 떠나면 손님 수가 줄어듦");
 
-  // 8. Phone layout and health.
+  // 8. 식지 않은 자리: the next guest finds the bowl, sits there, and the owner clears it.
+  const d = b;
+  await d.goto(url + "/" + query);
+  await enter(d, "새벽", "c", 3);
+  await until(d, (stool) => window.__game.state.bowls[stool]?.left, stoolB, {
+    what: "새 손님이 남겨진 그릇을 본다",
+  });
+  // On a server with a night behind it a bowl from another cart may already have been set
+  // down here and washed, so the stack is counted from where this cart stands now.
+  assert.deepEqual(
+    (await d.evaluate(() => window.__game.game.snapshot.left))
+      .filter((bowl) => !deployed || !bowl.away)
+      .map((bowl) => [bowl.stool, bowl.dish, bowl.remaining, bowl.away]),
+    [[stoolB, "kimchi", 0, false]],
+  );
+  const washed = await d.evaluate(() => window.__game.game.snapshot.stack);
+  if (!deployed) assert.equal(washed, 0, "아직 씻은 그릇이 없다");
+  assert.equal(await d.evaluate(() => window.__game.game.bowls.stack.count), washed, "그릇 탑은 방의 수와 같다");
+  const leftAt = contract.world.stoolX[stoolB];
+  await teleport(d, leftAt, 2.7);
+  await settle(d);
+  await sleep(600);
+  await shot(d, "13-left-bowl-desktop");
+  await teleport(d, leftAt, 1.9);
+  // What the live region holds at the end of each frame: only that can be read out.
+  await d.evaluate(() => {
+    const region = document.querySelector("#announce");
+    window.spokenLines = [];
+    const sample = () => {
+      const text = region.textContent;
+      if (text && text !== window.spokenLines.at(-1)) window.spokenLines.push(text);
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await act(d, "앉기").click();
+  await until(d, (stool) => window.__game.state.me.stool === stool, stoolB, { what: "남겨진 그릇 자리에 앉기" });
+  for (const page of [a, c, d]) {
+    const cleared = await until(
+      page,
+      (id) => window.__game.events.find((e) => e.kind === "cleared" && e.id === id),
+      d.guestId,
+      { what: "그릇을 치움" },
+    );
+    assert.deepEqual(
+      [cleared.stool, cleared.dish, cleared.remaining, cleared.away, cleared.by, cleared.stack],
+      [stoolB, "kimchi", 0, false, "sit", washed + 1],
+    );
+    await until(page, () => window.__game.state.ownerView.said?.kind === "clearing", null, {
+      what: "치워 드릴게요",
+    });
+  }
+  assert.equal((await state(a)).ownerView.said.text, "치워 드릴게요.");
+  await d.locator("#toast.show").filter({ hasText: WARM_SEAT }).waitFor();
+  await until(
+    d,
+    (lines) => lines.every((line) => window.spokenLines.some((text) => text.includes(line))),
+    [`내가 ${stoolB + 1}번 자리에 앉았어요.`, "사장님: 치워 드릴게요.", WARM_SEAT],
+    { timeout: 5000, what: "앉은 자리, 사장님의 말, 따뜻한 자리 안내가 모두 화면 낭독기에 남음" },
+  );
+  await until(d, () => window.__game.state.ownerView.clip === "wipe", null, { what: "사장님의 행주질" });
+  await shot(d, "14-clearing-left-bowl-desktop");
+  for (const page of [a, c, d])
+    await until(
+      page,
+      ({ want, live }) => {
+        const game = window.__game.game;
+        const stack = game.bowls.stack;
+        return (
+          game.snapshot.stack === want &&
+          game.snapshot.left.filter((bowl) => !live || !bowl.away).length === 0 &&
+          stack.count === want &&
+          stack.drawn === Math.min(want, stack.cap ?? want) &&
+          stack.leaving.length === 0
+        );
+      },
+      { want: washed + 1, live: Boolean(deployed) },
+      { what: `그릇 탑에 한 그릇 더 (${page.label})` },
+    );
+  for (const page of [a, c])
+    assert.equal((await state(page)).bowls[stoolB], null, "치운 자리에는 그릇이 없다");
+  await pillSays(a, "1번째 포장마차 · 3명");
+  pass("새 손님이 남겨진 그릇을 보고 앉자 사장님이 치워 그릇 탑에 올림");
+
+  const told = await until(
+    d,
+    (id) => window.__game.events.find((e) => e.kind === "news" && e.id === id),
+    d.guestId,
+    { timeout: 45000, what: "새 손님에게 건네는 전언" },
+  );
+  const toldLine = OWNER_LINE.news(told);
+  assert.ok(toldLine, `전언 "${told.topic}"에 문장이 있어야 한다`);
+  if (!deployed) assert.match(toldLine, /전에 얼큰 김치 라멘 드신 분이 다녀가셨어요\.$/);
+  await until(d, (text) => window.__game.state.ownerView.said?.text === text, toldLine, {
+    what: "새 손님이 보는 전언 말풍선",
+  });
+  await shot(d, "15-news-for-the-next-guest-desktop");
+  assert.equal((await newsSeen(d)).length, 1, "새 손님도 전언을 한 번만 듣는다");
+  await until(a, () => window.__game.events.filter((e) => e.kind === "news").length === 2, null, {
+    what: "먼저 온 손님도 두 번째 전언을 봄",
+  });
+  assert.notEqual((await newsSeen(a))[0].topic, told.topic, "같은 소식을 연달아 말하지 않는다");
+  pass(`사장님의 전언: "${firstLine}" 다음에 "${toldLine}"`);
+
+  // 9. Phone layout and health.
   assert.ok(
     await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     "휴대폰 화면이 가로로 넘치면 안 된다",
+  );
+  const topBar = await c.evaluate(() => {
+    const boxes = [...document.querySelectorAll("#tools > *")].map((el) => el.getBoundingClientRect());
+    return {
+      rows: new Set(boxes.map((box) => Math.round(box.top))).size,
+      left: Math.min(...boxes.map((box) => box.left)),
+      right: Math.max(...boxes.map((box) => box.right)),
+      brand: document.querySelector(".brand").getBoundingClientRect().right,
+      width: innerWidth,
+    };
+  });
+  assert.equal(topBar.rows, 1, "휴대폰 위쪽 줄은 한 줄이어야 한다");
+  assert.ok(
+    topBar.left >= topBar.brand && topBar.right <= topBar.width,
+    `등불 줄이 있어도 위쪽 줄은 화면 안에 있어야 한다 ${JSON.stringify(topBar)}`,
   );
   for (const page of [a, c]) {
     const stats = await page.evaluate(() => window.__game.stats());

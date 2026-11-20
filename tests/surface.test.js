@@ -17,6 +17,7 @@ const filesUnder = (directory) =>
 const sources = [
   ...["src", "shared", "scripts", "dev"].flatMap(filesUnder),
   "room.js",
+  "alley.js",
   "server.js",
   "index.html",
 ].filter((path) => /\.(m?js|html)$/.test(path) && !path.endsWith(".test.js"));
@@ -51,6 +52,7 @@ const modules = [
   "shared/room-core.js",
   "shared/protocol.js",
   "room.js",
+  "alley.js",
   "src/net/room-client.js",
 ];
 
@@ -96,6 +98,7 @@ test("방 연결이 내놓는 것은 약속한 인터페이스뿐이다", (t) =>
   t.after(() => client.close());
   assert.deepEqual(Object.keys(client).sort(), [
     "act",
+    "alley",
     "close",
     "id",
     "move",

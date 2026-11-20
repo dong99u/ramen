@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-visual"
     />
     <meta name="theme-color" content="#0b0e18" />
     <meta
@@ -32,11 +32,15 @@
       <header id="top">
         <div class="brand">
           <img src="/lantern.svg" alt="" />
-          <div><strong>밤비 라멘</strong><small>비 오는 겨울밤 · −1°C</small></div>
+          <div><strong>밤비 라멘</strong><small id="sky">비 오는 겨울밤 · −1°C</small></div>
         </div>
         <div class="top-tools" id="tools" hidden>
-          <span class="pill" id="guests" role="status">골목 연결 중</span>
-          <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="chips">
+          <span class="pill" id="guests" role="status" aria-label="골목 연결 중">
+            <span class="pill-text" id="guests-text">골목 연결 중</span>
+            <span class="lamps" id="lamps" aria-hidden="true"></span>
+            <small class="alley-open" id="alley-open" hidden></small>
+          </span>
+          <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="say">
             <i data-i="message"></i><span>인사</span>
           </button>
           <button class="tool" id="invite" aria-label="초대 링크 복사">
@@ -93,7 +97,26 @@
         <small class="fine">버튼을 누르면 빗소리가 켜져요.</small>
       </form>
 
-      <div id="chips" role="group" aria-label="다른 손님에게 인사" hidden></div>
+      <div id="talk">
+        <section id="say" aria-label="다른 손님에게 말하기" hidden>
+          <div id="chips" role="group" aria-label="인사말"></div>
+          <form id="line" autocomplete="off">
+            <input
+              id="line-text"
+              name="line"
+              type="text"
+              aria-label="하고 싶은 말"
+              placeholder="하고 싶은 말을 적어 보세요"
+              enterkeyhint="send"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <small id="line-count" aria-hidden="true"></small>
+            <button id="line-send" type="submit" aria-label="보내기"><i data-i="send"></i></button>
+          </form>
+        </section>
+        <ol id="log" aria-label="방금 나눈 말"></ol>
+      </div>
 
       <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
 

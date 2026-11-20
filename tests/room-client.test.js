@@ -8,12 +8,14 @@ import { connectRoom, phrases } from "../src/net/room-client.js";
 import { fullBowl } from "../shared/dishes.js";
 import { stoolSpots } from "../shared/room-core.js";
 
+const quiet = { newsMs: 600000, mealNewsMs: 600000 };
 const fast = {
   cookMs: 120,
   serveMs: 40,
   greetMs: 40,
   biteMs: 30,
   sayMs: 20,
+  ...quiet,
 };
 const tuning = {
   offlineAfterMs: 250,
@@ -35,7 +37,12 @@ async function freePort() {
 
 async function openCart(t, { port = 0, ...options } = {}) {
   const server = createServer();
-  const rooms = attachRoom(server, { rules: fast, graceMs: 5000, ...options });
+  const rooms = attachRoom(server, {
+    rules: fast,
+    graceMs: 5000,
+    alleyMs: 40,
+    ...options,
+  });
   server.listen(port, "127.0.0.1");
   await once(server, "listening");
   let stopped = false;
@@ -124,6 +131,11 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
   assert.deepEqual(a.client.state.stools, Array(6).fill(null));
   assert.equal(a.client.state.owner.mode, "idle");
   assert.equal(a.client.sample("nobody"), null);
+  assert.equal(a.client.alley, null);
+  assert.deepEqual(a.client.state.left, []);
+  assert.equal(a.client.state.stack, 0);
+  const alleys = [];
+  a.client.on("alley", (alley) => alleys.push(alley));
 
   await a.status("online");
   assert.match(a.client.id, /^[a-z0-9]{8,16}$/);
@@ -135,8 +147,21 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
     "stools",
     "owner",
     "queue",
+    "left",
+    "stack",
     "serverTime",
   ]);
+  assert.deepEqual(a.client.alley, {
+    cart: 1,
+    chain: [{ cart: 1, guests: 1 }],
+    capacity: 6,
+    open: 1,
+    bowls: 0,
+    yesterday: 0,
+    top: null,
+    night: a.client.alley.night,
+  });
+  assert.deepEqual(alleys, [a.client.alley], "입장할 때 한 번 알린다");
   assert.equal(a.me().name, "하루");
   assert.deepEqual(a.me().look, look);
   assert.deepEqual(a.me().visit, { phase: "street", dish: "shoyu", remaining: 5 });
@@ -149,6 +174,8 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
   const joined = await a.event("joined", 1, b.client.id);
   assert.equal(joined.name, "유키");
   assert.equal(a.client.state.guests.length, 2);
+  await a.until(() => a.client.alley.chain[0].guests === 2, "등불이 밝아진다");
+  assert.equal(alleys.at(-1), a.client.alley);
 
   let muted = 0;
   const off = b.client.on("event", () => {
@@ -199,13 +226,78 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
   assert.equal(said.phrase, 1);
   assert.equal(said.text, phrases[1]);
 
+  assert.equal(a.client.say("  국물이   진하네요 "), true);
+  const typed = await b.event("said", 2, a.client.id);
+  assert.deepEqual([typed.phrase, typed.text], [null, "국물이 진하네요"], "적은 말은 다듬어져 옆 손님에게 들린다");
+  assert.equal((await a.event("said", 2, a.client.id)).text, typed.text, "말한 손님도 같은 글을 받는다");
+
   a.client.act("fly");
   a.client.act("stand");
-  await b.event("stood", 1, a.client.id);
+  const stood = await b.event("stood", 1, a.client.id);
+  assert.deepEqual(
+    b.client.state.left,
+    [{ stool: 2, dish: "kimchi", remaining: 0, at: stood.t, away: false }],
+    "일어선 자리에 빈 그릇이 남는다",
+  );
+  await b.until(() => b.client.alley.bowls === 1, "오늘 밤 나간 그릇");
+  assert.deepEqual(b.client.alley.top, { dish: "kimchi", count: 1 });
   a.client.close();
   await b.event("left", 1, a.client.id);
   assert.equal(b.client.state.guests.length, 1);
   assert.deepEqual(b.client.state.stools, Array(6).fill(null));
+});
+
+/** A socket whose next `pong` is handed over `hold.ms` late, as on a link that stalls for a moment. */
+function stallingSocket(hold) {
+  return class {
+    constructor(address) {
+      const real = new WebSocket(address);
+      this.real = real;
+      real.onopen = () => this.onopen?.();
+      real.onclose = (event) => this.onclose?.(event);
+      real.onerror = () => this.onerror?.();
+      real.onmessage = (event) => {
+        const late = hold.ms > 0 && JSON.parse(event.data).type === "pong" ? hold.ms : 0;
+        if (!late) return this.onmessage?.(event);
+        hold.ms = 0;
+        hold.held += 1;
+        setTimeout(() => {
+          this.onmessage?.(event);
+          hold.passed += 1;
+        }, late);
+      };
+    }
+    send(text) {
+      this.real.send(text);
+    }
+    close() {
+      this.real.close();
+    }
+  };
+}
+
+test("늦게 도착한 pong 하나가 서버 시계를 밀지 않는다", async (t) => {
+  const cart = await openCart(t);
+  const hold = { ms: 0, held: 0, passed: 0 };
+  const p = player(t, {
+    room: "clock",
+    url: cart.url,
+    WebSocket: stallingSocket(hold),
+    tuning: { ...tuning, pingMs: 400 },
+  });
+  await p.status("online");
+  const off = () => Math.abs(p.client.serverNow() - Date.now());
+  await p.until(() => off() < 40, "서버 시계와 맞음");
+  await sleep(500);
+  assert.ok(off() < 40, `평소에는 서버 시계와 맞는다 (${off()}ms)`);
+
+  // Held 650 ms, it lands between two pings, so nothing else corrects the clock for a while.
+  hold.ms = 650;
+  await p.until(() => hold.passed === 1, "붙잡아 둔 pong이 늦게 도착");
+  assert.ok(off() < 40, `650ms 늦은 pong은 시계를 325ms 밀지 못한다 (${off()}ms)`);
+  await sleep(500);
+  assert.ok(off() < 40, `그 뒤의 pong으로는 계속 맞춘다 (${off()}ms)`);
+  assert.equal(p.client.status, "online");
 });
 
 test("걷는 손님의 위치는 12Hz로 보내지고 받는 쪽에서 매끄럽게 이어진다", async (t) => {
@@ -303,6 +395,7 @@ test("연결이 잠깐 끊겨도 같은 방, 같은 자리로 돌아온다", asy
 test("서버가 없으면 혼자서도 방문 전체를 끝까지 할 수 있다", async (t) => {
   const port = await freePort();
   const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "solo" });
+  assert.equal(p.client.say("아직 아무도 없어요"), false, "들을 방이 아직 없으면 말은 가지 않는다");
   await p.status("offline");
   assert.deepEqual(p.statuses, ["connecting", "offline"]);
   assert.match(p.client.id, /^[a-z0-9]{8,16}$/);
@@ -329,10 +422,23 @@ test("서버가 없으면 혼자서도 방문 전체를 끝까지 할 수 있다
   await p.event("finished");
   p.client.say(0);
   assert.equal((await p.event("said")).text, phrases[0]);
+  assert.equal(p.client.say(" 혼자 하는 말 씨발 "), true);
+  assert.deepEqual(
+    (({ id, phrase, text }) => [id, phrase, text])(await p.event("said", 2)),
+    [p.client.id, null, "혼자 하는 말 **"],
+    "혼자여도 내 말은 같은 규칙으로 다듬어져 내 말풍선이 된다",
+  );
   p.client.act("stand");
   await p.event("stood");
   assert.deepEqual(p.client.state.stools, Array(6).fill(null));
   assert.equal(p.me().visit.phase, "street");
+  assert.deepEqual(
+    p.client.state.left.map(({ stool, dish, remaining, away }) => [stool, dish, remaining, away]),
+    [[3, "tantan", 0, false]],
+    "혼자서도 내 그릇은 자리에 남는다",
+  );
+  assert.equal(p.client.alley, null, "혼자 도는 방에는 골목 소식이 없다");
+  assert.deepEqual(p.of("news"), []);
 
   const noNetwork = player(t, {});
   assert.equal(noNetwork.client.status, "offline", "주소가 없으면 곧바로 혼자 논다");
@@ -423,10 +529,15 @@ test("서버가 식사 중에 재시작해도 혼자 이어 먹다가 다시 합
   a.client.act("order");
   await a.event("served");
   await a.eat(1);
+  await a.until(() => a.client.alley.bowls === 1, "오늘 밤 나간 그릇");
+  const alleys = [];
+  a.client.on("alley", (alley) => alleys.push(alley));
 
   await first.stop();
   await a.status("connecting");
   await a.status("offline");
+  assert.deepEqual(alleys, [null], "혼자가 되면 골목 소식도 비운다");
+  assert.equal(a.client.alley, null);
   assert.equal(a.client.id, id);
   assert.equal(a.me().stool, 4);
   assert.deepEqual(a.me().visit, { phase: "served", dish: "tonkotsu", remaining: 4 });
@@ -439,6 +550,12 @@ test("서버가 식사 중에 재시작해도 혼자 이어 먹다가 다시 합
   assert.equal(a.client.room, "restart");
   assert.equal(a.me().stool, 4);
   assert.deepEqual(a.me().visit, { phase: "served", dish: "tonkotsu", remaining: 3 });
+  assert.equal(alleys.at(-1), a.client.alley);
+  assert.deepEqual(
+    [a.client.alley.cart, a.client.alley.bowls],
+    [1, 0],
+    "기록 파일 없이 다시 뜬 서버는 오늘 밤을 처음부터 센다",
+  );
   assert.deepEqual(a.statuses, [
     "connecting",
     "online",
@@ -556,7 +673,7 @@ test("자리가 꽉 차서 옆 포장마차로 안내받은 손님은 그 사실
   const moved = await late.event("moved");
   assert.deepEqual(
     { ...moved, t: 0 },
-    { kind: "moved", id: late.client.id, from: "party", room: "party-2", t: 0 },
+    { kind: "moved", id: late.client.id, from: "party", room: "party-2", cart: 2, t: 0 },
   );
   assert.equal(late.client.room, "party-2");
   assert.equal(late.me().name, "늦은 친구", "알림은 새 방의 상태가 온 뒤에 온다");

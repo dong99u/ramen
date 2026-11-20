@@ -64,8 +64,25 @@ function propsUnder(root, radius, into) {
   return into;
 }
 
+/**
+ * How the noren answers a gust: the hem is a weight on a soft spring pushed
+ * `reach` metres downwind, so it swings out past that when the gust arrives,
+ * hangs out while it blows and swings back when it drops.
+ */
+const NOREN_KICK = { reach: 0.13, stiffness: 38, damping: 5.2 };
+
+/** +1 when the cloth's own normal points down the alley, the way the wind blows; -1 when it faces the cart. */
+function facesAlley(mesh) {
+  const normals = mesh.geometry.attributes.normal;
+  if (!normals) return 1;
+  mesh.updateWorldMatrix(true, false);
+  forward.fromBufferAttribute(normals, 0).transformDirection(mesh.matrixWorld);
+  return forward.z < 0 ? -1 : 1;
+}
+
 function swayNoren(mesh, uniforms) {
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const outward = facesAlley(mesh).toFixed(1);
   mesh.material = materials.map((source) => {
     if (source.userData.sways) return source;
     const material = source.clone();
@@ -85,12 +102,14 @@ function swayNoren(mesh, uniforms) {
       previous?.call(material, shader, renderer);
       shader.uniforms.uSwayTime = uniforms.time;
       shader.uniforms.uSwayGust = uniforms.gust;
+      shader.uniforms.uSwayKick = uniforms.kick;
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
           `#include <common>
            uniform float uSwayTime;
            uniform float uSwayGust;
+           uniform float uSwayKick;
            ${hemFromColor ? "attribute vec3 color;" : ""}`,
         )
         .replace(
@@ -99,11 +118,15 @@ function swayNoren(mesh, uniforms) {
            float hem = ${hemFromColor ? "color.r" : `clamp((${top} - position.y) / ${drop}, 0.0, 1.0)`};
            float swing = sin(uSwayTime * 1.7 + position.x * 2.4) * 0.6
                        + sin(uSwayTime * 3.1 + position.x * 5.7) * 0.4;
-           transformed += normal * swing * hem * hem * (0.02 + 0.05 * uSwayGust);`,
+           float flap = sin(uSwayTime * 9.3 + position.x * 13.0) * 0.5
+                      + sin(uSwayTime * 6.1 + position.x * 7.3) * 0.5;
+           transformed += normal * hem * hem * (swing * (0.02 + 0.05 * uSwayGust)
+                        + flap * 0.014 * uSwayGust * uSwayGust
+                        + ${outward} * uSwayKick * (0.85 + 0.3 * sin(position.x * 3.1 + 1.0)));`,
         );
     };
     const baseKey = source.customProgramCacheKey.bind(material);
-    material.customProgramCacheKey = () => baseKey() + "|noren-sway-" + hemFromColor;
+    material.customProgramCacheKey = () => baseKey() + "|noren-sway-" + hemFromColor + outward;
     material.side = THREE.DoubleSide;
     return material;
   });
@@ -179,7 +202,9 @@ export function assembleWorld({ engine, models, materials }) {
       dripPoints.push(node.getWorldPosition(new THREE.Vector3()));
   });
 
-  const sway = { time: { value: 0 }, gust: { value: 0 } };
+  const sway = { time: { value: 0 }, gust: { value: 0 }, kick: { value: 0 } };
+  let gust = 0;
+  let kickSpeed = 0;
   noren.traverse((node) => {
     if (node.isMesh) swayNoren(node, sway);
   });
@@ -249,9 +274,17 @@ export function assembleWorld({ engine, models, materials }) {
     shelter: { ...k },
     unknownMaterials: unknown,
     coverAt,
+    /** 0..1, the gust of this instant from the shared sky. */
+    setGust(value) {
+      gust = Math.min(1, Math.max(0, value));
+    },
     update(dt, t, focus, bowl = null) {
+      const step = Math.min(dt, 0.05);
       sway.time.value = t;
-      sway.gust.value = 0.5 + 0.5 * Math.sin(t * 0.37) * Math.sin(t * 0.11 + 1.3);
+      sway.gust.value = Math.min(1, 0.3 + 0.2 * Math.sin(t * 0.37) * Math.sin(t * 0.11 + 1.3) + 0.7 * gust);
+      kickSpeed +=
+        ((gust * NOREN_KICK.reach - sway.kick.value) * NOREN_KICK.stiffness - kickSpeed * NOREN_KICK.damping) * step;
+      sway.kick.value += kickSpeed * step;
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
       cullSmallProps(dt);
       adScreen.update(Date.now());

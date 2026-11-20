@@ -7,6 +7,12 @@
 //   node scripts/shots.mjs food-desktop-high food-phone-low     (every dish served and mid-bite on one tier)
 //   node scripts/shots.mjs food                                 (the four food runs: desktop and phone, high and low)
 //
+//   node scripts/shots.mjs weather-desktop-high weather-phone-low   (spawn, walk, cart, seat and bite under rain, sleet and snow)
+//   node scripts/shots.mjs weather                                  (both weather runs)
+//
+//   node scripts/shots.mjs alley   (a second cart, the owner's news, a typed line, the bowl left behind and the stack)
+//
+// WEATHER_KINDS=snow limits a weather run to those skies. SHOTS_OUT=/some/dir saves there instead of test-results/shots/.
 // FOOD_DISHES=tantan,kimchi limits a food run to those dishes. SHOTS_DPR=2 shoots the desktop at two device pixels
 // per CSS pixel, for looking closely at food.
 //
@@ -18,13 +24,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { dishIds, fullBowl } from "../shared/dishes.js";
+import { WEATHER_KINDS } from "../shared/weather.js";
 
-const out = fileURLToPath(new URL("../test-results/shots/", import.meta.url));
+const out = process.env.SHOTS_OUT
+  ? process.env.SHOTS_OUT.replace(/\/?$/, "/")
+  : fileURLToPath(new URL("../test-results/shots/", import.meta.url));
 mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "food", "perf"];
+const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -86,7 +95,13 @@ async function shot(page, name) {
   console.log(`SHOT ${page.tag}-${name}.jpg`);
 }
 
-async function open(tag, options, query) {
+/**
+ * The sky follows the clock, so two runs minutes apart would be shot and measured in different
+ * scenes. Every run that does not name a sky is held at full rain, the one the pictures were tuned at.
+ */
+const underOneSky = (query) => (/(^|&)weather=/.test(query) ? query : `${query}&weather=rain`);
+
+async function open(tag, options, query, base = url) {
   const context = await browser.newContext(options);
   const page = await context.newPage();
   page.tag = tag;
@@ -94,7 +109,7 @@ async function open(tag, options, query) {
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`${tag} console: ${message.text()}`);
   });
-  await page.goto(`${url}/?${query}`);
+  await page.goto(`${base}/?${underOneSky(query)}`);
   await until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, {
     timeout: 120000,
     what: "loading",
@@ -386,6 +401,109 @@ async function trio() {
   for (const page of [a, b, c]) await page.context().close();
 }
 
+async function eatBites(page, bites) {
+  for (let bite = 0; bite < bites; bite++) {
+    await until(page, () => window.__game.act("eat"), null, { what: "한입" });
+    await sleep(300);
+    await finishBite(page);
+  }
+}
+
+const logSays = (page, text) =>
+  until(page, (line) => document.querySelector("#log").innerText.includes(line), text, { what: `대화 기록 "${text}"` });
+
+/**
+ * The shared alley in one short run: a second cart and its lantern, the
+ * owner's news, a typed line with the field open on the phone, the bowl a
+ * guest leaves behind and the stack it ends on. It needs carts of two seats
+ * and short waits, so it runs on a server of its own.
+ */
+async function alley() {
+  const own = serve({ capacity: 2, cookMs: 2500, newsMs: 600, mealNewsMs: 1500, newsGapMs: 1500, clearMs: 9000 });
+  try {
+    const base = await own.url;
+    const room = `room=${roomCode()}&quality=`;
+    const a = await open("alley-desktop", DESKTOP, room + "high", base);
+    const b = await open("alley-phone", PHONE, room + "low", base);
+    const c = await open("alley-desktop-c", DESKTOP, room + "high", base);
+    await enter(a, "동규", "a", 0);
+    await enter(b, "민지", "d", 2);
+    await enter(c, "하루", "b", 1);
+    await start(a);
+    await start(b);
+    await start(c);
+    await until(c, () => window.__game.game.client.alley?.cart === 2, null, { what: "두 번째 포장마차" });
+    for (const page of [a, b, c])
+      await until(page, () => document.querySelectorAll("#lamps .lamp").length === 2, null, { what: "등불 두 개" });
+    await shot(c, "1-second-cart");
+    await shot(b, "1-two-lanterns");
+
+    await sitAt(a, 0);
+    await until(a, () => window.__game.state.ownerView.said?.kind === "news", null, { what: "사장님의 전언" });
+    await settle(a);
+    await shot(a, "2-owner-news");
+
+    await sitAt(b, 1);
+    await until(b, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+    await settle(b);
+    await b.locator("#chat").tap();
+    await b.locator("#line-text").tap();
+    await b.keyboard.type("눈 오는 날엔 역시 라멘이죠");
+    await shot(b, "3-chat-field");
+    await b.locator("#line-send").tap();
+    await logSays(a, "눈 오는 날엔 역시 라멘이죠");
+    await sleep(500);
+    await shot(a, "3-chat-heard");
+    await a.locator("#world").focus();
+    await a.keyboard.press("KeyT");
+    await a.keyboard.type("여기는 탄탄멘이 제일 맛있대요. 추운 날엔 얼큰한 국물이 최고죠!");
+    await a.keyboard.press("Enter");
+    await logSays(b, "탄탄멘이 제일 맛있대요");
+    await sleep(500);
+    await shot(b, "3-chat-reply");
+
+    const served = () =>
+      until(b, () => window.__game.state.me.visit.phase === "served" && window.__game.state.camera === "bowl", null, {
+        what: "서빙",
+      });
+    await choose(b, "miso");
+    await act(b, "order");
+    await served();
+    await eatBites(b, fullBowl);
+    await until(b, () => window.__game.state.me.visit.phase === "finished", null, { what: "다 먹음" });
+    await act(b, "again");
+    await until(b, () => window.__game.state.me.visit.phase === "menu", null, { what: "한 그릇 더" });
+    await choose(b, "kimchi");
+    await act(b, "order");
+    await served();
+    await eatBites(b, 2);
+    await act(b, "stand");
+    await until(a, () => window.__game.state.bowls[1]?.left, null, { what: "남겨진 그릇" });
+    await place(b, 0.9, 4.2);
+    await sleep(600);
+    await until(a, () => window.__game.state.bubbles === 0, null, { what: "사장님의 배웅 인사 끝" });
+    await shot(a, "4-left-bowl");
+
+    await until(a, () => window.__game.events.some((e) => e.kind === "cleared" && e.by === "owner"), null, {
+      what: "사장님이 그릇을 치움",
+    });
+    await until(
+      a,
+      () => {
+        const { stack } = window.__game.game.bowls;
+        return stack.drawn === 2 && stack.leaving.length === 0;
+      },
+      null,
+      { what: "그릇 탑 두 그릇" },
+    );
+    await sleep(600);
+    await shot(a, "5-stack");
+    for (const page of [a, b, c]) await page.context().close();
+  } finally {
+    own.child.kill();
+  }
+}
+
 /** Turns the seated camera to a side ("left" | "right") or back to the bowl (null). */
 async function glanceTo(page, side) {
   for (let i = 0; i < 4 && (await state(page)).glance !== side; i++) {
@@ -471,6 +589,54 @@ async function food(device, options, tier) {
   await page.context().close();
 }
 
+/**
+ * One sky held with ?weather=: the alley from the spawn (three frames a third
+ * of a second apart, to see what moves), the walk to the cart, the cart from
+ * outside the noren, the seated view and the eating close-up.
+ */
+async function weather(device, options, tier, kind) {
+  const tag = `weather-${device}-${tier}-${kind}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}&weather=${kind}`);
+  await enter(page, "동규", "a", 0);
+  await start(page);
+  await settle(page);
+  await sleep(2500);
+  for (const frame of ["a", "b", "c"]) {
+    await shot(page, `1-spawn-${frame}`);
+    await sleep(330);
+  }
+  await act(page, "walk");
+  await sleep(4200);
+  await shot(page, "2-walking");
+  await until(page, () => !window.__game.state.walking && window.__game.state.pose.z < 3, null, { what: "도착" });
+  await place(page, 0.2, 4.4);
+  await sleep(2200);
+  await shot(page, "3-cart");
+  await sitAt(page, 2);
+  await until(page, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
+  await settle(page);
+  await choose(page, "shoyu");
+  await sleep(1200);
+  await shot(page, "4-seat");
+  await act(page, "order");
+  await until(page, () => window.__game.state.me.visit.phase === "served" && window.__game.state.camera === "bowl", null, {
+    what: "서빙",
+  });
+  await settle(page);
+  await sleep(2600);
+  await shot(page, "5-served");
+  await biteAndHold(page, page, 1.0);
+  await shot(page, "6-bite");
+  await finishBite(page);
+  const sky = await page.evaluate(() => window.__game.game.sky);
+  const stats = await page.evaluate(() => window.__game.stats());
+  console.log(
+    `INFO ${tag}: "${sky.line}" drops ${sky.falling.drops} + flakes ${sky.falling.flakes} of ${sky.falling.budget}, ${stats.tier} ${stats.fps}fps calls ${stats.calls}`,
+  );
+  assert.ok(sky.falling.drops + sky.falling.flakes <= sky.falling.budget, `${tag}: 입자 예산 초과`);
+  await page.context().close();
+}
+
 /** Draw calls, triangles and frame time per tier at fixed viewpoints. */
 async function perf() {
   const rows = [];
@@ -552,25 +718,35 @@ async function perf() {
   writeFileSync(`${out}perf.json`, JSON.stringify(rows, null, 2));
 }
 
-const server = spawn(process.execPath, ["server.js"], {
-  cwd: fileURLToPath(new URL("../", import.meta.url)),
-  env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify({ cookMs: Number(process.env.SHOTS_COOK_MS ?? 6000) }) },
-  stdio: ["ignore", "pipe", "inherit"],
-});
-
-try {
-  const [line] = await Promise.race([
-    once(server.stdout, "data"),
-    once(server, "exit").then(([code]) => {
+/** A game server with these room rules; `url` resolves once it listens. */
+function serve(rules) {
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: fileURLToPath(new URL("../", import.meta.url)),
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const listening = Promise.race([
+    once(child.stdout, "data"),
+    once(child, "exit").then(([code]) => {
       throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
     }),
-  ]);
-  url = String(line).match(/http:\/\/localhost:\d+/)?.[0]?.replace("localhost", "127.0.0.1");
-  assert.ok(url, "서버 주소를 읽지 못했다");
+  ]).then(([line]) => {
+    const address = String(line).match(/http:\/\/localhost:\d+/)?.[0]?.replace("localhost", "127.0.0.1");
+    assert.ok(address, "서버 주소를 읽지 못했다");
+    return address;
+  });
+  return { child, url: listening };
+}
+
+const server = serve({ cookMs: Number(process.env.SHOTS_COOK_MS ?? 6000) });
+
+try {
+  url = await server.url;
   browser = await chromium.launch({ args: glArgs });
   if (runs.includes("solo-desktop")) await solo("desktop", DESKTOP, "quality=high");
   if (runs.includes("solo-phone")) await solo("phone", PHONE, "quality=low");
   if (runs.includes("trio")) await trio();
+  if (runs.includes("alley")) await alley();
   for (const run of runs) {
     const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
@@ -584,6 +760,13 @@ try {
       return device ? food(device, device === "phone" ? PHONE : DESKTOP, tier) : null;
     }),
   );
+  const skies = (process.env.WEATHER_KINDS ?? "").split(",").filter((kind) => WEATHER_KINDS.includes(kind));
+  for (const run of runs.includes("weather") ? ["weather-desktop-high", "weather-phone-low"] : runs) {
+    const [, device, tier] = run.match(/^weather-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (!device) continue;
+    for (const kind of skies.length ? skies : WEATHER_KINDS)
+      await weather(device, device === "phone" ? PHONE : DESKTOP, tier, kind);
+  }
   if (runs.includes("perf")) await perf();
   if (errors.length) {
     console.log("PAGE ERRORS\n" + errors.join("\n"));
@@ -591,5 +774,5 @@ try {
   } else console.log("PASS 페이지 오류 0건");
 } finally {
   await browser?.close();
-  server.kill();
+  server.child.kill();
 }

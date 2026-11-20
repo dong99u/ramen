@@ -167,6 +167,80 @@ select {
   background: #8d93a6;
   box-shadow: none;
 }
+/* one paper lantern per cart of this chain: brighter the fuller the cart, this cart's larger */
+.lamps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lamps:empty {
+  display: none;
+}
+.lamp {
+  --fill: 0.5;
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 11px;
+  border-radius: 46% / 34%;
+  background-color: #e0703a;
+  background-color: color-mix(in srgb, #ffcf8a calc(var(--fill) * 100%), #c6502c);
+  background-image: radial-gradient(
+    circle at 50% 46%,
+    rgba(255, 244, 214, calc(0.15 + 0.75 * var(--fill))),
+    rgba(255, 244, 214, 0) 72%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 190, 140, 0.5),
+    0 0 calc(2px + 8px * var(--fill)) rgba(255, 150, 70, calc(0.3 + 0.65 * var(--fill)));
+  opacity: calc(0.72 + 0.28 * var(--fill));
+  transition: opacity 0.9s, transform 0.5s, background-color 0.6s, box-shadow 0.6s;
+}
+.lamp::before,
+.lamp::after {
+  content: "";
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  height: 2px;
+  border-radius: 1px;
+  background: #4a3127;
+  box-shadow: 0 0 0 0.5px rgba(230, 177, 130, 0.6);
+}
+.lamp::before {
+  top: -1.5px;
+}
+.lamp::after {
+  bottom: -1.5px;
+}
+.lamp.mine {
+  width: 11px;
+  height: 15px;
+}
+.lamp.new,
+.lamp.out {
+  opacity: 0;
+}
+.lamp.new {
+  transform: scale(0.4);
+}
+.lamp.out {
+  transition-duration: 2s;
+}
+.alley-open {
+  padding-left: 9px;
+  border-left: 1px solid var(--panel-line);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.alley-open[hidden] {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .alley-open {
+    display: none;
+  }
+}
 .tool {
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
@@ -503,22 +577,43 @@ select {
   opacity: 0.8;
 }
 
-/* greeting chips */
-#chips {
+/* talking: the greetings and the line field under the 인사 button, and beside them the log of what was said */
+#talk {
   position: absolute;
-  right: max(calc(12px + var(--safe-r)), var(--chips-right, 0px));
-  top: calc(58px + var(--safe-t));
-  display: grid;
-  gap: 6px;
-  justify-items: end;
+  top: calc(60px + var(--safe-t));
+  left: calc(12px + var(--safe-l));
+  right: calc(12px + var(--safe-r));
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 3;
+}
+#say {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, 100%);
+  /* --view-h is what the on-screen keyboard leaves, so the field never slips under it */
+  max-height: calc(var(--view-h, 100vh) - 70px - var(--safe-t));
+  margin-right: var(--say-right, 0px);
   padding: 8px;
   border-radius: 16px;
   background: rgba(13, 15, 24, 0.5);
-  z-index: 3;
+  pointer-events: auto;
 }
-#chips[hidden],
-#chips:not(.open) {
+#say[hidden],
+#say:not(.open) {
   display: none;
+}
+#chips {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  min-height: 0;
+  overflow-y: auto;
 }
 #chips button {
   min-height: 38px;
@@ -535,6 +630,141 @@ select {
 }
 #chips button:disabled {
   opacity: 0.45;
+}
+#line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* 16px and no smaller: a phone zooms the page into a field with smaller letters */
+#line-text {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-line);
+  background: rgba(13, 15, 24, 0.94);
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#line-text::placeholder {
+  color: var(--ink-soft);
+}
+#line-count {
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+#line-count:empty {
+  display: none;
+}
+#line-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffb96f, #e9763a);
+  color: #2a1206;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+/*
+ * the log: the newest few lines, each fading out on its own; all of them while the panel is open.
+ * Sixty letters can be sixty very wide ones, so a line shows three rows at most and the log keeps
+ * to the upper part of the screen, losing its oldest lines first: it never reaches the buttons.
+ */
+#log {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(340px, 100%);
+  max-height: calc(var(--view-h, 100vh) * 0.4);
+  margin: 0 auto 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+#log li {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  transition: opacity 0.6s;
+}
+#log li.old {
+  opacity: 0;
+}
+#log li.gone,
+#log li:nth-last-child(n + 5) {
+  display: none;
+}
+#game.talking #log li,
+#log li.picked {
+  display: flex;
+  opacity: 1;
+}
+.said {
+  display: block;
+  margin: 0;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px 12px 12px 12px;
+  background: rgba(13, 15, 24, 0.62);
+  backdrop-filter: blur(8px);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  pointer-events: auto;
+}
+.said .words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.said b {
+  margin-right: 2px;
+  font-weight: 600;
+  color: #ffd9ad;
+}
+button.said {
+  cursor: pointer;
+}
+button.said:hover,
+#log li.picked .said {
+  border-color: rgba(255, 190, 120, 0.5);
+}
+#log li.old:not(.picked) .said {
+  pointer-events: none;
+}
+#game.talking #log li.old .said {
+  pointer-events: auto;
+}
+.hide {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 190, 120, 0.6);
+  background: rgba(13, 15, 24, 0.9);
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 /* touch stick */
@@ -583,6 +813,7 @@ select {
   transition: opacity 0.25s, transform 0.25s;
   max-width: calc(100vw - 32px);
   text-align: center;
+  word-break: keep-all;
   z-index: 4;
 }
 #toast.show {
@@ -636,16 +867,79 @@ select {
 }
 
 @media (max-width: 720px) {
-  .brand small,
   .brand strong,
   .pill .long {
     display: none;
   }
   .brand {
+    position: relative;
     padding: 5px 9px;
+  }
+  /* the weather drops under the lantern, so the one row of buttons keeps its width */
+  .brand small {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    backdrop-filter: blur(10px);
+    white-space: nowrap;
+  }
+  #talk {
+    top: calc(86px + var(--safe-t));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  #say {
+    width: auto;
+    max-height: calc(var(--view-h, 100vh) - 96px - var(--safe-t));
+    margin-right: 0;
+  }
+  #chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  #log {
+    align-self: flex-start;
+    max-width: 100%;
+    margin: 0;
+  }
+  /* the keyboard takes the lower half while the panel is open: the newest lines only */
+  #game.talking #log li:nth-last-child(n + 4) {
+    display: none;
+  }
+  /* the bowl fills the phone below the log in the eating close-up */
+  #game.closeup:not(.talking) #log li:nth-last-child(n + 3) {
+    display: none;
+  }
+  #toast {
+    top: calc(90px + var(--safe-t));
   }
   .top-tools {
     flex-wrap: nowrap;
+  }
+  /* the lit lantern of this cart stands in for the status dot, so the row fits 390 px */
+  .pill {
+    padding: 0 10px;
+    gap: 5px;
+  }
+  .pill[data-status="online"][data-lamps]::before {
+    display: none;
+  }
+  .lamps {
+    gap: 3px;
+  }
+  .lamp {
+    width: 7px;
+    height: 10px;
+  }
+  .lamp.mine {
+    width: 9px;
+    height: 13px;
   }
   .tool.select {
     width: 40px;
@@ -745,6 +1039,9 @@ select {
     bottom: calc(84px + var(--safe-b));
     width: 104px;
     height: 104px;
+  }
+  #say {
+    width: min(400px, 100%);
   }
   #chips {
     grid-template-columns: auto auto;

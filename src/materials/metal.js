@@ -71,6 +71,7 @@ const ROOF = defineSurface("metal-roof", {
     /* glsl */ `
 uniform vec4 uRoof;
 uniform vec3 uRoofSpan;
+uniform float bmSnow;
 `,
   albedo: /* glsl */ `
 float bmDown = dot( vBmWPos.xz, uRoof.xy ), bmAcross = dot( vBmWPos.xz, vec2( - uRoof.y, uRoof.x ) );
@@ -100,11 +101,17 @@ float bmSp = bmGrit.b;
 vec3 bmZinc = diffuseColor.rgb * ( 0.94 + bmSp * 0.12 ) * mix( 1.0, 0.66, bmHalo );
 vec3 bmRustCol = mix( vec3( 0.19, 0.068, 0.028 ), vec3( 0.42, 0.18, 0.06 ), bmRun.b ) * ( 0.7 + bmGrit.g * 0.6 );
 diffuseColor.rgb = mix( bmZinc, bmRustCol * mix( 1.0, 0.6, bmWet ), bmRust );
+float bmSnowLine = mix( 0.1, 0.9, bmSnow );
+float bmDust = smoothstep( bmSnowLine + 0.1, bmSnowLine - 0.16, bmBig.b * 0.45 + bmRun.g * 0.35 + bmGrit.g * 0.2 )
+             * smoothstep( 0.0, 0.12, bmSnow ) * smoothstep( 0.15, 0.5, normalize( cross( dFdx( vBmWPos ), dFdy( vBmWPos ) ) ).y );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.7, 0.78 ) * ( 0.85 + 0.3 * bmGrit.b ), bmDust * 0.88 );
 `,
   surface: /* glsl */ `
 metalnessFactor = mix( metalnessFactor, 0.04, bmRust );
 roughnessFactor = mix( clamp( roughnessFactor + ( bmSp - 0.5 ) * 0.16 + bmHalo * 0.16, 0.2, 1.0 ), 0.94, bmRust );
 roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.35 + 0.05, bmWet * uMetalA.w * ( 0.5 + bmRun.g * 0.5 ) * step( 0.0, normalize( cross( dFdx( vBmWPos ), dFdy( vBmWPos ) ) ).y ) );
+metalnessFactor = mix( metalnessFactor, 0.0, bmDust );
+roughnessFactor = mix( roughnessFactor, 0.92, bmDust );
 `,
   normal: /* glsl */ `
 #if BM_Q > 0

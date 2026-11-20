@@ -1,4 +1,5 @@
 import contract from "./contract.json" with { type: "json" };
+import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -56,15 +57,6 @@ export function roomCodeFor(value) {
   if (!name) return null;
   return parseRoomCode(name) ?? "r-" + hash(name).toString(36);
 }
-
-const segmenter =
-  typeof Intl !== "undefined" && Intl.Segmenter
-    ? new Intl.Segmenter("ko", { granularity: "grapheme" })
-    : null;
-const graphemes = (text) =>
-  segmenter
-    ? Array.from(segmenter.segment(text), (part) => part.segment)
-    : Array.from(text);
 
 export function cleanName(value) {
   const text = value
@@ -181,7 +173,12 @@ const parsers = {
     return ok(msg);
   },
 
+  /** One of the greetings by number, or, with no `phrase`, a typed line in `text`. */
   say(raw) {
+    if (raw.phrase === undefined && typeof raw.text === "string") {
+      const text = cleanLine(raw.text);
+      return text ? ok({ type: "say", text }) : bad("empty");
+    }
     if (!Number.isInteger(raw.phrase) || !(raw.phrase in phrases))
       return bad("phrase");
     return ok({ type: "say", phrase: raw.phrase });
@@ -264,7 +261,10 @@ export const inputFor = {
     stool: msg.stool,
     dish: msg.dish,
   }),
-  say: (msg, id) => ({ type: "say", id, phrase: msg.phrase }),
+  say: (msg, id) =>
+    msg.text === undefined
+      ? { type: "say", id, phrase: msg.phrase }
+      : { type: "say", id, text: msg.text },
 };
 
 export function createClockGap({ drift = 0.25, snap = 500 } = {}) {
@@ -290,7 +290,7 @@ export const publicRules = ({ cookMs, serveMs, greetMs, biteMs, sayMs }) => ({
 });
 
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, rules, state }) => ({
+  welcome: ({ id, room, resumed, moved, rules, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
@@ -299,9 +299,11 @@ export const toClient = {
     moved,
     rules: publicRules(rules),
     serverTime: state.serverTime,
+    alley,
     state,
   }),
   state: (state) => ({ type: "state", state }),
+  alley: (alley) => ({ type: "alley", alley }),
   event: (event) => ({ type: "event", event }),
   pong: (t, serverTime) => ({ type: "pong", t, serverTime }),
   error: (code) => ({ type: "error", code }),
@@ -321,7 +323,9 @@ export const toServer = {
   }),
   move: ({ x, z, yaw, moving, t }) => ({ type: "move", x, z, yaw, moving, t }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
-  say: (phrase) => ({ type: "say", phrase }),
+  /** `said` is a greeting's number, or a string for a typed line. */
+  say: (said) =>
+    typeof said === "string" ? { type: "say", text: said } : { type: "say", phrase: said },
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

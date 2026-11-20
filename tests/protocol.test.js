@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { lineLimits } from "../shared/chat.js";
 import { dishIds } from "../shared/dishes.js";
+import { createRoom, snapshot } from "../shared/room-core.js";
 import {
   cleanName,
   createClockGap,
   defaultName,
+  inputFor,
   limits,
   parseClientMessage,
   parseRoomCode,
@@ -37,7 +40,7 @@ test("JSON이 아니거나 모양이 틀린 메시지는 이유와 함께 거절
     assert.deepEqual(parseClientMessage(raw), { ok: false, code: "json" }, raw);
   for (const value of [null, 7, "bye", true, [], [{ type: "bye" }]])
     rejected(value, "shape");
-  for (const type of [undefined, 3, "", "fly", "__proto__", "constructor", "toString", "join", "tick", "leave"])
+  for (const type of [undefined, 3, "", "fly", "__proto__", "constructor", "toString", "join", "tick", "leave", "alley", "away", "news"])
     rejected({ type }, "type");
   assert.deepEqual(parseClientMessage(Buffer.from([0xff, 0xfe, 0x00])), {
     ok: false,
@@ -192,6 +195,30 @@ test("인사말은 목록 안의 번호만 고를 수 있다", () => {
   });
 });
 
+test("번호 없이 글을 실은 말은 다듬고 가려서 받고, 번호만 보내는 예전 메시지도 그대로 받는다", () => {
+  assert.deepEqual(accepted({ type: "say", text: "  국물이\n진하네요 " }), {
+    type: "say",
+    text: "국물이 진하네요",
+  });
+  assert.deepEqual(accepted({ type: "say", text: "씨발 맛있다" }), { type: "say", text: "** 맛있다" });
+  assert.equal(accepted({ type: "say", text: "가".repeat(200) }).text, "가".repeat(lineLimits.length));
+  for (const text of ["", "   ", "\u200b\ufeff", "\u3164", "\u0007"])
+    rejected({ type: "say", text }, "empty");
+  for (const text of [7, null, true, ["말"], { text: "말" }])
+    rejected({ type: "say", text }, "phrase");
+  for (const phrase of [null, 99, "0"]) rejected({ type: "say", phrase, text: "말" }, "phrase");
+  assert.deepEqual(accepted({ type: "say", phrase: 2 }), { type: "say", phrase: 2 });
+  assert.deepEqual(
+    parseClientMessage(JSON.stringify({ type: "say", text: "국".repeat(400) })),
+    { ok: false, code: "too-big" },
+    "말 한 줄도 메시지 한도를 넘으면 읽지 않는다",
+  );
+
+  assert.deepEqual(accepted(toServer.say("안녕하세요")), { type: "say", text: "안녕하세요" });
+  assert.deepEqual(inputFor.say({ type: "say", text: "안녕" }, "ha"), { type: "say", id: "ha", text: "안녕" });
+  assert.deepEqual(inputFor.say({ type: "say", phrase: 1 }, "ha"), { type: "say", id: "ha", phrase: 1 });
+});
+
 test("방 코드는 소문자, 숫자, 하이픈 24자까지다", () => {
   for (const code of ["a", "bambi", "rainy-night-2", "0", "-", "a".repeat(24)])
     assert.equal(parseRoomCode(code), code);
@@ -265,6 +292,45 @@ test("서버와 손님이 만드는 메시지는 서로의 검사기를 통과�
   );
   assert.equal(parseServerMessage("nope"), null);
   assert.equal(parseServerMessage("[1]"), null);
+});
+
+test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메시지에 실리고, 손님 메시지로는 만들 수 없다", () => {
+  const alley = {
+    cart: 2,
+    chain: [
+      { cart: 1, guests: 6 },
+      { cart: 2, guests: 3 },
+    ],
+    capacity: 6,
+    open: 5,
+    bowls: 37,
+    yesterday: 212,
+    top: { dish: "miso", count: 12 },
+    night: 20777,
+  };
+  const room = createRoom({ code: "lane-2" });
+  const welcome = (extra) =>
+    toClient.welcome({
+      id: "abc123def4",
+      room: room.code,
+      resumed: false,
+      moved: true,
+      rules: room.rules,
+      state: snapshot(room),
+      ...extra,
+    });
+  assert.deepEqual(parseServerMessage(JSON.stringify(toClient.alley(alley))), {
+    type: "alley",
+    alley,
+  });
+  assert.deepEqual(welcome({ alley }).alley, alley);
+  assert.equal(welcome().alley, null, "골목을 모르는 서버의 인사에는 비어 있다");
+  assert.ok(JSON.stringify(toClient.alley(alley)).length < 256);
+  assert.deepEqual(
+    Object.keys(inputFor),
+    ["hello", "move", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 네 가지뿐이다",
+  );
 });
 
 test("걸음에 찍힌 손님 시계는 가장 빨리 도착한 메시지를 기준으로 서버 시각이 된다", () => {

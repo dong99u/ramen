@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { createServer as createTlsServer } from "node:tls";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -15,12 +15,14 @@ import { dishIds, fullBowl } from "../shared/dishes.js";
 import { phrases, stoolSpots } from "../shared/room-core.js";
 import { closeCodes, tickHz } from "../shared/protocol.js";
 
+const quiet = { newsMs: 600000, mealNewsMs: 600000 };
 const fast = {
   cookMs: 120,
   serveMs: 40,
   greetMs: 40,
   biteMs: 30,
   sayMs: 20,
+  ...quiet,
 };
 const steady = { ...fast, cookMs: 250, serveMs: 250 };
 
@@ -39,6 +41,8 @@ function guest(url, options = {}) {
     welcome: null,
     state: null,
     states: 0,
+    alley: null,
+    alleys: [],
     events: [],
     trail: [],
     errors: [],
@@ -51,7 +55,17 @@ function guest(url, options = {}) {
   };
   const onMessage = {
     welcome(msg) {
-      Object.assign(g, { id: msg.id, room: msg.room, welcome: msg, state: msg.state });
+      Object.assign(g, {
+        id: msg.id,
+        room: msg.room,
+        welcome: msg,
+        state: msg.state,
+        alley: msg.alley,
+      });
+    },
+    alley(msg) {
+      g.alley = msg.alley;
+      g.alleys.push(msg.alley);
     },
     state(msg) {
       g.state = msg.state;
@@ -561,6 +575,124 @@ test("끊긴 손님은 잠시 자리를 지키다가 같은 토큰으로 돌아�
   assert.equal(stranger.seen().visit.phase, "street");
 });
 
+test("적은 말은 같은 포장마차의 손님에게만, 다듬고 가린 글로 들린다", async (t) => {
+  const cart = await openCart(t, { rules: { ...fast, capacity: 2 } });
+  const a = await cart.enter({ name: "가", room: "alpha" });
+  const b = await cart.enter({ name: "나", room: "alpha" });
+  const next = await cart.enter({ name: "다", room: "alpha" });
+  const other = await cart.enter({ name: "라", room: "beta" });
+  assert.deepEqual(
+    [a.room, b.room, next.room, other.room],
+    ["alpha", "alpha", "alpha-2", "beta"],
+    "같은 줄의 다음 포장마차와 다른 줄의 포장마차",
+  );
+
+  a.send({ type: "say", text: "  국물이\n진하네요\u200b 씨발 " });
+  const heard = await b.event("said", a.id);
+  assert.deepEqual(
+    { ...heard, t: 0 },
+    { kind: "said", id: a.id, t: 0, phrase: null, text: "국물이 진하네요 **" },
+  );
+  assert.deepEqual(await a.event("said"), heard, "말한 손님도 같은 글을 본다");
+
+  a.send({ type: "say", text: " \u200b\u3164 " });
+  await a.until(() => a.errors.at(-1) === "empty", "빈 말 거절");
+  a.send({ type: "say", phrase: 1 });
+  assert.equal((await b.event("said", a.id, 2)).text, phrases[1], "인사말은 예전 메시지 그대로 나간다");
+
+  await cart.settle(a, b, next, other, a, b, next, other);
+  for (const far of [next, other])
+    assert.deepEqual(
+      far.events.filter((event) => event.kind === "said"),
+      [],
+      `${far.room}에는 들리지 않는다`,
+    );
+  assert.equal(b.of("said", a.id).length, 2, "빈 말은 아무에게도 가지 않는다");
+  for (const g of [a, b, next, other]) {
+    assert.ok(!JSON.stringify(g.state).includes("국물이"), "스냅숏에는 말이 없다");
+    assert.ok(!JSON.stringify(g.alley).includes("국물이"), "골목 소식에도 없다");
+  }
+  const late = await cart.enter({ name: "마", room: "beta" });
+  assert.ok(!JSON.stringify(late.welcome).includes("국물이"), "나중에 온 손님은 지난 말을 받지 않는다");
+});
+
+test("적은 말을 쏟아내면 세 줄만 들리고, 재촉하면 한동안 들리지 않는다", async (t) => {
+  const cart = await openCart(t);
+  const talker = await cart.enter({ name: "수다" });
+  const watcher = await cart.enter({ name: "지켜봄", room: talker.room });
+  for (let n = 0; n < 12; n += 1) talker.send({ type: "say", text: "말 " + n });
+  await cart.settle(talker, watcher, talker, watcher);
+  assert.deepEqual(
+    watcher.of("said", talker.id).map((event) => event.text),
+    ["말 0", "말 1", "말 2"],
+  );
+  const refusals = talker.of("refused");
+  assert.equal(refusals.length, 9);
+  assert.ok(refusals.every((event) => event.action === "line" && event.reason === "tooSoon"));
+  assert.equal(refusals[2].wait, 10000, "세 번째 재촉부터는 10초를 기다려야 한다");
+  assert.ok(refusals[8].wait > 9000 && refusals[8].wait <= 10000);
+  assert.deepEqual(watcher.of("refused", talker.id), [], "거절은 말한 손님만 안다");
+  talker.send({ type: "say", phrase: 0 });
+  assert.equal((await watcher.event("said", talker.id, 4)).phrase, 0, "인사말은 따로 센다");
+  assert.equal(talker.closed, null);
+});
+
+test("한 주소에서 연결을 여럿 열거나 새로 열어도, 한 포장마차에서 들리는 말은 손님 둘 몫을 넘지 않는다", async (t) => {
+  const cart = await openCart(t, { joinBurst: 50, rules: { ...fast, lineMs: 60000 } });
+  const here = { room: "crowd" };
+  const gangFrom = { ...from("203.0.113.7", "X-Forwarded-For"), ...here };
+  const victim = await cart.enter({ ...from("198.51.100.4"), ...here, name: "앉아 있는 손님" });
+  const gang = [];
+  for (let n = 0; n < 5; n += 1) gang.push(await cart.enter({ ...gangFrom, name: "한패" + n }));
+  const heardFromGang = () =>
+    victim.events.filter((event) => event.kind === "said" && event.id !== victim.id);
+
+  for (const g of gang) for (let n = 0; n < 3; n += 1) g.send({ type: "say", text: `${g.id} ${n}` });
+  await cart.settle(...gang, victim);
+  assert.equal(heardFromGang().length, 6, "열다섯 줄을 보내도 여섯 줄");
+  const refusals = gang.flatMap((g) => g.of("refused"));
+  assert.equal(refusals.length, 9);
+  assert.ok(refusals.every((event) => event.action === "line" && event.reason === "tooSoon" && event.wait > 0));
+
+  for (const g of gang) g.send({ type: "say", phrase: 0 });
+  await cart.settle(...gang, victim);
+  assert.equal(heardFromGang().length, 6, "인사말로 바꿔 보내도 더 들리지 않는다");
+
+  gang[0].send({ type: "bye" });
+  await victim.event("left", gang[0].id);
+  const again = await cart.enter({ ...gangFrom, name: "다시 온 한패" });
+  for (let n = 0; n < 3; n += 1) again.send({ type: "say", text: "새 연결 " + n });
+  await cart.settle(again, victim);
+  assert.equal(heardFromGang().length, 6, "나갔다 새 손님으로 들어와도 주소의 몫은 그대로다");
+
+  victim.send({ type: "say", text: "저는 말할 수 있어요" });
+  assert.equal((await gang[1].event("said", victim.id)).text, "저는 말할 수 있어요", "다른 주소의 손님은 그대로 말한다");
+  const elsewhere = await cart.enter({ ...gangFrom, room: "crowd-other", name: "다른 포장마차의 한패" });
+  elsewhere.send({ type: "say", text: "여기는 조용해요" });
+  assert.equal((await elsewhere.event("said")).text, "여기는 조용해요", "몫은 포장마차마다 따로 센다");
+});
+
+test("적은 말은 남겨 두지 않는다: 잠깐 끊겼다 돌아온 손님에게도 다시 들려주지 않는다", async (t) => {
+  const cart = await openCart(t, { graceMs: 5000 });
+  const talker = await cart.enter({ name: "말하는 손님", room: "nap" });
+  const sleeper = await cart.enter({ name: "돌아올 손님", room: "nap" });
+  sleeper.ws.terminate();
+  while (cart.rooms.stats().sockets > 1) await sleep(10);
+
+  talker.send({ type: "say", text: "방금 한 말" });
+  talker.send({ type: "say", phrase: 3 });
+  await talker.event("said", talker.id, 2);
+
+  const back = await cart.enter({ token: sleeper.token });
+  assert.equal(back.welcome.resumed, true);
+  await back.roundtrip();
+  assert.deepEqual(
+    back.events.map((event) => [event.kind, event.phrase]),
+    [["said", 3]],
+    "인사말은 다시 듣고, 적은 말은 그 자리에 있던 손님만 들었다",
+  );
+});
+
 const bowlAt = (stool, visit) => ({
   carry: { stool, visit: { phase: "served", dish: "shoyu", remaining: fullBowl, ...visit } },
 });
@@ -661,7 +793,7 @@ test("한 주소에서 열 수 있는 연결 수에는 한도가 있고, 프록�
   await greedy.until(() => greedy.refusal, "프록시 뒤 한도");
   assert.equal(greedy.refusal, 503);
 
-  const visitor = await cart.enter({ ...from("198.51.100.4, 10.0.0.1", "X-Forwarded-For") });
+  const visitor = await cart.enter({ ...from("198.51.100.4", "X-Forwarded-For") });
   assert.equal(visitor.room, tabs[0].room, "다른 주소의 손님은 그대로 들어온다");
 
   tabs[0].ws.close();
@@ -679,6 +811,25 @@ test("한 주소에서 열 수 있는 연결 수에는 한도가 있고, 프록�
   const overflow = cart.dial({ hello: false });
   await overflow.until(() => overflow.refusal, "전체 한도");
   assert.equal(overflow.refusal, 503, "전체 한도는 그대로다");
+});
+
+test("주소는 프록시가 적은 것만 믿는다: 손님이 헤더에 지어낸 주소를 붙여 보내도 한 주소로 센다", async (t) => {
+  const cart = await openCart(t, { maxSocketsPerAddress: 3, joinBurst: 50 });
+  const forged = [
+    { "X-Forwarded-For": "192.0.2.1, 203.0.113.7" },
+    { "X-Forwarded-For": "192.0.2.2,203.0.113.7" },
+    { "X-Forwarded-For": "203.0.113.7", "CF-Connecting-IP": "192.0.2.3" },
+    { "X-Forwarded-For": "192.0.2.4, 192.0.2.5, 203.0.113.7", "CF-Connecting-IP": "192.0.2.6" },
+  ].map((headers) => cart.dial({ socket: { headers }, hello: false }));
+  for (const g of forged) await g.ready.catch(() => {});
+  assert.deepEqual(
+    forged.map((g) => g.refusal ?? "in"),
+    ["in", "in", "in", 503],
+    "프록시가 마지막에 적은 주소가 같으면 한 손님이다",
+  );
+  const other = cart.dial({ socket: { headers: { "X-Forwarded-For": "203.0.113.7, 198.51.100.4" } }, hello: false });
+  await other.ready.catch(() => {});
+  assert.equal(other.refusal, null, "프록시가 적은 주소가 다르면 다른 손님이다");
 });
 
 test("한 주소가 쉬지 않고 들락거리면 새 연결을 잠시 받지 않는다", (t) =>
@@ -825,4 +976,384 @@ test("TLS를 끝내 주는 프록시 뒤에서도 코드 변경 없이 같은 �
   viaTunnel.act("eat");
   assert.equal((await direct.event("bite", viaTunnel.id)).remaining, 4);
   assert.equal(direct.seen(viaTunnel.id).stool, 2);
+});
+
+const pick = (object, ...keys) => Object.fromEntries(keys.map((key) => [key, object[key]]));
+const lively = { alleyMs: 30, joinBurst: 100, maxSocketsPerAddress: 100 };
+const chatty = { ...fast, newsMs: 120, choreMs: 50, newsHoldMs: 50, newsGapMs: 100 };
+
+async function eatOne(g, dish) {
+  if (g.seen().visit.phase === "finished") g.act("again");
+  if (dish) g.act("choose", { dish });
+  const served = g.of("served").length;
+  g.act("order");
+  await g.event("served", g.id, served + 1);
+  await g.eatAll();
+  return g.event("finished", g.id, served + 1);
+}
+
+test("등불 줄: 같은 줄의 포장마차는 서로의 번호와 손님 수를 알고, 다른 줄에는 숫자만 건너간다", async (t) => {
+  const cart = await openCart(t, lively);
+  const lane = [];
+  for (let n = 0; n < 6; n += 1)
+    lane.push(await cart.enter({ name: "줄손님" + n, room: "lane" }));
+  assert.deepEqual(lane[5].welcome.alley, {
+    cart: 1,
+    chain: [{ cart: 1, guests: 6 }],
+    capacity: 6,
+    open: 1,
+    bowls: 0,
+    yesterday: 0,
+    top: null,
+    night: lane[0].welcome.alley.night,
+  });
+
+  const seventh = await cart.enter({ name: "일곱째", room: "lane" });
+  assert.equal(seventh.room, "lane-2");
+  assert.equal(seventh.welcome.moved, true);
+  assert.deepEqual(pick(seventh.welcome.alley, "cart", "chain", "open"), {
+    cart: 2,
+    chain: [
+      { cart: 1, guests: 6 },
+      { cart: 2, guests: 1 },
+    ],
+    open: 2,
+  });
+  await lane[0].until(() => lane[0].alley.chain.length === 2, "옆 포장마차의 등불");
+  assert.deepEqual(pick(lane[0].alley, "cart", "chain", "open"), {
+    cart: 1,
+    chain: [
+      { cart: 1, guests: 6 },
+      { cart: 2, guests: 1 },
+    ],
+    open: 2,
+  });
+
+  const loner = await cart.enter({ name: "혼밥", room: "hideout" });
+  assert.deepEqual(pick(loner.welcome.alley, "cart", "chain", "open"), {
+    cart: 1,
+    chain: [{ cart: 1, guests: 1 }],
+    open: 3,
+  });
+  await seventh.until(() => seventh.alley.open === 3, "골목에 열린 포장마차 수");
+  assert.equal(seventh.alley.chain.length, 2, "다른 줄의 포장마차는 등불 줄에 끼지 않는다");
+
+  await loner.sit(0);
+  await eatOne(loner, "tonkotsu");
+  await lane[3].until(() => lane[3].alley.bowls === 1, "오늘 밤 골목에서 나간 그릇");
+  assert.deepEqual(lane[3].alley.top, { dish: "tonkotsu", count: 1 });
+
+  const quietFor = lane[2].alleys.length;
+  for (let step = 0; step < 30; step += 1) {
+    lane[1].send({ type: "move", x: 0, z: 20 - step * 0.05, yaw: Math.PI, moving: true });
+    await sleep(10);
+  }
+  await lane[1].sit(4);
+  lane[1].send({ type: "say", phrase: 0 });
+  await lane[2].event("said", lane[1].id);
+  await sleep(lively.alleyMs * 4);
+  await cart.settle(lane[1], lane[2]);
+  assert.equal(
+    lane[2].alleys.length,
+    quietFor,
+    "걷거나 앉거나 인사해도 골목이 그대로면 골목 소식을 다시 보내지 않는다",
+  );
+
+  const crossed = (g) => JSON.stringify([g.welcome.alley, ...g.alleys]);
+  for (const g of [...lane, seventh]) {
+    assert.ok(!/hideout|혼밥|lane|줄손님|일곱째/.test(crossed(g)), crossed(g));
+    assert.ok(!JSON.stringify(g.events).includes("hideout"));
+  }
+  assert.ok(!/lane|줄손님|일곱째|hideout|혼밥/.test(crossed(loner)), crossed(loner));
+
+  seventh.send({ type: "bye" });
+  await lane[0].until(() => lane[0].alley.chain.length === 1, "꺼진 등불");
+  assert.deepEqual(pick(lane[0].alley, "cart", "chain", "open"), {
+    cart: 1,
+    chain: [{ cart: 1, guests: 6 }],
+    open: 2,
+  });
+});
+
+test("포장마차 번호: 앞 포장마차가 비어도 번호는 그대로고, 줄에 속한 이름으로 열린 포장마차는 제 번호를 받는다", async (t) => {
+  const cart = await openCart(t, lively);
+  const view = (g) => pick(g.alley, "cart", "chain");
+  const row = [];
+  for (let n = 0; n < 6; n += 1) row.push(await cart.enter({ room: "row" }));
+  const second = await cart.enter({ room: "row" });
+  assert.equal(second.room, "row-2");
+
+  for (const g of row) g.send({ type: "bye" });
+  await second.until(() => second.alley.chain.length === 1, "첫 포장마차가 닫힘");
+  assert.deepEqual(view(second), { cart: 2, chain: [{ cart: 2, guests: 1 }] });
+
+  const reopened = await cart.enter({ room: "row" });
+  assert.equal(reopened.room, "row", "자리가 있으면 줄의 첫 포장마차부터 다시 연다");
+  const both = [
+    { cart: 1, guests: 1 },
+    { cart: 2, guests: 1 },
+  ];
+  assert.deepEqual(view(reopened), { cart: 1, chain: both });
+  await second.until(() => second.alley.chain.length === 2, "첫 포장마차가 다시 열림");
+
+  second.send({ type: "bye" });
+  await reopened.until(() => reopened.alley.chain.length === 1, "둘째 포장마차가 닫힘");
+  const invited = await cart.enter({ room: "row-2" });
+  assert.equal(invited.room, "row-2");
+  assert.equal(invited.welcome.moved, false);
+  assert.deepEqual(view(invited), { cart: 2, chain: both }, "초대 링크로 다시 연 둘째 포장마차");
+
+  const named = await cart.enter({ room: "team-2" });
+  assert.deepEqual(
+    view(named),
+    { cart: 1, chain: [{ cart: 1, guests: 1 }] },
+    "이름이 숫자로 끝날 뿐인 방은 그 줄의 첫 포장마차다",
+  );
+  for (let n = 0; n < 6; n += 1) await cart.enter({ room: "team" });
+  const spilled = await cart.enter({ room: "team" });
+  assert.equal(spilled.room, "team-2");
+  const joinedChain = { cart: 2, chain: [{ cart: 1, guests: 6 }, { cart: 2, guests: 2 }] };
+  assert.deepEqual(view(spilled), joinedChain);
+  await named.until(() => named.alley.cart === 2, "그 줄의 첫 포장마차가 열리면 둘째가 된다");
+  assert.deepEqual(view(named), joinedChain);
+
+  const full = [];
+  for (let n = 0; n < 4; n += 1) full.push(await cart.enter({ room: "team-2" }));
+  const third = await cart.enter({ room: "team-2" });
+  assert.equal(third.room, "team-3", "꽉 찬 둘째 포장마차의 초대장은 같은 줄의 다음 포장마차로 간다");
+  assert.equal(third.welcome.moved, true);
+  assert.equal(third.alley.cart, 3);
+});
+
+test("포장마차 번호: 서버가 다시 뜬 뒤 뒤쪽 포장마차 손님이 먼저 돌아와도 줄은 다시 이어진다", async (t) => {
+  const cart = await openCart(t, { ...lively, rules: { ...chatty, capacity: 2 } });
+  const view = (g) => pick(g.alley, "cart", "chain");
+  const second = await cart.enter({ room: "split-2" });
+  const third = await cart.enter({ room: "split-3" });
+  for (const g of [second, third])
+    assert.deepEqual(view(g), { cart: 1, chain: [{ cart: 1, guests: 1 }] }, "첫 포장마차가 열리기 전에는 혼자다");
+
+  const first = await cart.enter({ room: "split" });
+  const whole = [
+    { cart: 1, guests: 1 },
+    { cart: 2, guests: 1 },
+    { cart: 3, guests: 1 },
+  ];
+  assert.deepEqual(view(first), { cart: 1, chain: whole }, "첫 포장마차가 열리면서 제 줄의 포장마차들을 찾는다");
+  await second.until(() => second.alley.cart === 2, "둘째 포장마차가 제 번호를 되찾음");
+  await third.until(() => third.alley.cart === 3, "셋째 포장마차가 제 번호를 되찾음");
+  assert.deepEqual(view(second), { cart: 2, chain: whole });
+  assert.deepEqual(view(third), { cart: 3, chain: whole });
+
+  await cart.enter({ room: "split" });
+  await second.sit(0);
+  assert.deepEqual(
+    pick(await second.event("news"), "topic", "cart"),
+    { topic: "nextFull", cart: 1 },
+    "이어진 줄에서는 옆 포장마차가 만석이라는 소식도 다시 들린다",
+  );
+  await cart.enter({ room: "split-2" });
+  const invited = await cart.enter({ room: "split-2" });
+  assert.equal(invited.room, "split-3", "꽉 찬 둘째 포장마차의 초대장은 새 줄을 만들지 않고 같은 줄의 빈 포장마차로 간다");
+  assert.equal(cart.rooms.stats().rooms, 3);
+});
+
+test("식지 않은 자리와 전언: 빈 포장마차에 혼자 온 손님도 방금 다녀간 손님의 그릇을 보고 소식을 듣는다", async (t) => {
+  const cart = await openCart(t, { ...lively, rules: chatty });
+  const first = await cart.enter({ name: "먼저온손님", room: "nook" });
+  await first.sit(3);
+  const finished = await eatOne(first, "tantan");
+  first.send({ type: "bye" });
+  for (let wait = 0; wait < 100 && cart.rooms.stats().rooms > 0; wait += 1) await sleep(10);
+  assert.equal(cart.rooms.stats().rooms, 0, "포장마차는 비었다");
+
+  const second = await cart.enter({ name: "다음손님", room: "nook" });
+  assert.deepEqual(second.state.left, [
+    { stool: 3, dish: "tantan", remaining: 0, at: second.state.left[0]?.at, away: false },
+  ]);
+  assert.ok(second.state.left[0].at >= finished.t);
+  assert.equal(second.state.stack, 0);
+  assert.deepEqual(second.alley.top, { dish: "tantan", count: 1 });
+
+  await second.sit(3);
+  const cleared = await second.event("cleared");
+  assert.deepEqual(
+    { ...cleared, t: 0 },
+    {
+      kind: "cleared",
+      id: second.id,
+      t: 0,
+      stool: 3,
+      dish: "tantan",
+      remaining: 0,
+      away: false,
+      by: "sit",
+      stack: 1,
+    },
+  );
+  await second.until(() => second.state.stack === 1, "그릇 탑");
+  assert.deepEqual(second.state.left, []);
+
+  const news = await second.event("news");
+  assert.deepEqual(
+    { ...news, t: 0 },
+    { kind: "news", id: second.id, t: 0, stool: 3, topic: "lastGuest", dish: "tantan", minutes: 0 },
+  );
+  assert.ok(news.t - cleared.t >= chatty.choreMs + chatty.newsMs, "자리를 닦고 난 뒤에 말을 건넨다");
+  assert.ok(!/nook|먼저온손님/.test(JSON.stringify([news, cleared, second.alley])));
+
+  await sleep(chatty.newsMs + chatty.newsGapMs + 200);
+  await cart.settle(second);
+  assert.equal(second.of("news").length, 1, "한 번 방문에 한 번만 듣는다");
+
+  const third = await cart.enter({ name: "셋째손님", room: "nook" });
+  await third.sit(0);
+  const next = await third.event("news");
+  assert.deepEqual(pick(next, "topic", "count", "stool"), { topic: "bowls", count: 1, stool: 0 });
+  assert.equal((await second.event("news", third.id)).topic, "bowls", "같은 포장마차의 손님은 같은 말을 본다");
+});
+
+test("끊겼다 돌아온 손님은 골목 소식과 남은 그릇을 다시 받고, 들은 전언을 또 듣지 않는다", async (t) => {
+  const cart = await openCart(t, { ...lively, rules: chatty, graceMs: 3000 });
+  const eater = await cart.enter({ name: "먹다 일어선 손님", room: "bend" });
+  await eater.sit(1);
+  eater.act("order");
+  await eater.event("served");
+  eater.act("eat");
+  await eater.event("bite");
+  eater.act("stand");
+  await eater.event("stood");
+
+  const listener = await cart.enter({ name: "돌아올 손님", room: "bend" });
+  await listener.sit(4);
+  assert.equal((await listener.event("news")).topic, "lastGuest");
+  listener.ws.terminate();
+  await sleep(200);
+
+  const back = await cart.enter({ token: listener.token });
+  assert.equal(back.welcome.resumed, true);
+  assert.deepEqual(back.welcome.alley, {
+    cart: 1,
+    chain: [{ cart: 1, guests: 2 }],
+    capacity: 6,
+    open: 1,
+    bowls: 1,
+    yesterday: 0,
+    top: { dish: "shoyu", count: 1 },
+    night: eater.alley.night,
+  });
+  assert.deepEqual(
+    back.state.left.map(({ stool, dish, remaining, away }) => [stool, dish, remaining, away]),
+    [[1, "shoyu", fullBowl - 1, false]],
+  );
+  assert.equal(back.seen().stool, 4);
+
+  await sleep(chatty.newsMs + chatty.newsGapMs + 200);
+  await cart.settle(back, eater);
+  assert.deepEqual(back.events, [], "돌아왔다고 전언을 다시 듣지 않는다");
+  assert.equal(eater.of("news", listener.id).length, 1);
+});
+
+test("다른 포장마차의 그릇: 아무도 앉지 않은 포장마차에는 다른 포장마차에서 방금 비운 그릇이 이름 없이 놓인다", async (t) => {
+  const cart = await openCart(t, { ...lively, awayGapMs: 150 });
+  const eater = await cart.enter({ name: "비운손님", room: "east" });
+  await eater.sit(0);
+  const finished = await eatOne(eater, "kimchi");
+
+  const visitor = await cart.enter({ name: "구경손님", room: "west" });
+  const [bowl] = visitor.welcome.state.left;
+  assert.deepEqual(visitor.welcome.state.left, [
+    { stool: bowl?.stool, dish: "kimchi", remaining: 0, at: finished.t, away: true },
+  ]);
+  assert.ok(bowl.stool >= 0 && bowl.stool < 6);
+  assert.ok(!/east|비운손님/.test(JSON.stringify(visitor.welcome)), "어느 포장마차의 누구 것인지는 건너가지 않는다");
+  await cart.settle(eater);
+  assert.deepEqual(eater.state.left, [], "제 포장마차의 그릇이 돌아오지는 않는다");
+
+  await visitor.sit(bowl.stool);
+  const cleared = await visitor.event("cleared");
+  assert.deepEqual(pick(cleared, "dish", "away", "by", "stack"), {
+    dish: "kimchi",
+    away: true,
+    by: "sit",
+    stack: 1,
+  });
+  visitor.act("stand");
+  await visitor.event("stood");
+  await sleep(400);
+  await cart.settle(visitor);
+  assert.deepEqual(visitor.state.left, [], "같은 그릇을 두 번 놓지 않는다");
+
+  await visitor.sit(2);
+  const again = await eatOne(eater, "miso");
+  await sleep(300);
+  await cart.settle(visitor);
+  assert.deepEqual(visitor.state.left, [], "누가 앉아 있는 동안에는 놓지 않는다");
+  visitor.act("stand");
+  await visitor.until(() => visitor.state.left.length === 1, "모두 일어서면 새로 비운 그릇이 놓인다");
+  assert.deepEqual(pick(visitor.state.left[0], "dish", "remaining", "at", "away"), {
+    dish: "miso",
+    remaining: 0,
+    at: again.t,
+    away: true,
+  });
+});
+
+test("저장: DATA_DIR을 주면 서버가 다시 떠도 오늘 밤 그릇 수와 포장마차의 그릇 탑이 이어진다", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "ramen-data-"));
+  const runs = [];
+  t.after(() => {
+    for (const run of runs) run.rooms.shutdown();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const file = join(directory, "alley.json");
+  const options = { ...lively, dataDir: directory, alley: { saveMs: 30 } };
+  const open = async () => runs[runs.push(await openCart(t, options)) - 1];
+
+  const firstRun = await open();
+  const regular = await firstRun.enter({ name: "단골손님", room: "keeper" });
+  await regular.sit(2);
+  await eatOne(regular, "miso");
+  await eatOne(regular, "miso");
+  await regular.until(() => regular.alley.bowls === 2, "두 그릇");
+  await regular.until(() => regular.state.stack === 1, "먼저 비운 그릇");
+  await regular.until(() => {
+    if (!existsSync(file)) return false;
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    return saved.dishes.miso === 2 && Object.keys(saved.carts).length === 1;
+  }, "손님이 있는 동안에도 파일에 적는다");
+  assert.ok(!/keeper|단골손님/.test(readFileSync(file, "utf8")), "방 코드와 이름은 적지 않는다");
+  firstRun.rooms.shutdown();
+  firstRun.server.close();
+  await regular.until(() => regular.closed !== null, "서버 종료");
+
+  const secondRun = await open();
+  const back = await secondRun.enter({ name: "다시 온 손님", room: "keeper" });
+  assert.deepEqual(pick(back.welcome.alley, "cart", "open", "bowls", "top"), {
+    cart: 1,
+    open: 1,
+    bowls: 2,
+    top: { dish: "miso", count: 2 },
+  });
+  assert.equal(back.state.stack, 1);
+
+  const elsewhere = await secondRun.enter({ room: "another" });
+  assert.equal(elsewhere.state.stack, 0, "그릇 탑은 포장마차마다 따로다");
+  assert.equal(elsewhere.alley.bowls, 2);
+});
+
+test("밤이 바뀌면 손님이 앉아 있는 포장마차에서도 오늘 밤 그릇 수와 그릇 탑이 0으로 돌아간다", async (t) => {
+  const clock = { skew: 0 };
+  const cart = await openCart(t, { ...lively, now: () => Date.now() + clock.skew });
+  const owl = await cart.enter({ name: "밤샘 손님", room: "late" });
+  await owl.sit(5);
+  await eatOne(owl, "shoyu");
+  owl.act("again");
+  await owl.until(() => owl.state.stack === 1 && owl.alley.bowls === 1, "오늘 밤 한 그릇");
+  const { night } = owl.alley;
+
+  clock.skew = 24 * 60 * 60 * 1000;
+  await owl.until(() => owl.alley.night === night + 1, "다음 밤");
+  assert.deepEqual(pick(owl.alley, "bowls", "yesterday", "top"), { bowls: 0, yesterday: 1, top: null });
+  await owl.until(() => owl.state.stack === 0, "그릇 탑을 다시 쌓는다");
 });

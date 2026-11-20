@@ -422,6 +422,13 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       return _point.set(0, shape.floorY + shape.depth * state.level, 0).applyMatrix4(object.matrixWorld).y;
     },
     setRemaining,
+    /** Jumps to what `setRemaining` last asked for, for a bowl first seen part eaten. */
+    settle() {
+      Object.assign(state, goal);
+      for (const topping of toppings) if (!topping.held) topping.gone = topping.eaten ? 1 : 0;
+      emitter?.setRate(state.steam);
+      apply();
+    },
     update(dt) {
       driven = true;
       advance(Math.min(0.1, Math.max(0, dt ?? 0)));

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BUBBLE, bubbleLines, wrapText } from "../present/speech.js";
 
 const FONT =
   '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
@@ -11,20 +12,6 @@ function roundRect(context, x, y, w, h, r) {
   context.arcTo(x, y + h, x, y, r);
   context.arcTo(x, y, x + w, y, r);
   context.closePath();
-}
-
-function wrap(context, text, maxWidth) {
-  const lines = [];
-  let line = "";
-  for (const word of text.split(" ")) {
-    const next = line ? line + " " + word : word;
-    if (line && context.measureText(next).width > maxWidth) {
-      lines.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
 }
 
 function drawTag(text, dot, scale) {
@@ -54,15 +41,20 @@ function drawTag(text, dot, scale) {
   return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
 }
 
-function drawBubble(text, tone, scale, tailed = true) {
+const BUBBLE_PAD_X = 14;
+
+/** `most` is the widest the text may run, in CSS pixels; only a guest's bubble grows toward it. */
+function drawBubble(text, tone, scale, most, tailed = true) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const size = (tone === "owner" ? 17 : 16) * scale;
   const font = `600 ${size}px ${FONT}`;
   context.font = font;
-  const lines = wrap(context, text, 190 * scale);
+  const measure = (part) => context.measureText(part).width / scale;
+  const lines =
+    tone === "owner" ? wrapText(text, BUBBLE.column, measure) : bubbleLines(text, measure, most);
   const width = Math.max(...lines.map((line) => context.measureText(line).width));
-  const padX = 14 * scale;
+  const padX = BUBBLE_PAD_X * scale;
   const padY = 10 * scale;
   const lineHeight = size * 1.36;
   const tail = 9 * scale;
@@ -118,7 +110,8 @@ function overlaps(a, b) {
  * A bubble stays inside the frame: when the speaker is out of view it slides to
  * the nearest edge and loses its tail, so it reads as a caption, and when the
  * speaker's head is at the top of the frame it sits under the chin instead of
- * over the face. A name tag
+ * over the face. A bubble made with `aside: false` is not shown at all while
+ * its speaker is out of view; a guest's words are in the HUD's log then. A name tag
  * stays inside too while its guest is in view, fades when the guest is not,
  * gives way to a bubble it would cover, and steps up above a nearer tag.
  */
@@ -152,6 +145,7 @@ export function createLabels({ overlay, camera, engine }) {
       caption: null,
       drawCaption: options.drawCaption ?? null,
       tag: Boolean(options.tag),
+      aside: options.aside ?? true,
       visible: true,
       opacity: 0,
       want: 0,
@@ -194,12 +188,31 @@ export function createLabels({ overlay, camera, engine }) {
         dispose: item.dispose,
       };
     },
-    bubble(anchor, text, { seconds = 3.6, tone = "guest", key = anchor } = {}) {
+    /** A quiet line over a thing in the world. It starts hidden; `setVisible` fades it in and out. */
+    caption(anchor, text) {
+      const item = make(drawTag(text, null, engine.settings.labelScale), anchor, {
+        tag: true,
+        near: 0.35,
+        far: 9,
+        minScale: 0.85,
+        top: 64,
+      });
+      item.visible = false;
+      return {
+        setVisible(value) {
+          item.visible = value;
+        },
+        dispose: item.dispose,
+      };
+    },
+    bubble(anchor, text, { seconds = 3.6, tone = "guest", key = anchor, aside = true } = {}) {
       bubbles.get(key)?.dispose();
       const scale = engine.settings.labelScale;
-      const item = make(drawBubble(text, tone, scale), anchor, {
-        drawCaption: () => drawBubble(text, tone, scale, false),
+      const most = Math.min(BUBBLE.most, engine.size.width - 2 * (EDGE + BUBBLE_PAD_X + 2));
+      const item = make(drawBubble(text, tone, scale, most), anchor, {
+        drawCaption: () => drawBubble(text, tone, scale, most, false),
         life: seconds,
+        aside,
         lift: 30,
         order: 2,
         near: 0.4,
@@ -214,6 +227,10 @@ export function createLabels({ overlay, camera, engine }) {
         if (bubbles.get(key) === item) bubbles.delete(key);
       };
       return item;
+    },
+    /** Takes down the bubble at `key` now, if one is up. */
+    hush(key) {
+      bubbles.get(key)?.dispose();
     },
     get bubbleCount() {
       return bubbles.size;
@@ -263,7 +280,8 @@ export function createLabels({ overlay, camera, engine }) {
         item.step = 0;
         const inRange = distance > item.near && distance < item.far;
         const ending = item.life - item.age < 0.3;
-        item.want = item.visible && inRange && !ending && !(item.tag && outside) ? 1 : 0;
+        const hidden = outside && (item.tag || !item.aside);
+        item.want = item.visible && inRange && !ending && !hidden ? 1 : 0;
         if (item.drawCaption && plain !== (item.sprite.material.map === item.caption)) {
           item.caption ??= spriteTexture(item.drawCaption().canvas);
           item.sprite.material.map = plain ? item.caption : item.texture;

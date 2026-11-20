@@ -1,4 +1,5 @@
 import contract from "./contract.json" with { type: "json" };
+import { dishIds, fullBowl } from "./dishes.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
@@ -11,8 +12,20 @@ export const defaultRules = Object.freeze({
   greetAgainMs: 20000,
   biteMs: 2400,
   sayMs: 1200,
+  lineMs: 1500,
+  lineBurst: 3,
+  lineStrikes: 3,
+  lineCoolMs: 10000,
+  lineCrowd: 2,
   sitReach: 3,
   greetRearm: 1.5,
+  clearMs: 90000,
+  choreMs: 2500,
+  newsMs: 2500,
+  mealNewsMs: 6000,
+  newsHoldMs: 3500,
+  newsGapMs: 20000,
+  newsLastMs: 30 * 60000,
 });
 
 export const phrases = Object.freeze([
@@ -54,19 +67,126 @@ export const spawnSpots = Object.freeze(
   ),
 );
 
+const minute = 60000;
+
+/**
+ * What the owner may pass on, in the order he gets round to it. Each row answers with
+ * the numbers of its line, or null when the line would not be true right now.
+ */
+const newsTable = [
+  [
+    "lastGuest",
+    ({ last, now, listener, rules }) =>
+      last && last.id !== listener && now - last.at <= rules.newsLastMs
+        ? { dish: last.dish, minutes: Math.floor((now - last.at) / minute) }
+        : null,
+  ],
+  [
+    "topDish",
+    ({ alley: { top } }) =>
+      top && top.count >= 2 ? { dish: top.dish, count: top.count } : null,
+  ],
+  [
+    "nextFull",
+    ({ alley }) => {
+      const full = alley.chain
+        .filter((cart) => cart.cart !== alley.cart && cart.guests >= alley.capacity)
+        .sort(
+          (a, b) => Math.abs(a.cart - alley.cart) - Math.abs(b.cart - alley.cart),
+        )[0];
+      return full ? { cart: full.cart } : null;
+    },
+  ],
+  ["bowls", ({ alley }) => (alley.bowls >= 1 ? { count: alley.bowls } : null)],
+  ["carts", ({ alley }) => (alley.open >= 2 ? { count: alley.open } : null)],
+  [
+    "yesterday",
+    ({ alley }) => (alley.yesterday >= 1 ? { count: alley.yesterday } : null),
+  ],
+];
+
+export const newsTopics = Object.freeze(newsTable.map(([topic]) => topic));
+
+/** The next true line after the one this cart heard last, never the same one again. */
+export function newsFor(facts, told = null) {
+  const start = newsTopics.indexOf(told) + 1;
+  for (let step = 0; step < newsTable.length; step += 1) {
+    const [topic, numbers] = newsTable[(start + step) % newsTable.length];
+    if (topic === told) continue;
+    const detail = numbers(facts);
+    if (detail) return { topic, ...detail };
+  }
+  return null;
+}
+
 const idleOwner = () => ({ mode: "idle", guestId: null, dish: null, until: 0 });
 
-export function createRoom({ code = "local", rules } = {}) {
+const isCount = (value) => Number.isInteger(value) && value >= 0;
+
+function readBowl(value) {
+  if (!value || typeof value !== "object") return null;
+  const { stool, dish, remaining, at, clearAt } = value;
+  if (!isCount(stool) || stool >= world.stoolCount) return null;
+  if (!dishIds.includes(dish) || !isCount(remaining) || remaining > fullBowl)
+    return null;
+  if (!Number.isFinite(at) || !Number.isFinite(clearAt)) return null;
+  return { stool, dish, remaining, at, away: value.away === true, clearAt };
+}
+
+/** What a cart keeps while nobody is in it. Anything that does not fit is dropped. */
+export function readTrace(value) {
+  if (!value || typeof value !== "object") return null;
+  const last =
+    value.last && dishIds.includes(value.last.dish) && Number.isFinite(value.last.at)
+      ? {
+          dish: value.last.dish,
+          at: value.last.at,
+          id: typeof value.last.id === "string" ? value.last.id : null,
+        }
+      : null;
   return {
+    stack: isCount(value.stack) ? value.stack : 0,
+    told: newsTopics.includes(value.told) ? value.told : null,
+    last,
+    left: Array.isArray(value.left) ? value.left.map(readBowl).filter(Boolean) : [],
+  };
+}
+
+export const trace = (room) => ({
+  stack: room.stack,
+  told: room.told,
+  last: room.last && { ...room.last },
+  left: room.left.filter(Boolean).map((bowl) => ({ ...bowl })),
+});
+
+export function createRoom({ code = "local", rules, trace: kept, now = 0 } = {}) {
+  const room = {
     code,
     rules: { ...defaultRules, ...rules },
     guests: new Map(),
     stools: Array(world.stoolCount).fill(null),
     owner: idleOwner(),
     queue: [],
+    left: Array(world.stoolCount).fill(null),
+    stack: 0,
+    last: null,
+    told: null,
+    toldAt: -Infinity,
+    choreUntil: -Infinity,
+    voices: new Map(),
+    alley: null,
     now: 0,
     rev: 0,
   };
+  const past = readTrace(kept);
+  if (!past) return room;
+  Object.assign(room, { stack: past.stack, told: past.told, last: past.last });
+  for (const bowl of past.left) {
+    if (bowl.clearAt > now && room.left[bowl.stool] === null)
+      room.left[bowl.stool] = bowl;
+    else room.stack += 1;
+  }
+  return room;
 }
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -156,10 +276,60 @@ function seat(room, guest, stool) {
 function release(room, guest) {
   if (guest.stool !== null) room.stools[guest.stool] = null;
   guest.stool = null;
+  guest.newsAt = Infinity;
   room.queue = room.queue.filter((id) => id !== guest.id);
   const { owner } = room;
   if (owner.guestId === guest.id && owner.mode !== "greeting")
     room.owner = idleOwner();
+}
+
+const hadBowl = (visit) => visit.phase === "served" || visit.phase === "finished";
+
+function leaveBowl(room, guest, stool, visit) {
+  if (stool === null || !hadBowl(visit)) return;
+  room.left[stool] = {
+    stool,
+    dish: visit.dish,
+    remaining: visit.remaining,
+    at: room.now,
+    away: false,
+    clearAt: room.now + room.rules.clearMs,
+  };
+  room.last = { dish: visit.dish, at: room.now, id: guest.id };
+}
+
+function clearBowl(room, stool, events, id, by) {
+  const { dish, remaining, away } = room.left[stool];
+  room.left[stool] = null;
+  room.stack += 1;
+  room.choreUntil = room.now + room.rules.choreMs;
+  emit(events, "cleared", id, room.now, {
+    stool,
+    dish,
+    remaining,
+    away,
+    by,
+    stack: room.stack,
+  });
+  touch(room);
+}
+
+function sitDown(room, guest, stool, events, detail) {
+  seat(room, guest, stool);
+  emit(events, "sat", guest.id, room.now, { stool, ...detail });
+  if (room.left[stool]) clearBowl(room, stool, events, guest.id, "sit");
+}
+
+/** From when the owner may turn to this guest with his one line of the visit. */
+function restFrom(room, guest) {
+  const { phase } = guest.visit;
+  const wait =
+    phase === "menu"
+      ? room.rules.newsMs
+      : phase === "finished"
+        ? room.rules.mealNewsMs
+        : Infinity;
+  guest.newsAt = Math.max(room.now, room.choreUntil) + wait;
 }
 
 const guestActs = {
@@ -171,8 +341,7 @@ const guestActs = {
       return null;
     },
     effect(room, guest, input, events) {
-      seat(room, guest, pickStool(room, guest, input.stool));
-      emit(events, "sat", guest.id, room.now, { stool: guest.stool });
+      sitDown(room, guest, pickStool(room, guest, input.stool), events);
     },
   },
   choose: {},
@@ -200,11 +369,16 @@ const guestActs = {
         emit(events, "finished", guest.id, room.now, order(guest));
     },
   },
-  again: {},
+  again: {
+    effect(room) {
+      room.stack += 1;
+    },
+  },
   stand: {
-    effect(room, guest, input, events) {
+    effect(room, guest, input, events, before) {
       const stool = guest.stool;
       release(room, guest);
+      leaveBowl(room, guest, stool, before);
       guest.z = stoolSpots[stool].z + standOff;
       guest.posedAt = room.now;
       emit(events, "stood", guest.id, room.now, { stool });
@@ -242,12 +416,68 @@ function restore(room, guest, carry, events) {
   }
   const stool = pickStool(room, guest, carry.stool);
   if (stool === null) return;
-  seat(room, guest, stool);
+  const own = carry.stool === null ? null : room.left[carry.stool];
+  if (own && !own.away && own.dish === carry.visit.dish && hadBowl(carry.visit))
+    room.left[carry.stool] = null;
   guest.visit = { ...carry.visit };
-  emit(events, "sat", guest.id, room.now, { stool, carried: true });
+  sitDown(room, guest, stool, events, { carried: true });
+  restFrom(room, guest);
   if (guest.visit.phase !== "cooking") return;
   guestActs.order.effect(room, guest, null, events);
 }
+
+/**
+ * How long a guest must wait before the next typed line, 0 when it may go now.
+ * A few lines may follow each other, then one per `lineMs`; a guest who keeps
+ * typing into that limit is not heard at all for `lineCoolMs`.
+ */
+function lineWait(room, guest) {
+  const { lineMs, lineBurst, lineStrikes, lineCoolMs } = room.rules;
+  if (room.now < guest.hushUntil) return guest.hushUntil - room.now;
+  guest.lineCredit = Math.min(
+    lineBurst * lineMs,
+    guest.lineCredit + room.now - guest.lineAt,
+  );
+  guest.lineAt = room.now;
+  if (guest.lineCredit >= lineMs) {
+    guest.lineCredit -= lineMs;
+    guest.lineMisses = 0;
+    return 0;
+  }
+  guest.lineMisses += 1;
+  if (guest.lineMisses < lineStrikes) return lineMs - guest.lineCredit;
+  guest.lineMisses = 0;
+  guest.hushUntil = room.now + lineCoolMs;
+  return lineCoolMs;
+}
+
+/**
+ * One address may seat several guests at a cart, each with an allowance of their
+ * own, and a guest who leaves and comes back is a new guest. So what is said from
+ * one address, greetings and typed lines together, is also counted as a whole: no
+ * more than `lineCrowd` guests' worth. `from` is whatever the server knows the
+ * sender by. Without it (the solo room, a proxy that names nobody) there is no
+ * such count. Answers the address's allowance, or null.
+ */
+function voiceOf(room, from) {
+  if (from === undefined || from === null) return null;
+  const { lineMs, lineBurst, lineCrowd } = room.rules;
+  const full = lineCrowd * lineBurst * lineMs;
+  const refilled = ({ credit, at }) =>
+    Math.min(full, credit + (room.now - at) * lineCrowd);
+  if (room.voices.size >= 64)
+    for (const [key, other] of room.voices)
+      if (refilled(other) === full) room.voices.delete(key);
+  const voice = room.voices.get(from) ?? { credit: full, at: room.now };
+  Object.assign(voice, { credit: refilled(voice), at: room.now });
+  room.voices.set(from, voice);
+  return voice;
+}
+
+const voiceWait = (room, voice) =>
+  voice
+    ? Math.max(0, Math.ceil((room.rules.lineMs - voice.credit) / room.rules.lineCrowd))
+    : 0;
 
 const handlers = {
   join(room, input, events) {
@@ -270,7 +500,13 @@ const handlers = {
       greetedAt: -Infinity,
       biteAt: -Infinity,
       saidAt: -Infinity,
+      lineCredit: room.rules.lineBurst * room.rules.lineMs,
+      lineAt: room.now,
+      lineMisses: 0,
+      hushUntil: -Infinity,
       posedAt: room.now,
+      newsAt: Infinity,
+      heard: false,
     };
     room.guests.set(guest.id, guest);
     emit(events, "joined", guest.id, room.now, {
@@ -290,6 +526,7 @@ const handlers = {
     if (!guest) return;
     const stool = guest.stool;
     release(room, guest);
+    leaveBowl(room, guest, stool, guest.visit);
     if (room.owner.guestId === guest.id) room.owner = idleOwner();
     room.guests.delete(guest.id);
     emit(events, "left", guest.id, room.now, { stool, name: guest.name });
@@ -322,17 +559,29 @@ const handlers = {
       const { reason, ...detail } = refusal;
       return refuse(events, room, guest.id, input.action, reason, detail);
     }
-    guest.visit = advance(guest.visit, input.action, input.dish);
-    rule.effect?.(room, guest, input, events);
+    const before = guest.visit;
+    guest.visit = advance(before, input.action, input.dish);
+    rule.effect?.(room, guest, input, events, before);
+    if (guest.visit.phase !== before.phase) restFrom(room, guest);
     touch(room);
   },
 
   say(room, input, events) {
     const guest = room.guests.get(input.id);
     if (!guest) return;
-    const wait = guest.saidAt + room.rules.sayMs - room.now;
+    const typed = input.text !== undefined;
+    const voice = voiceOf(room, input.from);
+    const wait =
+      voiceWait(room, voice) ||
+      (typed ? lineWait(room, guest) : guest.saidAt + room.rules.sayMs - room.now);
     if (wait > 0)
-      return refuse(events, room, guest.id, "say", "tooSoon", { wait });
+      return refuse(events, room, guest.id, typed ? "line" : "say", "tooSoon", { wait });
+    if (voice) voice.credit -= room.rules.lineMs;
+    if (typed)
+      return emit(events, "said", guest.id, room.now, {
+        phrase: null,
+        text: input.text,
+      });
     guest.saidAt = room.now;
     emit(events, "said", guest.id, room.now, {
       phrase: input.phrase,
@@ -340,8 +589,78 @@ const handlers = {
     });
   },
 
+  /** What the server knows about the whole alley tonight. A room that never hears it tells no news. */
+  alley(room, input) {
+    const night = room.alley?.night ?? input.alley.night;
+    room.alley = input.alley;
+    if (night === input.alley.night || room.stack === 0) return;
+    room.stack = 0;
+    touch(room);
+  },
+
+  /** A bowl emptied at another cart, set down here while nobody is at the counter to see it arrive. */
+  away(room, input) {
+    if (room.stools.some((holder) => holder !== null)) return;
+    if (room.left.some((bowl) => bowl !== null)) return;
+    const stool = freeStoolNear(room, stoolSpots[input.stool].x);
+    room.left[stool] = {
+      stool,
+      dish: input.dish,
+      remaining: 0,
+      at: input.at,
+      away: true,
+      clearAt: room.now + room.rules.clearMs,
+    };
+    touch(room);
+  },
+
   tick() {},
 };
+
+const ownerFree = (room) =>
+  room.owner.mode === "idle" && room.now >= room.choreUntil;
+
+function tidy(room, events) {
+  if (!ownerFree(room)) return;
+  let due = null;
+  for (const bowl of room.left) {
+    if (!bowl || bowl.clearAt > room.now) continue;
+    if (!due || bowl.clearAt < due.clearAt) due = bowl;
+  }
+  if (due) clearBowl(room, due.stool, events, null, "owner");
+}
+
+/** The guest whose bowl was the last one left is at the counter again, so nobody "came and went". */
+const backOnAStool = (room) =>
+  (room.guests.get(room.last?.id)?.stool ?? null) !== null;
+
+function tell(room, events) {
+  if (!room.alley || !ownerFree(room)) return;
+  if (room.now - room.toldAt < room.rules.newsGapMs) return;
+  let listener = null;
+  for (const guest of room.guests.values()) {
+    if (guest.heard || guest.stool === null || guest.newsAt > room.now) continue;
+    if (!listener || guest.newsAt < listener.newsAt) listener = guest;
+  }
+  if (!listener) return;
+  const news = newsFor(
+    {
+      alley: room.alley,
+      last: backOnAStool(room) ? null : room.last,
+      now: room.now,
+      listener: listener.id,
+      rules: room.rules,
+    },
+    room.told,
+  );
+  if (!news) return;
+  room.told = news.topic;
+  room.toldAt = room.now;
+  room.choreUntil = room.now + room.rules.newsHoldMs;
+  for (const guest of room.guests.values())
+    if (guest.stool !== null) guest.heard = true;
+  emit(events, "news", listener.id, room.now, { stool: listener.stool, ...news });
+}
 
 const ownerSteps = {
   greeting(room) {
@@ -393,6 +712,8 @@ export function reduce(room, input, now) {
   settle(room, events);
   handlers[input.type]?.(room, input, events);
   settle(room, events);
+  tidy(room, events);
+  tell(room, events);
   return events;
 }
 
@@ -416,6 +737,16 @@ export function snapshot(room) {
     stools: [...room.stools],
     owner: { ...room.owner },
     queue: [...room.queue],
+    left: room.left
+      .filter(Boolean)
+      .map(({ stool, dish, remaining, at, away }) => ({
+        stool,
+        dish,
+        remaining,
+        at,
+        away,
+      })),
+    stack: room.stack,
     serverTime: room.now,
   };
 }

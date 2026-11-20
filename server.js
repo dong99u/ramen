@@ -36,6 +36,7 @@ const options = Object.fromEntries(
     graceMs: numberFromEnv("ROOM_GRACE_MS"),
     maxSockets: numberFromEnv("MAX_SOCKETS"),
     maxSocketsPerAddress: numberFromEnv("MAX_SOCKETS_PER_ADDRESS"),
+    dataDir: process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : undefined,
   }).filter(([, value]) => value !== undefined),
 );
 

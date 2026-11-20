@@ -4,6 +4,7 @@ import { defineSurface, geometryBox, makeSurface } from "./core.js";
 const WET_PARS = /* glsl */ `
 uniform sampler2D bmRipple;
 uniform float bmRain;
+uniform float bmSnow;
 uniform sampler2D bmRefl;
 uniform mat4 bmReflMat;
 uniform vec4 bmReflA;
@@ -57,7 +58,7 @@ const GROUND = defineSurface("wet-ground", {
     /* glsl */ `
 uniform vec4 uGround;
 uniform vec4 uGroundB;
-struct BmGround { float h; float water; float damp; vec3 tone; vec2 tilt; float sheen; float low; };
+struct BmGround { float h; float water; float damp; vec3 tone; vec2 tilt; float sheen; float low; float snow; };
 BmGround bmGround( vec2 p ) {
   BmGround g;
   float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -102,6 +103,12 @@ BmGround bmGround( vec2 p ) {
   g.damp = wet;
   g.h = mix( h, - 0.004, g.water );
   g.sheen = fine.g;
+  float lie = mid.b * 0.44 + broad.r * 0.22 + mix( 0.5, fine.b, fineFade ) * 0.24 + mix( 0.5, grit.b, gritFade ) * 0.1;
+  float line = mix( 0.14, 0.82, bmSnow );
+  float lying = smoothstep( line + 0.08, line - 0.1, lie );
+  g.snow = lying * ( 0.5 + 0.5 * smoothstep( line - 0.05, line - 0.3, lie ) ) * smoothstep( 0.0, 0.12, bmSnow )
+         * ( 1.0 - bmCover( p ) ) * ( 1.0 - g.water ) * ( 1.0 - joint * 0.9 );
+  g.h = mix( g.h, 0.0035 + ( fine.r - 0.5 ) * 0.002 * fineFade, g.snow );
   return g;
 }
 `,
@@ -110,9 +117,11 @@ BmGround bmG = bmGround( vBmWPos.xz );
 diffuseColor.rgb *= bmG.tone;
 diffuseColor.rgb = bmSat( diffuseColor.rgb, 1.0 + bmG.damp * 0.25 )
                  * mix( 1.0, uGroundB.w, bmG.damp * ( 0.7 + 0.3 * bmG.sheen ) ) * mix( 1.0, 0.5, bmG.water );
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.7, 0.78 ) * ( 0.8 + 0.4 * bmG.sheen ), bmG.snow * 0.8 );
 `,
   surface: /* glsl */ `
 roughnessFactor = mix( mix( roughnessFactor, 0.2 + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
+roughnessFactor = mix( roughnessFactor, 0.92, bmG.snow );
 metalnessFactor = 0.0;
 `,
   normal: /* glsl */ `
@@ -123,7 +132,7 @@ normal = normalize( normal + ( viewMatrix * vec4( bmTilt.x, 0.0, bmTilt.y, 0.0 )
 `,
   final:
     /* glsl */ `
-float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp );
+float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp ) * ( 1.0 - bmG.snow * 0.9 );
 ` + MIRROR,
 });
 

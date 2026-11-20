@@ -1,12 +1,16 @@
 import * as THREE from "three";
 import { contract } from "../config.js";
 import {
+  CLEARING,
   OWNER_CLIPS,
   OWNER_LINE,
   OWNER_MODE,
+  OWNER_SPEECH,
   OWNER_STAGE,
+  clearingX,
   ownerRestX,
   ownerStage,
+  speakingTime,
 } from "../present/tables.js";
 import { VFX } from "../present/look.js";
 import { createAnimator } from "./animator.js";
@@ -42,10 +46,24 @@ function angleLerp(from, to, k) {
 }
 
 /**
+ * His talk gesture. owner.glb has no talking clip, and its mouth_open morph
+ * only opens a sliver of the mouth card, so he speaks with his head: his gaze
+ * dips `drop` metres at the listener as he starts a line and half as far once
+ * more `again` seconds in.
+ */
+const NOD = { drop: 0.22, seconds: 0.6, again: 1.2 };
+const dip = (seconds) => Math.sin(Math.min(1, Math.max(0, seconds / NOD.seconds)) * Math.PI);
+const nod = (seconds) => dip(seconds) + 0.5 * dip(seconds - NOD.again);
+
+/**
  * The owner, driven by snapshot.owner { mode, guestId, dish, until } and events.
  * `view` is what the presentation made of it:
- *   { mode, stage, spot, arrived, clip, holding: guestId|null }
+ *   { mode, stage, spot, arrived, clip, holding: guestId|null,
+ *     said: { kind, text }|null, talkingTo: guestId|null, clearing: stool|null }
  * `stage` comes from ownerStage() and decides where the bowl is.
+ *
+ * While he says a line he turns to the guest it is for and nods.
+ * A `news` line never cuts another bubble short: it waits for its turn.
  */
 export function createOwnerActor({ model, ctx }) {
   const rig = createRig(model, "owner.glb");
@@ -88,6 +106,9 @@ export function createOwnerActor({ model, ctx }) {
     arrived: true,
     clip: "idle",
     holding: null,
+    said: null,
+    talkingTo: null,
+    clearing: null,
   };
   let yaw = idle.yaw;
   let burstTimer = 0;
@@ -98,15 +119,26 @@ export function createOwnerActor({ model, ctx }) {
   let blink = 0;
   let potLevel = VFX.potIdle;
   let trip = 0;
+  let clock = 0;
+  let quietAt = 0;
+  let news = null;
+  let chore = null;
+  const talk = { from: 0, until: 0, to: null };
 
   function say(kind, event) {
     const line = OWNER_LINE[kind]?.(event);
     if (!line) return;
+    const seconds = OWNER_SPEECH.seconds[kind] ?? OWNER_SPEECH.bubble;
     ctx.labels.bubble(rig.sockets.socket_head_top, line, {
-      seconds: 4.2,
+      seconds,
       tone: "owner",
       key: "owner",
     });
+    quietAt = clock + seconds;
+    talk.from = clock;
+    talk.until = clock + speakingTime(line, seconds);
+    talk.to = event?.id ?? null;
+    view.said = { kind, text: line };
     ctx.onOwnerLine?.(kind, line, rig.sockets.socket_mouth);
   }
 
@@ -129,6 +161,25 @@ export function createOwnerActor({ model, ctx }) {
       const left = (owner.until - serverNow) / 1000;
       const position = rig.object.position;
       view.mode = owner.mode;
+      clock = t;
+      if (chore) {
+        chore.age += dt;
+        const done = chore.age >= CLEARING.seconds && chore.wiped >= CLEARING.least;
+        const order = owner.mode === "cooking" || owner.mode === "serving";
+        if (done || chore.age > CLEARING.longest || order) chore = null;
+      }
+      if (news) {
+        news.age += dt;
+        if (news.age > OWNER_SPEECH.patience) news = null;
+        else if (clock >= quietAt && owner.mode === "idle" && !chore) {
+          const held = news.event;
+          news = null;
+          say("news", held);
+        }
+      }
+      const talking = clock < talk.until;
+      view.talkingTo = talking ? talk.to : null;
+      view.clearing = chore ? chore.stool : null;
 
       let stage = null;
       if (guest && guest.stool !== null && guest.stool !== undefined) {
@@ -156,7 +207,8 @@ export function createOwnerActor({ model, ctx }) {
         face = cook.yaw;
       } else if (spot === "stool") target.copy(stoolSpot);
       else {
-        target.set(ownerRestX(guests, stoolX, idle.position.x, plaqueX), floorY, restZ);
+        const rest = ownerRestX(guests, stoolX, idle.position.x, plaqueX);
+        target.set(chore ? clearingX(rest, stoolX[chore.stool], chore.by) : rest, floorY, restZ);
       }
       view.spot = spot;
 
@@ -191,6 +243,10 @@ export function createOwnerActor({ model, ctx }) {
         base = (view.holding ? "sidestep" : "sidestep_free") + (across > 0 ? "_L" : "_R");
       else if (moving) base = view.holding ? "walk" : "walk_free";
       else if (stage && OWNER_STAGE[stage].base) base = OWNER_STAGE[stage].base;
+      else if (chore) {
+        base = "wipe";
+        chore.wiped += dt;
+      } else if (owner.mode === "idle" && talking) wipeTimer = Math.max(wipeTimer, 3);
       else if (owner.mode === "idle") {
         wipeTimer -= dt;
         if (wipeTimer < 0 && arrived) base = "wipe";
@@ -220,6 +276,13 @@ export function createOwnerActor({ model, ctx }) {
             best = d;
             lookAt = actor.headPosition(a);
           }
+        }
+      }
+      if (talking && talk.to && !stage) {
+        const actor = ctx.actorOf(talk.to);
+        if (actor) {
+          lookAt = actor.headPosition(a);
+          lookAt.y -= NOD.drop * nod(clock - talk.from);
         }
       }
       const busy =
@@ -253,7 +316,9 @@ export function createOwnerActor({ model, ctx }) {
         stage === "set" ||
         animator.state.shot === "bow"
           ? 1
-          : 0.25;
+          : talking
+            ? 0.6
+            : 0.25;
       smile += (friendly - smile) * Math.min(1, dt * 5);
       rig.setMorph("smile", smile);
       blinkTimer -= dt;
@@ -275,6 +340,12 @@ export function createOwnerActor({ model, ctx }) {
       } else if (event.kind === "stood" && event.fed) {
         if (view.mode === "idle") animator.play("bow", { fade: 0.25 });
         say("goodbye", event);
+      } else if (event.kind === "cleared" && stoolX[event.stool] !== undefined) {
+        chore = { stool: event.stool, by: event.by, age: 0, wiped: 0 };
+        if (event.by === "sit") say("clearing", event);
+      } else if (event.kind === "news" && OWNER_LINE.news(event)) {
+        if (clock >= quietAt && view.mode === "idle" && !chore) say("news", event);
+        else news = { event, age: 0 };
       }
     },
     dispose() {

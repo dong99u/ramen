@@ -102,31 +102,51 @@ const headPosition = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 const euler = new THREE.Euler(0, 0, 0, "YXZ");
 
+const bearing = { yaw: 0, pitch: 0 };
+
+/**
+ * Where a world point lies from the head, in the body's frame: yaw 0 straight
+ * ahead and up to PI either way round to the back, positive pitch down. Read
+ * it after the mixer has posed the rig and before the head is turned.
+ */
+export function headBearing(rig, target, out = {}) {
+  rig.object.getWorldQuaternion(bodyWorld);
+  bodyInverse.copy(bodyWorld).invert();
+  rig.bones.Head.getWorldPosition(headPosition);
+  toTarget.copy(target).sub(headPosition).applyQuaternion(bodyInverse);
+  out.yaw = Math.atan2(toTarget.x, toTarget.z);
+  out.pitch = -Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z));
+  return out;
+}
+
 /**
  * Turns the neck and head toward a world point after the mixer has posed the
- * rig. The turn is built in the body's frame (yaw about up, pitch about right)
- * and carried into each bone's parent space, so it does not depend on how the
- * bones were rolled in Blender. `look` keeps the smoothed angles { yaw, pitch }.
+ * rig. `look` keeps the smoothed angles { yaw, pitch }.
  */
 export function aimHead(rig, look, target, dt, weight = 1) {
   let yaw = 0;
   let pitch = 0;
-  rig.object.getWorldQuaternion(bodyWorld);
-  bodyInverse.copy(bodyWorld).invert();
   if (target) {
-    rig.bones.Head.getWorldPosition(headPosition);
-    toTarget.copy(target).sub(headPosition).applyQuaternion(bodyInverse);
-    yaw = THREE.MathUtils.clamp(Math.atan2(toTarget.x, toTarget.z), -1.1, 1.1);
-    pitch = THREE.MathUtils.clamp(
-      -Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z)),
-      -0.45,
-      0.5,
-    );
+    headBearing(rig, target, bearing);
+    yaw = THREE.MathUtils.clamp(bearing.yaw, -1.1, 1.1);
+    pitch = THREE.MathUtils.clamp(bearing.pitch, -0.45, 0.5);
   }
   const ease = Math.min(1, dt * 5);
   look.yaw += (yaw * weight - look.yaw) * ease;
   look.pitch += (pitch * weight - look.pitch) * ease;
+  turnHead(rig, look);
+}
+
+/**
+ * Adds look.yaw and look.pitch to the neck and head on top of the pose the
+ * mixer left. The turn is built in the body's frame (yaw about up, pitch about
+ * right) and carried into each bone's parent space, so it does not depend on
+ * how the bones were rolled in Blender.
+ */
+export function turnHead(rig, look) {
   if (Math.abs(look.yaw) < 1e-3 && Math.abs(look.pitch) < 1e-3) return;
+  rig.object.getWorldQuaternion(bodyWorld);
+  bodyInverse.copy(bodyWorld).invert();
   look.saved ??= [new THREE.Quaternion(), new THREE.Quaternion()];
   look.saved[0].copy(rig.bones.Neck.quaternion);
   look.saved[1].copy(rig.bones.Head.quaternion);
