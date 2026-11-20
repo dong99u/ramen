@@ -91,15 +91,23 @@ npm start
 
 친구를 밖에서 초대하려면 `npm run online`을 쓰세요. 서버와 cloudflared 터널을 함께 띄우고 초대 링크를 보여 줍니다(`--room=<코드>`, `--port=<번호>`, `--no-tunnel`, `--wait=<초>`, cloudflared 위치는 `CLOUDFLARED`). 서버 설정은 환경 변수로 바꿉니다: `PORT`(기본 4173), `HOST`, `STATIC_DIR`(기본 dist), `ROOM_RULES`(규칙 JSON, 예: `{"cookMs":4000}`. 포장마차 정원은 `capacity`, 호출에 답하는 시간과 앉는 시간은 `callMs`와 `holdMs`, 자리를 부탁하고 일으키는 시간은 `idleAskMs`, `idleStandMs`, `doneAskMs`, `doneStandMs`, 한 주소가 한 줄에 설 수 있는 자리는 `waitPerAddress`), `ROOM_GRACE_MS`(기본 20000), `MAX_SOCKETS`(기본 300), `MAX_SOCKETS_PER_ADDRESS`(기본 24), `DATA_DIR`(골목 기록을 둘 폴더, 기본은 없음). 상태 확인은 `/healthz`입니다.
 
-서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 이미지는 `DATA_DIR=/data`로 뜨고 배포 스크립트가 Docker 볼륨 `bambi-ramen-data`를 `/data`에 붙이므로 골목 기록은 컨테이너를 바꿔 끼워도 남습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다.
+서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. 배포할 HEAD의 파일은 최신 `origin/main`과 같아야 합니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 이미지는 `DATA_DIR=/data`로 뜨고 배포 스크립트가 Docker 볼륨 `bambi-ramen-data`를 `/data`에 붙이므로 골목 기록은 컨테이너를 바꿔 끼워도 남습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다.
 
 `npm run build`는 `shared/contract.json`에 적힌 모델 아홉 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
 ## 광고 TV
 
-사장님 뒤 벽 오른쪽 선반에 나무 상자 브라운관 TV가 놓여 있고 광고 그림을 돌려 가며 보여 줍니다. 4:3 그림(1440x1080 권장)을 `public/ads/`에 넣으면 됩니다. 다른 비율의 그림은 가운데를 기준으로 화면을 꽉 채우도록 잘립니다. png, jpg, webp, avif를 쓸 수 있고 파일 이름순이 재생 순서이며 한 장에 8초씩 보여 줍니다. 배포는 HEAD 커밋을 보내므로 그림도 커밋해야 올라갑니다. 불러오지 못한 파일은 경고만 남기고 건너뜁니다. 그림이 하나도 없으면 가게 이름이 적힌 기본 화면이 뜹니다.
+사장님 뒤 TV는 `01-dero-promo.mp4`, `02-dero-project.mp4`, 3.7초짜리 ‘광고 문의 환영’ 화면 순으로 반복 재생합니다. 영상은 원래 비율을 유지한 채 끝까지 무음으로 재생합니다. 같은 방 손님은 시계 기준으로 같은 순간에 같은 광고를 봅니다.
 
-재생 시간은 `src/world/adscreen.js`의 `AD_SCREEN`에서, 밝기는 `src/present/look.js`의 `AD_SCREEN_GLOW`에서 바꿉니다. TV는 포장마차 모델의 일부라서 크기와 자리는 `tools/blender/yatai/parts_kitchen.py`의 `television`에서 바꾸고 `npm run assets:yatai`로 다시 만듭니다. 같은 방 손님은 시계 기준으로 같은 순간에 같은 광고를 봅니다. 목록은 빌드 때 정해지므로 그림을 더하거나 빼면 다시 빌드하세요.
+영상 재생 순서는 `shared/tv-ads.json`에서 바꿉니다. 목록에 있는 파일이 `public/ads/`에 없거나 비어 있으면 `npm run build`가 파일 이름을 표시하고 중단합니다. 영상을 교체할 때는 배포용 MP4와 목록을 함께 커밋하세요.
+
+원본 영상은 FFmpeg와 아래 명령으로 배포용 파일에 압축하세요. FFmpeg 실행 파일 경로는 `FFMPEG` 환경 변수로 지정할 수 있습니다.
+
+```sh
+node scripts/optimize-tv-video.mjs "source.mp4" "public/ads/03-next.mp4"
+```
+
+문의 화면의 재생 시간은 `src/world/adscreen.js`의 `AD_SCREEN`에서, 밝기는 `src/present/look.js`의 `AD_SCREEN_GLOW`에서 바꿉니다. TV의 크기와 위치는 `tools/blender/yatai/parts_kitchen.py`의 `television`에서 바꾼 뒤 `npm run assets:yatai`로 모델을 다시 만듭니다.
 
 ## 모델과 소리
 

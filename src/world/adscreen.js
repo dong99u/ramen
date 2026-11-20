@@ -3,28 +3,23 @@ import { TITLE_FONT } from "../menu/board.js";
 import { adSlot } from "../present/ads.js";
 import { AD_SCREEN_GLOW } from "../present/look.js";
 
-/** Seconds each ad stays on the TV, and the cross-fade into the next one. */
-export const AD_SCREEN = { seconds: 8, fadeSeconds: 0.6 };
+export const AD_SCREEN = { seconds: 3.7, fadeSeconds: 0.6 };
 
 const CANVAS = { width: 1024, height: 768 };
 
-function loadAd(file, base) {
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => {
-      console.warn(`광고 이미지를 불러오지 못해 건너뜁니다: ${file}`);
-      resolve(null);
-    };
-    image.src = `${base}ads/${encodeURIComponent(file)}`;
-  });
-}
+function drawVideo(context, video) {
+  const scale = Math.min(CANVAS.width / video.videoWidth, CANVAS.height / video.videoHeight);
+  const width = video.videoWidth * scale;
+  const height = video.videoHeight * scale;
+  const x = (CANVAS.width - width) / 2;
+  const y = (CANVAS.height - height) / 2;
 
-function drawCover(context, image) {
-  const scale = Math.max(CANVAS.width / image.width, CANVAS.height / image.height);
-  const width = image.width * scale;
-  const height = image.height * scale;
-  context.drawImage(image, (CANVAS.width - width) / 2, (CANVAS.height - height) / 2, width, height);
+  context.fillStyle = "#000";
+  context.fillRect(0, 0, CANVAS.width, y);
+  context.fillRect(0, y + height, CANVAS.width, y);
+  context.fillRect(0, y, x, height);
+  context.fillRect(x + width, y, x, height);
+  context.drawImage(video, x, y, width, height);
 }
 
 function drawHouseCard(context) {
@@ -37,20 +32,25 @@ function drawHouseCard(context) {
   context.fillStyle = "#f3e6c8";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.font = `800 150px ${TITLE_FONT}`;
-  context.fillText("밤비 라멘", width / 2, height * 0.44);
-  context.globalAlpha = 0.6;
-  context.font = `600 52px ${TITLE_FONT}`;
-  context.fillText("광고 문의 환영", width / 2, height * 0.68);
-  context.globalAlpha = 1;
+  context.save();
+  context.globalAlpha *= 0.6;
+  context.font = `600 72px ${TITLE_FONT}`;
+  context.fillText("밤비 라멘", width / 2, height * 0.34);
+  context.restore();
+  context.font = `800 116px ${TITLE_FONT}`;
+  context.fillText("광고 문의 환영", width / 2, height * 0.58, width * 0.92);
+}
+
+function canDraw(slide) {
+  if (slide.kind !== "video") return true;
+  const video = slide.element;
+  return !video.seeking && video.readyState >= video.HAVE_CURRENT_DATA;
 }
 
 /**
- * Plays the ads on the picture of the cart TV, the `tv_screen` mesh of
- * yatai.glb. `files` are names under `<base>ads/`, played in the given order.
- * `update(nowMs)` takes the wall clock so every guest in a room sees the same
- * ad, and touches the texture only when the picture changes. `dispose` gives
- * the mesh back its own material.
+ * Plays the videos from `<base>ads/` in the given order, then the contact card.
+ * `update(nowMs)` takes the wall clock so every guest sees the same ad.
+ * `dispose` releases the media and restores the mesh's material.
  */
 export function createAdScreen({ screen, files, base = "/" }) {
   const canvas = document.createElement("canvas");
@@ -70,52 +70,139 @@ export function createAdScreen({ screen, files, base = "/" }) {
   screen.castShadow = false;
   screen.receiveShadow = false;
 
-  const loaded = [];
+  const stillMs = AD_SCREEN.seconds * 1000;
+  const fadeMs = AD_SCREEN.fadeSeconds * 1000;
+  const house = { kind: "house", durationMs: stillMs, draw: drawHouseCard };
+  const ads = files.map((file) => ({
+    file,
+    kind: "video",
+    element: document.createElement("video"),
+    durationMs: null,
+    draw: drawVideo,
+  }));
+  let slides = [house];
+  let durationsMs = [stillMs];
   let dirty = true;
-  files.forEach(async (file, order) => {
-    const image = await loadAd(file, base);
-    if (!image) return;
-    loaded.push({ order, image });
-    loaded.sort((a, b) => a.order - b.order);
+  let disposed = false;
+
+  function refreshSlides() {
+    if (ads.some((slide) => slide.durationMs === null)) return;
+    slides = [...ads.filter((slide) => slide.durationMs > 0), house];
+    durationsMs = slides.map((slide) => slide.durationMs);
     dirty = true;
+  }
+
+  const releaseMedia = ads.map((slide) => {
+    const { element, file } = slide;
+
+    function release() {
+      element.removeEventListener("loadedmetadata", ready);
+      element.removeEventListener("error", fail);
+      if (!element.hasAttribute("src")) return;
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+    }
+
+    function fail() {
+      console.warn(`광고를 불러오지 못해 건너뜁니다: ${file}`);
+      release();
+      slide.durationMs = 0;
+      refreshSlides();
+    }
+
+    function ready() {
+      const durationMs = Math.round(element.duration * 1000);
+      if (!Number.isFinite(durationMs) || durationMs <= 0 || !element.videoWidth) {
+        fail();
+        return;
+      }
+      slide.durationMs = durationMs;
+      refreshSlides();
+    }
+
+    element.muted = true;
+    element.playsInline = true;
+    element.preload = "auto";
+    element.addEventListener("loadedmetadata", ready, { once: true });
+    element.addEventListener("error", fail);
+    element.src = `${base}ads/${encodeURIComponent(file)}`;
+    return release;
   });
+
   document.fonts?.ready.then(() => {
-    dirty = true;
+    if (!disposed) dirty = true;
   });
 
   let showing = null;
-  let painted = false;
-  let lastBlend = 1;
+  let lastSlot = null;
+  let activeVideo = null;
+  let videoStartMs = null;
 
-  function paint(slot) {
-    context.globalAlpha = 1;
-    if (!slot) {
-      drawHouseCard(context);
-    } else {
-      drawCover(context, loaded[slot.previous].image);
-      context.globalAlpha = slot.blend;
-      drawCover(context, loaded[slot.index].image);
-      context.globalAlpha = 1;
+  function paint(current, previous, blend) {
+    const hasCurrent = canDraw(current);
+    if (blend < 1 || !hasCurrent) {
+      const background = canDraw(previous) ? previous : house;
+      background.draw(context, background.element);
+      if (background === previous) context.globalAlpha = blend;
     }
+    if (hasCurrent && context.globalAlpha > 0) current.draw(context, current.element);
+    context.globalAlpha = 1;
     texture.needsUpdate = true;
   }
 
   return {
     get state() {
-      return { ads: loaded.length, showing };
+      return {
+        ads: slides.length - 1,
+        showing: lastSlot?.index ?? null,
+        file: showing?.file ?? null,
+        kind: showing?.kind ?? null,
+        duration: showing ? showing.durationMs / 1000 : null,
+        elapsed: lastSlot ? lastSlot.elapsedMs / 1000 : null,
+        videoTime: activeVideo?.currentTime ?? null,
+      };
     },
     update(nowMs) {
-      const slot = adSlot(nowMs, loaded.length, AD_SCREEN.seconds, AD_SCREEN.fadeSeconds);
-      const index = slot ? slot.index : null;
-      const fading = slot !== null && (slot.blend < 1 || lastBlend < 1);
-      if (painted && !dirty && index === showing && !fading) return;
-      painted = true;
+      if (disposed) return;
+      const slot = adSlot(nowMs, durationsMs, fadeMs);
+      const current = slides[slot.index];
+      const video = current.kind === "video" ? current.element : null;
+      if (video !== activeVideo) {
+        activeVideo?.pause();
+        activeVideo = video;
+        videoStartMs = null;
+      }
+      if (video) {
+        const startMs = nowMs - slot.elapsedMs;
+        const entering = startMs !== videoStartMs;
+        const elapsed = slot.elapsedMs / 1000;
+        const tolerance = entering ? 0.04 : 1;
+        if ((entering || !video.seeking) && Math.abs(video.currentTime - elapsed) > tolerance) {
+          video.currentTime = elapsed;
+        }
+        if (entering) {
+          videoStartMs = startMs;
+          video.play().catch((error) => {
+            if (!disposed && error.name !== "AbortError") {
+              console.warn(`광고 동영상을 재생하지 못했습니다: ${current.file}`, error);
+            }
+          });
+        }
+      }
+
+      const sameStill = !video && !dirty && current === showing && slot.blend === 1 && lastSlot?.blend === 1;
+      showing = current;
+      lastSlot = slot;
+      if (sameStill) return;
       dirty = false;
-      showing = index;
-      lastBlend = slot ? slot.blend : 1;
-      paint(slot);
+      paint(current, slides[slot.previous], slot.blend);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      releaseMedia.forEach((release) => release());
+      activeVideo = null;
       screen.material = original;
       material.dispose();
       texture.dispose();
