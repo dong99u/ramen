@@ -83,6 +83,8 @@ def torso_of(pose, skeleton):
     else:
         shift = hips.get("shift", (0, 0, 0))
         centre = rest + to_blender((shift[0], shift[1] - hips.get("drop", 0.0), shift[2]))
+        if "height" in hips:
+            centre.z = rest.z * hips["height"]
     out = {"pelvis_at": centre, "hips_rot": tuple(hips.get("rot", (0, 0, 0)))}
     for field in TORSO_FIELDS:
         out[field] = tuple(pose.get(field, (0, 0, 0)))
@@ -207,6 +209,23 @@ def foot_path(phase, g, skeleton, limb):
     return up, forward, pitch, max(0.0, 1.0 - s * 4)
 
 
+def swing_arm(limbs, key, phase, p):
+    """The arm on side `key` swung against its own leg, which strikes at phase 0."""
+    swing = -math.cos(2 * math.pi * phase) * p.get("arm", 20.0)
+    a = math.radians(swing)
+    bend = math.radians(p.get("elbow", 18.0) + max(0.0, swing) * p.get("elbow_gain", 0.9) + min(0.0, swing) * -0.15)
+    out = p.get("arm_out", 0.1)
+    upper = (out, -math.cos(a), math.sin(a))
+    fore = (out * 0.2, -math.cos(a + bend), math.sin(a + bend))
+    weight = p.get("arm_weight", 1.0)
+    spec = {**limbs["arm_" + key][0][1]}
+    if weight >= 1.0:
+        for field in ("at", "space", "effector", "hand", "pole"):
+            spec.pop(field, None)
+        spec.update({"upper": upper, "fore": fore, "pole": (0.5, 0.0, -1.0)})
+        limbs["arm_" + key] = [(1.0, spec)]
+
+
 def layer_gait(t, duration, torso, limbs, p, skeleton):
     phase = (t / duration) % 1.0
     reach = min(p["speed"] * duration * p["duty"] / 2, p.get("max_reach", 0.46) * skeleton.leg_length)
@@ -237,19 +256,95 @@ def layer_gait(t, duration, torso, limbs, p, skeleton):
         up, forward, pitch, toe = foot_path((phase + offset) % 1.0, g, skeleton, limb)
         base = {k: v for k, v in limbs["leg_" + key][0][1].items() if k not in ("upper", "lower")}
         limbs["leg_" + key] = [(1.0, {**base, "at": (width, up, forward + p.get("lead", 0.0)), "space": "rest", "foot": (pitch, p.get("toe_out", 6), 0), "toe": toe})]
-        swing = -math.cos(two * (phase + offset)) * p.get("arm", 20.0)
-        a = math.radians(swing)
-        bend = math.radians(p.get("elbow", 18.0) + max(0.0, swing) * p.get("elbow_gain", 0.9) + min(0.0, swing) * -0.15)
-        out = p.get("arm_out", 0.1)
-        upper = (out, -math.cos(a), math.sin(a))
-        fore = (out * 0.2, -math.cos(a + bend), math.sin(a + bend))
-        weight = p.get("arm_weight", 1.0)
-        spec = {**limbs["arm_" + key][0][1]}
-        if weight >= 1.0:
-            for field in ("at", "space", "effector", "hand", "pole"):
-                spec.pop(field, None)
-            spec.update({"upper": upper, "fore": fore, "pole": (0.5, 0.0, -1.0)})
-            limbs["arm_" + key] = [(1.0, spec)]
+        swing_arm(limbs, key, phase + offset, p)
+
+
+def run_foot(phase, g, limb):
+    """Ankle offset from rest (up, forward), foot pitch and toe flatness through one running stride: the foot
+    lands a little ahead of the hip, leaves far behind it, then the heel kicks up and the knee drives through."""
+    duty = g["duty"]
+    ankle = limb["ankle_height"]
+    ball = limb["ball"]
+    rise = ankle - limb["toe_height"]
+    heel = 0.055
+
+    def stance(s):
+        ground = g["front"] - (g["front"] + g["back"]) * s
+        if s < 0.15:
+            pitch = g["strike"] * (1 - s / 0.15)
+            a = math.radians(pitch)
+            return heel * math.sin(a) + ankle * (math.cos(a) - 1), ground - heel + heel * math.cos(a) - ankle * math.sin(a), pitch, 0.0
+        if s > 0.5:
+            k = (s - 0.5) / 0.5
+            pitch = -g["lift"] * k * k * (3 - 2 * k)
+            a = math.radians(-pitch)
+            return ball * math.sin(a) + rise * (math.cos(a) - 1), ground + ball - ball * math.cos(a) + rise * math.sin(a), pitch, 1.0
+        return 0.0, ground, 0.0, 0.0
+
+    if phase < duty:
+        return stance(phase / duty)
+    s = (phase - duty) / (1 - duty)
+    up0, f0, p0, _ = stance(1.0)
+    up1, f1, p1, _ = stance(0.0)
+    k = s * s * (3 - 2 * s)
+    forward = f0 + (f1 - f0) * (k * 0.8 + s * 0.2)
+    up = up0 + (up1 - up0) * k + g["kick"] * math.sin(math.pi * s ** 0.7) ** 1.2
+    level = step(0.25, 0.9, s)
+    return up, forward, p0 + (p1 - p0) * level, max(0.0, 1.0 - s * 4)
+
+
+def layer_run(t, duration, torso, limbs, p, skeleton):
+    """A run at p["speed"]: one foot down for p["duty"] of the cycle, both in the air between the two stances.
+    The hips are lowest in the middle of a stance and highest in the middle of a flight."""
+    phase = (t / duration) % 1.0
+    duty = p["duty"]
+    legs = skeleton.leg_length
+    reach = min(p["speed"] * duration * duty / 2, p["max_reach"] * legs)
+    front = 2 * reach * p.get("front", 0.36)
+    g = {"duty": duty, "front": front, "back": 2 * reach - front, "strike": p.get("strike", 6), "lift": p.get("lift", 58),
+         "kick": p.get("kick", 0.3) * legs}
+    two = 2 * math.pi
+    limb = skeleton.limbs["leg_L"]
+    ankle = limb["ankle_height"]
+    span = (0.985 * legs) ** 2
+    up_off, forward_off, _, _ = run_foot(duty - 1e-9, g, limb)
+    highest = min(ankle + math.sqrt(max(0.01, span - front * front)), ankle + up_off + math.sqrt(max(0.01, span - forward_off ** 2)))
+    bob = p.get("bob", 0.045)
+    low = min(skeleton.pelvis_centre.z - p.get("drop", 0.03), highest - bob * (0.5 - 0.5 * math.cos(two * duty)))
+    height = low + bob * (0.5 - 0.5 * math.cos(2 * two * (phase - duty / 2)))
+    rest = skeleton.pelvis_centre
+    lateral = p.get("sway", 0.008) * math.cos(two * (phase - duty / 2))
+    torso["pelvis_at"] = Vector((rest.x + lateral, rest.y - p.get("lead", 0.0), height))
+    yaw = -p.get("twist", 9.0) * math.cos(two * phase)
+    roll = -p.get("tilt", 2.0) * math.cos(two * (phase - duty / 2))
+    press = math.cos(2 * two * (phase - duty / 2))
+    add(torso, "hips_rot", (0, yaw, roll))
+    add(torso, "spine", (1.2 * press, -yaw * 1.1, -roll * 0.9))
+    add(torso, "chest", (0, -yaw * 0.9, -roll * 0.3))
+    add(torso, "neck", (0, yaw * 0.6, 0))
+    add(torso, "head", (-1.0 * press, yaw * 0.4, roll * 0.2))
+    for key, offset in (("L", 0.0), ("R", 0.5)):
+        limb = skeleton.limbs["leg_" + key]
+        up, forward, pitch, toe = run_foot((phase + offset) % 1.0, g, limb)
+        base = {k: v for k, v in limbs["leg_" + key][0][1].items() if k not in ("upper", "lower")}
+        limbs["leg_" + key] = [(1.0, {**base, "at": (p.get("width", -0.05), up, forward + p.get("lead", 0.0)), "space": "rest",
+                                      "foot": (pitch, p.get("toe_out", 4), 0), "toe": toe})]
+        swing_arm(limbs, key, phase + offset + p.get("arm_lag", 0.0), p)
+
+
+def layer_shake(t, duration, torso, limbs, p, skeleton):
+    """A small oscillation on the torso and the shoulders inside p["window"]: the shoulders of a laugh, a shake of the head."""
+    a, b = p.get("window", (0.0, duration))
+    fade = p.get("fade", 0.15)
+    k = wave(t - a, p["period"], p.get("phase", 0.0)) * step(a, a + fade, t) * (1 - step(b - fade, b, t))
+    for field in ("hips_rot", "spine", "chest", "neck", "head"):
+        if field in p:
+            add(torso, field, tuple(v * k for v in p[field]))
+    if "shift" in p:
+        torso["pelvis_at"] = torso["pelvis_at"] + to_blender(p["shift"]) * k
+    if "shrug" in p:
+        for side in ("arm_L", "arm_R"):
+            limbs[side] = [(w, {**spec, "shrug": spec.get("shrug", 0.0) + p["shrug"] * k}) for w, spec in limbs[side]]
 
 
 def layer_sidestep(t, duration, torso, limbs, p, skeleton):
@@ -307,6 +402,8 @@ LAYERS = {
     "tremble": layer_tremble,
     "bounce": layer_bounce,
     "gait": layer_gait,
+    "run": layer_run,
+    "shake": layer_shake,
     "sidestep": layer_sidestep,
 }
 
@@ -356,6 +453,10 @@ def bones_for(only, skeleton):
             names.update(b + "." + part[-1] for b in LEG_BONES)
         elif part == "torso":
             names.update(TORSO_BONES)
+        elif part == "spine":
+            names.update(b for b in TORSO_BONES if b not in ("Hips", "Pelvis"))
+        elif part == "head":
+            names.update(("Neck", "Head"))
         else:
             names.add(part)
     return names
@@ -364,7 +465,7 @@ def bones_for(only, skeleton):
 def fitted(clip, skeleton):
     """A gait clip cut to the longest whole-frame period whose stride these legs cover at the clip's speed,
     so a shorter body takes quicker steps instead of falling behind the ground."""
-    gait = next((p for name, p in clip.get("layers", ()) if name == "gait"), None)
+    gait = next((p for name, p in clip.get("layers", ()) if name in ("gait", "run")), None)
     if gait is None:
         return clip
     longest = 2 * gait.get("max_reach", 0.46) * skeleton.leg_length / (gait["speed"] * gait["duty"])

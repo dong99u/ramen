@@ -89,6 +89,11 @@ def add_sockets(arm, skeleton, mouth, crown):
             "socket_hand_" + key, arm, "Hand." + key,
             tool_matrix(hand + limb[offset], limb["tool"], -limb["palm"]),
         )
+    limb = skeleton.limbs["arm_R"]
+    made["socket_grip_R"] = bone_child(
+        "socket_grip_R", arm, "Hand.R",
+        tool_matrix(bones["Hand.R"].head_local + limb["power_at"], -limb["palm"], limb["power"]),
+    )
     made["socket_mouth"] = bone_child("socket_mouth", arm, "Head", Matrix.Translation(mouth))
     head = bones["Head"].head_local
     made["socket_head_top"] = bone_child("socket_head_top", arm, "Head", Matrix.Translation((head.x, head.y, crown + 0.12)))

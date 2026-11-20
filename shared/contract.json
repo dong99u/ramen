@@ -8,7 +8,8 @@
     "guest_a": "/models/guest_a.glb",
     "guest_b": "/models/guest_b.glb",
     "guest_c": "/models/guest_c.glb",
-    "guest_d": "/models/guest_d.glb"
+    "guest_d": "/models/guest_d.glb",
+    "props": "/models/props.glb"
   },
   "modelsLow": {
     "owner": "/models/owner_low.glb",
@@ -78,6 +79,162 @@
     "notes": {
       "cartBody": "A walk collider only. The real cart front panel is at z of about 0.47 and the counter overhangs it by 0.28 m, so seated guests' knees go under the counter. Do not model a solid front at maxZ.",
       "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js."
+    },
+    "play": {
+      "note": "Where the play round puts things, in world coordinates (metres). `yaw` is the rotation about +Y the game gives a root: 0 faces +Z and positive turns toward +X, the same yaw as the walking pose. Every stand, approach, pet and build point clears the col_ boxes by the avatar radius (0.27 m) and can be walked to from the spawn; tools/blender/props/verify.py checks that, and that each surface is where this says, against alley.glb and yatai.glb.",
+      "vending": {
+        "node": "prop_vending",
+        "collider": "col_vending",
+        "stand": {
+          "at": [
+            -1.84,
+            0,
+            11.25
+          ],
+          "yaw": -1.5708
+        },
+        "press": [
+          -2.356,
+          0.78,
+          11.11
+        ],
+        "port": [
+          -2.387,
+          0.4,
+          11.29
+        ],
+        "note": "The machine stands in the left wall of the alley run and faces +X, its front at x -2.30. `stand` is where a guest uses it, facing it. `press` is the pair of round buttons, to the guest's right, and `port` the middle of the take-out flap, where the can drops; both are set a few centimetres into the front."
+      },
+      "bench": {
+        "collider": "col_pocket_bench",
+        "seatHeight": 0.42,
+        "seats": [
+          {
+            "at": [
+              4.75,
+              0,
+              -0.62
+            ],
+            "yaw": -1.5708,
+            "approach": [
+              4.18,
+              0,
+              -0.62
+            ]
+          },
+          {
+            "at": [
+              4.75,
+              0,
+              -1.12
+            ],
+            "yaw": -1.5708,
+            "approach": [
+              4.18,
+              0,
+              -1.12
+            ]
+          }
+        ],
+        "note": "The slatted bench against the right wall of the pocket park: its top is 0.42 m up, 0.36 m deep (x 4.59 to 4.95) and runs z -1.76 to -0.28, with a kettle standing on its far end (z -1.56 to -1.38). `at` is where the guest's root goes, on the ground under the middle of the seat and facing out, as the sit_bench clip expects; the feet land 0.36 m ahead. `approach` is the free spot in front of the seat to walk to first: the seat itself is inside the collider, like a stool."
+      },
+      "catPerches": [
+        {
+          "id": "bench",
+          "at": [
+            4.788,
+            0,
+            0.063
+          ],
+          "yaw": -1.5708,
+          "height": 0,
+          "sheltered": false,
+          "surface": "The paving beside the open end of the bench, under the lattice window.",
+          "pet": {
+            "at": [
+              4.293,
+              0,
+              0.123
+            ],
+            "yaw": 1.5708
+          }
+        },
+        {
+          "id": "crate",
+          "at": [
+            -4.699,
+            0.02,
+            1.663
+          ],
+          "yaw": 1.2,
+          "height": 0.02,
+          "sheltered": false,
+          "surface": "Inside the blue crate that lies open in front of the bottle crates on the left: its floor is 0.02 m up and its walls 0.28 m, so the cat shows from the chest up.",
+          "pet": {
+            "at": [
+              -4.165,
+              0,
+              1.646
+            ],
+            "yaw": -1.5708
+          }
+        },
+        {
+          "id": "bucket",
+          "at": [
+            2.805,
+            0,
+            1.498
+          ],
+          "yaw": 1.1,
+          "height": 0,
+          "sheltered": true,
+          "surface": "The paving under the right edge of the canopy, between the wooden bucket and the lantern post.",
+          "pet": {
+            "at": [
+              3.292,
+              0,
+              1.56
+            ],
+            "yaw": -1.75
+          }
+        },
+        {
+          "id": "lantern",
+          "at": [
+            4.68,
+            0.72,
+            4.418
+          ],
+          "yaw": 3.1416,
+          "height": 0.72,
+          "sheltered": false,
+          "surface": "The top of the air conditioner unit behind the stone lantern at the right of the alley mouth (x 4.14 to 4.86, z 4.2 to 4.5).",
+          "pet": null
+        }
+      ],
+      "cat": {
+        "lookRadius": 3.5,
+        "note": "`at` is where the cat node's origin goes: the middle of its seat, on the surface. `pet` is where a guest's root goes for crouch_down, crouch_idle and crouch_up, facing `pet.yaw`: the stroking hand of crouch_idle then moves over the cat's head. A perch with no `pet` is out of reach and the cat only watches from it. Every perch has an eave, an awning or the canopy over it, so the cat sits out of the rain and the snow."
+      },
+      "snowman": {
+        "at": [
+          -3.6,
+          0,
+          1.2
+        ],
+        "yaw": 1.2,
+        "radius": 0.32,
+        "build": {
+          "at": [
+            -3.35,
+            0,
+            1.93
+          ],
+          "yaw": -2.812
+        },
+        "note": "Open paving left of the cart, 0.6 m outside the canopy and off the line from the alley mouth to the noren, in view of the stools. `yaw` turns its face to the stools. `build` is one free spot to crouch at while adding to it; any point 0.75 m from `at` on the side away from the cart works. `radius` is what to keep clear around it once it stands."
+      }
     }
   },
   "nodes": {
@@ -193,7 +350,32 @@
         "socket_hand_R": "Child of Hand.R at the pinch point, used for chopsticks. -Z runs down the chopsticks toward the tips, +Y out of the back of the hand.",
         "socket_hand_L": "Child of Hand.L at the palm centre, same axes as socket_hand_R, used for the bowl and spoon.",
         "socket_mouth": "Child of Head at the lips, +Z out of the face. Breath vapour and the end point of a bite.",
-        "socket_head_top": "Child of Head, 0.12 m above the crown. Name tag and speech bubble."
+        "socket_head_top": "Child of Head, 0.12 m above the crown. Name tag and speech bubble.",
+        "socket_grip_R": "Child of Hand.R at the middle of the closed right fist, used for a can or a snowball. +Y runs up whatever the fist holds, toward the thumb (a can stands along it, its middle at the origin), +Z out of the palm."
+      },
+      "layers": {
+        "arm_L": [
+          "Shoulder.L",
+          "UpperArm.L",
+          "LowerArm.L",
+          "Hand.L"
+        ],
+        "arm_R": [
+          "Shoulder.R",
+          "UpperArm.R",
+          "LowerArm.R",
+          "Hand.R"
+        ],
+        "spine": [
+          "Spine",
+          "Chest",
+          "Neck",
+          "Head"
+        ],
+        "head": [
+          "Neck",
+          "Head"
+        ]
       },
       "morphs": [
         "blink",
@@ -210,7 +392,83 @@
         "props": "The owner carries Prop_tebo, Prop_ladle, Prop_sticks and Prop_cloth on Prop.* bones. Every owner clip keys their scale (0.001 hidden, 1 shown).",
         "mouth": "Every character has a Face_mouth mesh (material M_character_mouth) that only has area while mouth_open is above 0.",
         "baked": "sip and the seated poses are baked against the bowl path in src/ramen/eating.js and the yatai stool rung. If either changes, rebuild with new constants in tools/blender/characters/anim.py and clips.py.",
-        "low": "modelsLow lists an optional phone file per character, keyed like models: about 13k triangles and 1k textures against 31k and 2k. The skeleton, sockets, morph names, clips and material names are the same, so one can stand in for the other. Where an entry or its file is missing, the full model is the one to load."
+        "low": "modelsLow lists an optional phone file per character, keyed like models: about 13k triangles and 1k textures against 31k and 2k. The skeleton, sockets, morph names, clips and material names are the same, so one can stand in for the other. Where an entry or its file is missing, the full model is the one to load.",
+        "layers": "A clip whose entry has `layer` (parts of `layers` joined by +) carries tracks for the bones of those parts only, with the unlisted fingers, twist bones and Spine1 under them, and never the Hips. Play it on top of the body's clip, as wave is played. It holds whole poses for its bones, not offsets.",
+        "marks": "`marks` in a clip's entry are the moments the game times a sound, an effect or another character against, in seconds from the clip's start at time scale 1. Each one falls on a frame of the 30 fps bake, so the pose there is exactly the one authored."
+      }
+    },
+    "props": {
+      "required": [
+        "can_hot",
+        "snowball",
+        "snow_splat",
+        "snowman",
+        "snowman_1",
+        "snowman_2",
+        "snowman_3",
+        "sign_rock",
+        "sign_scissors",
+        "sign_paper",
+        "fx_star",
+        "fx_sweat",
+        "fx_heart",
+        "cat",
+        "cat_body",
+        "cat_lids"
+      ],
+      "bones": [
+        "Hips",
+        "Spine",
+        "Chest",
+        "Neck",
+        "Head",
+        "Ear.L",
+        "Ear.R",
+        "Tail.1",
+        "Tail.2",
+        "Tail.3",
+        "Tail.4"
+      ],
+      "morphs": [
+        "blink"
+      ],
+      "clips": {
+        "sit_idle": {
+          "loop": true,
+          "duration": 6.0,
+          "note": "The cat's base clip: breathing, the tail sliding out from its side and back with the tip tapping, an ear flicking now and then, the head drifting a little."
+        },
+        "look": {
+          "loop": false,
+          "duration": 4.0,
+          "note": "A slow look round, 49 degrees to its right and then 40 to its left. Starts and ends on the rest pose. For when no guest is near."
+        },
+        "purr": {
+          "loop": true,
+          "duration": 2.4,
+          "note": "Being stroked: the head pushes up and rocks, the ears ease out, the tail tip curls up. Set the blink morph to 1 while it plays."
+        },
+        "stretch": {
+          "loop": false,
+          "duration": 3.6,
+          "note": "A sitting cat's stretch: it draws itself up with its nose high and its ears back, the tail rising off the ground, then settles with a shake of the head from 2.75 s. Starts and ends on the rest pose. The cat has no walk: play this before it leaves a perch."
+        }
+      },
+      "notes": {
+        "use": "Every top-level node is one prop standing at the file's origin with its front on +Z. Nothing is meant to be shown as loaded: take a node by name and clone it (SkeletonUtils.clone for `cat`).",
+        "can_hot": "A 250 ml vending-machine coffee can, 0.104 m tall and 0.053 m across. Origin at its middle, +Y through the lid, the front of the label on +Z, so it hangs on socket_grip_R as it is.",
+        "snowball": "A hand-packed ball 0.09 m across, origin at its centre. It also sits on socket_grip_R.",
+        "snow_splat": "What a snowball leaves on a coat: about 0.18 m across, 0.016 m thick, single sided. Origin at the middle of its back, which lies on the cloth, and +Z is the way it faces out.",
+        "snowman": "An empty on the ground under a snowman 0.85 m tall whose face looks along +Z. Its children are the three stages: snowman_1 (the base ball, 0.6 m across), snowman_2 (the head; origin at the neck, y 0.52) and snowman_3 (coal eyes, mouth and buttons, a carrot and twig arms that span 1.15 m; origin at the middle of the head, y 0.645). Stage n shows parts 1 to n. Each part's origin is where it grows from, so scaling a part up from 0 makes it appear in place.",
+        "sign_<hand>": "sign_rock, sign_scissors and sign_paper: a painted disc 0.12 m across and 8 mm thick, origin at its centre, front on +Z, the hand painted on both faces (mirrored on the back). Rock is red, scissors mustard, paper blue. At 5 m it covers about 17 px of a 720p screen: turn it to the camera, and show it at 1.5 times its size when it stands for a result.",
+        "fx_star": "A faceted five-point star 0.067 m across and 0.017 m thick, origin at its centre, flat faces on +Z and -Z. Stars, the sweat drop and the heart are meshes, not sprites: they catch the lantern light and can turn.",
+        "fx_sweat": "A drop 0.06 m tall and 0.034 m across with its point up, origin at the middle of its bulb.",
+        "fx_heart": "A puffy heart 0.06 m wide, 0.054 m tall and 0.021 m thick, origin at its centre, faces on +Z and -Z.",
+        "cat": "The armature of the alley cat: a tabby-and-white street cat sitting, 0.36 m to its ear tips, 0.25 m wide and 0.30 m long. Origin on the ground at the middle of its seat; it faces +Z with its tail lying round its right side. Under it are the skinned meshes cat_body (7.7k triangles) and cat_lids, one material and one 1024 px texture.",
+        "cat bones": "Every bone rests with the model's own axes (+Y up, +Z out of the face, +X the cat's left), so a rotation written in model axes can be put on a bone as it is. GLTFLoader drops the dots from their names, as it does for the guests: EarL, EarR, Tail1 to Tail4. Hips never moves. Tail.1 to Tail.4 run from the rump to the tip along the cat's right side: a negative rotation about Y swings the tail beyond a joint out from the body.",
+        "cat head": "To make the cat look at a guest, turn Neck and Head after the mixer has run, the way the guests' glance does: yaw about the bone's Y up to 60 degrees each way (positive is to the cat's left), 40 percent on Neck and 60 on Head, and pitch about X up to 25 degrees up or 20 down (nose down is positive). Ease toward the target; the face holds together over that whole range.",
+        "cat eyes": "cat_lids carries the morph `blink`: 0 leaves a thin rim along the top of each eye, 1 shuts both eyes on a dark lash line. Blink it for 0.15 s every few seconds and hold it at 1 during purr.",
+        "cat perches": "The cat cannot walk. world.play.catPerches says where it sits; to change perch, move it while no camera is on it or let it finish stretch first."
       }
     }
   },
@@ -247,7 +505,8 @@
       },
       "wave": {
         "loop": false,
-        "note": "Upper body only friendly wave, works standing or seated."
+        "note": "Upper body only friendly wave, works standing or seated.",
+        "layer": "arm_R"
       },
       "satisfied": {
         "loop": false,
@@ -255,6 +514,196 @@
       },
       "stand_up": {
         "loop": false
+      },
+      "run": {
+        "loop": true,
+        "speed": 3.4,
+        "note": "In place: a run with both feet off the ground between steps, the body leaning in and the bent arms pumping. The feet match the ground at `speed` m/s (1.8 times AVATAR.walkSpeed). Like walk, each body's clip is cut to the stride its own legs cover (a cycle of 0.57 to 0.67 s, two steps of 0.96 to 1.13 m), so set the time scale to ground speed / speed."
+      },
+      "clap": {
+        "loop": false,
+        "duration": 1.9,
+        "layer": "spine+arm_L+arm_R",
+        "marks": {
+          "claps": [
+            0.3,
+            0.6,
+            0.9,
+            1.2,
+            1.5
+          ]
+        },
+        "note": "Standing or seated. Five claps in front of the chest; the palms meet at each of marks.claps."
+      },
+      "bow": {
+        "loop": false,
+        "duration": 1.6,
+        "layer": "spine+arm_L+arm_R",
+        "note": "Standing or seated. Hands together low, a bow from the waist that is deepest from 0.6 to 0.85 s."
+      },
+      "laugh": {
+        "loop": false,
+        "duration": 2.4,
+        "layer": "spine+arm_L+arm_R",
+        "note": "Standing or seated. Leans back with the hands on the belly, the shoulders and head shaking from 0.25 to 2.1 s, folding forward once at 1.25 s."
+      },
+      "rub_hands": {
+        "loop": false,
+        "duration": 2.3,
+        "layer": "spine+arm_L+arm_R",
+        "note": "Standing or seated. Shoulders up, hands together at the chest, small fast rubs from 0.35 to 1.8 s."
+      },
+      "slump": {
+        "loop": false,
+        "duration": 2.4,
+        "layer": "spine+arm_L+arm_R",
+        "note": "Standing or seated. Head and shoulders drop by 0.5 s, a small shake of the head from 0.6 to 1.7 s, back up by 2.4 s."
+      },
+      "hold_can": {
+        "loop": true,
+        "duration": 2.0,
+        "layer": "arm_R",
+        "note": "Over idle, walk or run: the right fist at the bottom of the ribs with a can standing in it. The can hangs on socket_grip_R."
+      },
+      "cheers": {
+        "loop": false,
+        "duration": 1.7,
+        "layer": "arm_R",
+        "marks": {
+          "contact": 0.8
+        },
+        "note": "Standing, from the hold_can pose: the can goes up to head height in front, clinks forward at marks.contact and comes back. At the clink it is on the body's centre line, about 0.37 m ahead of the root and 1.5 m up, so two guests facing each other 0.8 m apart touch cans."
+      },
+      "drink": {
+        "loop": false,
+        "duration": 2.3,
+        "layer": "arm_R+head",
+        "marks": {
+          "sip": [
+            0.8,
+            1.5
+          ]
+        },
+        "note": "Standing, from the hold_can pose (it also reads on a stool): the can tips at the mouth from marks.sip[0] to marks.sip[1] with the head back a little."
+      },
+      "highfive": {
+        "loop": false,
+        "duration": 1.3,
+        "layer": "arm_R",
+        "marks": {
+          "contact": 0.5
+        },
+        "note": "Standing or seated. The open right hand goes up beside the head, slaps forward on the body's centre line at marks.contact and recoils. Standing, the palm is then about 0.4 m ahead of the root and 1.5 m up, so two guests facing each other 0.8 m apart meet palms."
+      },
+      "fist_shake": {
+        "loop": false,
+        "duration": 1.9,
+        "layer": "arm_R",
+        "marks": {
+          "beats": [
+            0.4,
+            0.8,
+            1.2
+          ]
+        },
+        "note": "Standing or seated. The right fist comes down hard from beside the head to the collarbone at each of marks.beats and stays down from the last beat to 1.5 s, where a 가위바위보 sign can sit over it. Seated it stops just over the counter."
+      },
+      "throw": {
+        "loop": false,
+        "duration": 1.6,
+        "marks": {
+          "release": 0.8
+        },
+        "note": "Standing, whole body. Winds up over the right shoulder with the weight back and the left arm out, then throws overhand stepping onto the left foot. The hand lets go at marks.release on the centre line, 0.7 m ahead of the root and 1.3 m up, toward the root's +Z."
+      },
+      "flinch": {
+        "loop": false,
+        "duration": 2.3,
+        "marks": {
+          "rubs": [
+            0.9,
+            1.1,
+            1.3,
+            1.5,
+            1.7
+          ]
+        },
+        "note": "Standing, whole body. A sharp duck with the shoulders up by 0.1 s, held to 0.5 s, then the right hand goes to the top of the head and rubs: marks.rubs are the ends of each stroke."
+      },
+      "flinch_seated": {
+        "loop": false,
+        "duration": 2.3,
+        "marks": {
+          "rubs": [
+            0.9,
+            1.1,
+            1.3,
+            1.5,
+            1.7
+          ]
+        },
+        "note": "flinch on a stool, the left hand staying on the counter. Start it on the owner's first rap: his second is aimed at this head 0.4 s in, while it is ducked."
+      },
+      "wobble": {
+        "loop": false,
+        "duration": 2.2,
+        "marks": {
+          "tips": [
+            0.1,
+            0.3,
+            0.5,
+            0.7,
+            0.9
+          ]
+        },
+        "note": "Seated, whole body. Thrown side to side as the stool is shaken, arms out for balance: marks.tips are the ends of each swing, the first to the guest's own left. Grabs the counter at 1.25 s and settles."
+      },
+      "crouch_down": {
+        "loop": false,
+        "duration": 0.7,
+        "note": "Standing, whole body: down onto the heels with the right hand reaching low and forward. Ends on the first frame of crouch_idle."
+      },
+      "crouch_idle": {
+        "loop": true,
+        "duration": 2.4,
+        "note": "The held crouch. The right hand strokes back and forth low in front (a cat, or snow to scoop)."
+      },
+      "crouch_up": {
+        "loop": false,
+        "duration": 0.8,
+        "note": "From the first frame of crouch_idle back to standing."
+      },
+      "sit_bench": {
+        "loop": true,
+        "duration": 5.0,
+        "note": "Seated on a bench 0.42 m high with no back (col_pocket_bench), hands on the thighs, a slow look to one side. The root is on the ground under the middle of the seat, facing out, and the feet rest 0.36 m ahead of it. sit_down, sit_idle and stand_up are baked to the 0.68 m stool, its rung and the counter, so none of them fits a bench: cross-fade between idle and sit_bench while the root moves."
+      },
+      "hold_can_seated": {
+        "loop": true,
+        "duration": 2.0,
+        "layer": "arm_R",
+        "note": "hold_can for a guest on a stool, over sit_idle only: the right forearm rests on the counter to the right of the bowl with the can upright in the fist, about 7 cm above the counter."
+      },
+      "cheers_seated": {
+        "loop": false,
+        "duration": 1.7,
+        "layer": "arm_R",
+        "marks": {
+          "contact": 0.8
+        },
+        "note": "cheers for a guest on a stool, over sit_idle only, from the hold_can_seated pose and back to it. The can stays upright and clinks straight ahead over the far side of the bowl, 0.7 m ahead of the root and about 1.35 m up."
+      },
+      "drink_seated": {
+        "loop": false,
+        "duration": 2.3,
+        "layer": "arm_R+head",
+        "marks": {
+          "sip": [
+            0.8,
+            1.5
+          ]
+        },
+        "note": "drink for a guest on a stool, over sit_idle only, from the hold_can_seated pose and back to it."
       }
     },
     "owner": {
@@ -310,6 +759,54 @@
       "sidestep_free_R": {
         "loop": true,
         "note": "sidestep_free_L mirrored: toward his own right."
+      },
+      "rap": {
+        "loop": false,
+        "duration": 2.5,
+        "marks": {
+          "hits": [
+            1.0,
+            1.4
+          ]
+        },
+        "aim": [
+          [
+            0.0,
+            1.51,
+            1.125
+          ],
+          [
+            0.0,
+            1.45,
+            1.0
+          ]
+        ],
+        "note": "From the idle pose on ownerLaneZ, facing a stool: draws the ladle, winds it up high over his head, leans over the counter and brings the back of the cup down at each of marks.hits. `aim` is where each hit lands, [left, up, ahead] of his root in metres: the crown of the guest seated in front of him, then the same head 0.4 s into flinch_seated. The four guest bodies sit at different heights, so their crowns lie up to 8 cm above or 3 cm below these points."
+      },
+      "rap_once": {
+        "loop": false,
+        "duration": 2.1,
+        "marks": {
+          "hits": [
+            1.0
+          ]
+        },
+        "aim": [
+          [
+            0.0,
+            1.51,
+            1.125
+          ]
+        ],
+        "note": "rap with a single hit."
+      },
+      "glare": {
+        "loop": false,
+        "duration": 2.6,
+        "marks": {
+          "point": 0.5
+        },
+        "note": "From the idle pose: stops, leans in with the chin down and levels the ladle at whoever is straight ahead by marks.point, jabs it at 1.0 and 1.3 s, and puts it away. Turn him toward the guest first. It also covers scolding a heckler."
       }
     }
   },
@@ -352,7 +849,8 @@
       "M_broth_kimchi": "Red, spicy kimchi broth.",
       "M_noodle": "Wheat noodles, glossy.",
       "M_food_*": "Toppings, each with its own image texture or painted colour. Use the topping names from shared/dishes.js as suffixes (chashu, ajitama, yolk, nori, gim, scallion, bokchoy, butter, corn, peanut, menma, sprouts, kimchi, benishoga, chilithread, kikurage, naruto, mince, pork) so each gets its own gloss and translucency preset.",
-      "M_character_*": "A character body whose skin, clothes and hair share one baked texture set (image-to-3D output)."
+      "M_character_*": "A character body whose skin, clothes and hair share one baked texture set (image-to-3D output).",
+      "M_snow": "Packed snow: snowballs, the snowman, a splat on a coat. Rough, white, with a blue shade painted in."
     }
   },
   "guestLooks": {
