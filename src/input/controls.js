@@ -40,6 +40,10 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   function clearKeys() {
     held.clear();
   }
+  /** A key held down when the guest starts typing would never be seen coming up as a walk key. */
+  function onFocusIn() {
+    if (isTyping?.()) held.clear();
+  }
 
   function onPointerDown(event) {
     if (pointer || event.button > 0) return;
@@ -120,6 +124,7 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", clearKeys);
+  window.addEventListener("focusin", onFocusIn);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -164,6 +169,7 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", clearKeys);
+      window.removeEventListener("focusin", onFocusIn);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);

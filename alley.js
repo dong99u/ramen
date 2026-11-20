@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
   accessSync,
   constants,
@@ -7,7 +7,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { dishIds } from "./shared/dishes.js";
 import { readTrace } from "./shared/room-core.js";
 
@@ -18,9 +18,29 @@ const seoulOffset = 9 * hour;
 export const nightOf = (now, rolloverHour = 6) =>
   Math.floor((now + seoulOffset - rolloverHour * hour) / (24 * hour));
 
-/** Carts are remembered under this instead of their code, so the saved file names no room. */
-const cartKey = (code) =>
-  createHash("sha256").update(code).digest("base64url").slice(0, 16);
+const secretBytes = 32;
+const ownerOnly = { mode: 0o600 };
+
+/**
+ * The secret carts are named with in the saved file. Room codes are short enough
+ * to try one by one, so a plain hash of a code would give it away to anyone who
+ * reads that file. The secret is kept beside it in a file of its own; whoever
+ * holds both can still test a guess, because the server itself has to find a
+ * cart's trace again by its code.
+ */
+function readSecret(file) {
+  if (!file) return randomBytes(secretBytes);
+  const path = join(dirname(file), "alley.key");
+  try {
+    const kept = Buffer.from(readFileSync(path, "utf8").trim(), "base64url");
+    if (kept.length >= secretBytes) return kept;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const secret = randomBytes(secretBytes);
+  writeFileSync(path, secret.toString("base64url") + "\n", ownerOnly);
+  return secret;
+}
 
 export const defaultAlley = Object.freeze({
   file: null,
@@ -103,6 +123,10 @@ export function createAlley(options = {}) {
   }
 
   const memory = readMemory(load(), tonight());
+  const secret = readSecret(file);
+  /** Carts are remembered under this instead of their code, so the saved file names no room. */
+  const cartKey = (code) =>
+    createHmac("sha256", secret).update(code).digest("base64url").slice(0, 16);
 
   function save() {
     clearTimeout(timer);
@@ -117,7 +141,7 @@ export function createAlley(options = {}) {
       carts: Object.fromEntries(memory.carts),
     });
     try {
-      writeFileSync(file + ".tmp", text);
+      writeFileSync(file + ".tmp", text, ownerOnly);
       renameSync(file + ".tmp", file);
       dirty = failing = false;
     } catch (error) {

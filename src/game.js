@@ -15,6 +15,7 @@ import { createLocomotion } from "./player/locomotion.js";
 import {
   BITE_TIMING,
   OWNER_VOICE,
+  REFUSAL,
   SEATED,
   actionBar,
   ambience,
@@ -22,6 +23,7 @@ import {
   bowlFor,
   cameraMode,
   FIRST_PERSON,
+  hushed,
   leftBowl,
 } from "./present/tables.js";
 import { glances } from "./present/gaze.js";
@@ -113,8 +115,10 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   const actors = new Map();
   const actorKeys = new Map();
   const names = new Map();
+  /** Guests this viewer chose not to hear. Kept for the visit and nowhere else. */
+  const hidden = new Set();
   const events = [];
-  const local = { started: false, glance: null, peek: null, hover: null, browse: null };
+  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -125,6 +129,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   let barTimer = 0;
   let lastOwnStool = null;
   let joined = false;
+  /** The room is a new one (first join, or back from the solo room): its stack is shown as it is, not as bowls landing. */
+  let newRoom = true;
 
   const ctx = {
     scene,
@@ -203,7 +209,6 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const line = weatherLine(sky);
     if (line !== skyLine) hud.setSky((skyLine = line));
   }
-  const radioAt = world.yatai.getObjectByName("radio")?.getWorldPosition(new THREE.Vector3());
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
@@ -486,6 +491,8 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
+    // A hidden guest still waves; only the words are left out.
+    if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
     const actor = actors.get(event.id);
@@ -498,8 +505,16 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     owner.onEvent(event);
     if (event.kind === "cleared") bowls.clear(event);
     if (event.kind === "said") lookAround(event);
-    if (!mine) peekAt(event);
+    if (!mine && !hidden.has(event.id)) peekAt(event);
     const line = announce(event, { myId: client.id, names });
+    if (event.kind === "said" && event.text)
+      hud.addLine({
+        id: event.id,
+        name: mine ? "나" : (names.get(event.id) ?? "손님"),
+        text: event.text,
+        mine,
+      });
+    if (event.kind === "refused" && event.action === "line" && mine) hud.restoreLine();
     if (event.kind === "bite") {
       const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;
       const at = mine || !actor ? null : actor.headPosition(new THREE.Vector3());
@@ -519,7 +534,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     if (event.kind === "sat" && mine) local.glance = null;
     if (["refused", "moved", "cleared"].includes(event.kind) && mine && line) hud.toast(line);
     if (line && event.kind !== "greeted") hud.announce(line);
-    if (line && !mine && ["joined", "left", "said"].includes(event.kind)) hud.toast(line);
+    if (line && !mine && ["joined", "left"].includes(event.kind)) hud.toast(line);
     if (event.kind === "left") names.delete(event.id);
   }
 
@@ -527,6 +542,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url });
     client.on("status", (next) => {
+      if (next === "online") newRoom = true;
       status = next;
       hud.setGuests(snapshot?.guests.length ?? 1, status);
     });
@@ -718,14 +734,16 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
       dt,
       {
         now: serverNow(),
-        stack: local.started && snapshot ? (snapshot.stack ?? 0) : null,
+        stack: joined && !newRoom ? (snapshot.stack ?? 0) : null,
         owner: owner.position,
         camera,
         closeUp: mode === "bowl" && mine ? mine.stool : null,
       },
     );
 
+    if (joined) newRoom = false;
     if (seated) bowls.get(mine.stool)?.setSteam?.(mode !== "glance");
+    if ((mode === "bowl") !== local.closeUp) hud.setCloseUp((local.closeUp = mode === "bowl"));
     board.setActive(mode === "seat" && mine?.visit.phase === "menu");
     board.setHover(local.hover);
     board.setSelected(mine && mine.visit.phase !== "street" ? mine.visit.dish : null);
@@ -784,7 +802,7 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
         stride: (mine && actors.get(mine.id)?.stride) || 1,
       }),
     );
-    if (local.started && radioAt) audio.setRadio({ at: radioAt, now: serverNow(), cover, seated });
+    if (local.started) audio.setRadio({ now: serverNow() });
     dripTimer -= dt * skySound.drips;
     if (dripTimer <= 0 && world.dripPoints.length) {
       dripTimer = 0.9 + Math.random() * 2.6;
@@ -855,8 +873,21 @@ export function createGame({ engine, hud, audio, models, modules, quality }) {
     start,
     act,
     setPreview,
-    say(index) {
-      client?.say(index);
+    /** Says a greeting by number or a typed line. False when it could not be sent. */
+    say(said) {
+      const sent = client?.say(said) ?? false;
+      if (!sent) hud.toast(REFUSAL.connecting);
+      return sent;
+    },
+    /** Stops showing what a guest says, for this viewer, until the page is left. */
+    hide(guestId) {
+      if (!guestId || guestId === client?.id || hidden.has(guestId)) return;
+      hidden.add(guestId);
+      actors.get(guestId)?.hush();
+      hud.dropLines(guestId);
+      const line = hushed(names.get(guestId));
+      hud.toast(line);
+      hud.announce(line);
     },
     world,
     materials,

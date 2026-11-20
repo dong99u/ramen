@@ -42,13 +42,18 @@ export const defaultOptions = Object.freeze({
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
 
+/**
+ * Whose connection this is, for the limits kept per address. Behind a local proxy
+ * that is the last entry of X-Forwarded-For, the one the proxy wrote itself:
+ * every entry before it, and CF-Connecting-IP beside it, is whatever the client
+ * chose to send.
+ */
 function addressOf(request) {
   const direct = (request.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
   if (!localAddress.test(direct)) return direct;
-  const forwarded =
-    request.headers["cf-connecting-ip"] ??
-    String(request.headers["x-forwarded-for"] ?? "").split(",")[0];
-  return String(forwarded).trim() || null;
+  const hops = String(request.headers["x-forwarded-for"] ?? "").split(",");
+  const forwarded = hops.at(-1).trim() || request.headers["cf-connecting-ip"];
+  return String(forwarded ?? "").trim() || null;
 }
 
 function take(bucket, burst, perSecond) {
@@ -146,6 +151,7 @@ export function attachRoom(server, options = {}) {
     };
     halls.set(code, hall);
     link(hall, root, n);
+    if (n === 1) adopt(root);
     return hall;
   }
 
@@ -180,6 +186,20 @@ export function attachRoom(server, options = {}) {
 
   const standsAlone = (hall) =>
     hall.n === 1 && hall.root === hall.code && chains.get(hall.root).size === 1;
+
+  /**
+   * Carts that opened under a chain's overflow names before its first cart did
+   * take their places in it. After a restart the guests come back in any order.
+   */
+  function adopt(root) {
+    for (const hall of halls.values()) {
+      const n = Number(/-(\d+)$/.exec(hall.code)?.[1]);
+      if (!(n >= 2) || !standsAlone(hall) || overflowCode(root, n) !== hall.code)
+        continue;
+      unlink(hall);
+      link(hall, root, n);
+    }
+  }
 
   function pickHall(code) {
     if (code === null) {
@@ -252,9 +272,13 @@ export function attachRoom(server, options = {}) {
     }
   }
 
+  /** A typed line is for whoever is at the cart that moment. It is never kept, not even for a guest who dropped for a second. */
+  const passing = (event) => event.kind === "said" && event.phrase === null;
+
   function deliver(seat, event, text) {
     if (!seat) return;
     if (seat.conn) return send(seat.conn, text);
+    if (passing(event)) return;
     seat.missed.push({ event, text });
     if (seat.missed.length > config.missedEvents) seat.missed.shift();
   }
@@ -371,7 +395,8 @@ export function attachRoom(server, options = {}) {
       feed(conn.seat.hall, inputFor.move(msg, conn.seat.id, at));
     },
     act: relay,
-    say: relay,
+    say: (conn, msg) =>
+      feed(conn.seat.hall, { ...inputFor.say(msg, conn.seat.id), from: conn.address }),
     bye(conn) {
       const { seat } = conn;
       conn.seat = null;

@@ -33,6 +33,7 @@ export const defaultTuning = Object.freeze({
   strangerFactor: 4,
   pingMs: 4000,
   silenceMs: 9000,
+  lateMs: 200,
   holdMs: 250,
   coastMs: 100,
   keepMs: 1500,
@@ -374,8 +375,16 @@ export function connectRoom(options = {}) {
     state: (message) => applyState(message.state),
     alley: (message) => applyAlley(message.alley ?? null),
     event: (message) => announce(message.event),
-    pong(message) {
+    /**
+     * The clock is set from the answers that came back about as fast as this link
+     * can. One that sat in a stalled link or a busy page for `lateMs` longer says
+     * nothing about the server's clock: taken at its word it would move the sky
+     * and the radio by half its delay until the next answer.
+     */
+    pong(message, mine) {
       const latency = clock() - message.t;
+      mine.quickest = Math.min(mine.quickest, latency);
+      if (latency > mine.quickest + tuning.lateMs) return;
       serverSkew = message.serverTime + latency / 2 - clock();
     },
     error() {},
@@ -393,7 +402,7 @@ export function connectRoom(options = {}) {
     } catch {
       return lost();
     }
-    const mine = { socket, live: false, askedAt: null };
+    const mine = { socket, live: false, askedAt: null, quickest: Infinity };
     link = mine;
     socket.onopen = () => socket.send(JSON.stringify(hello()));
     socket.onmessage = ({ data }) => {
@@ -514,8 +523,9 @@ export function connectRoom(options = {}) {
         reason: "connecting",
       });
     },
-    say(phrase) {
-      post(toServer.say(phrase));
+    /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
+    say(said) {
+      return post(toServer.say(said));
     },
     sample,
     close() {

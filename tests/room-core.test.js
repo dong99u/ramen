@@ -632,6 +632,134 @@ test("미리 정해진 인사말만 말할 수 있고 연달아 말할 수 없�
   );
 });
 
+test("적은 말은 인사말 옆에서 같은 말하기로 나가고, 방 상태에는 남지 않는다", () => {
+  const c = cart();
+  c.join("ha");
+  c.join("du");
+  assert.deepEqual(c.feed({ type: "say", id: "ha", text: "국물이 진하네요" }), [
+    { kind: "said", id: "ha", t: c.now, phrase: null, text: "국물이 진하네요" },
+  ]);
+  assert.equal(
+    c.feed({ type: "say", id: "ha", phrase: 0 })[0].text,
+    phrases[0],
+    "적은 말을 한 직후에도 인사말은 제 간격대로 나간다",
+  );
+  assert.equal(
+    c.feed({ type: "say", id: "ha", text: "한 줄 더" })[0].kind,
+    "said",
+    "인사말을 한 직후에도 적은 말은 제 간격대로 나간다",
+  );
+  assert.deepEqual(c.feed({ type: "say", id: "없는손님", text: "말" }), []);
+  assert.ok(!JSON.stringify(c.view).includes("국물이"), "스냅숏에는 말이 실리지 않는다");
+  assert.ok(!JSON.stringify(trace(c.room)).includes("국물이"), "포장마차가 남기는 기억에도 없다");
+});
+
+test("적은 말은 세 줄까지 이어서, 그 뒤로는 1.5초에 한 줄, 계속 밀어붙이면 10초 동안 들리지 않는다", () => {
+  const c = cart();
+  c.join("ha");
+  c.join("du");
+  const { lineMs, lineBurst, lineStrikes, lineCoolMs } = defaultRules;
+  assert.deepEqual([lineMs, lineBurst, lineStrikes, lineCoolMs], [1500, 3, 3, 10000]);
+  const table = [
+    // ms since the line before, heard, ms the room says to wait, why
+    [0, true, 0, "첫 줄"],
+    [100, true, 0, "둘째 줄"],
+    [100, true, 0, "셋째 줄까지는 이어서 나간다"],
+    [100, false, 1200, "넷째 줄은 기다려야 한다"],
+    [1200, true, 0, "말해 준 만큼 기다리면 나간다"],
+    [1499, false, 1, "1.5초가 되기 전에는 안 된다"],
+    [1, true, 0, "1.5초가 되면 된다"],
+    [500, false, 1000, "재촉 한 번"],
+    [100, false, 900, "재촉 두 번"],
+    [100, false, lineCoolMs, "세 번째 재촉에 한동안 말을 못 한다"],
+    [4000, false, 6000, "그동안은 기다려도 소용없고 남은 시간이 줄 뿐이다"],
+    [5999, false, 1, "끝나기 직전"],
+    [1, true, 0, "끝나면 다시 말할 수 있다"],
+    [0, true, 0, "쉬는 동안 여유가 다시 찼다"],
+    [0, true, 0, "세 줄까지"],
+    [0, false, 1500, "네 번째는 다시 기다린다"],
+    [60000, true, 0, "한참 쉬어도 여유는 세 줄뿐이다"],
+    [0, true, 0],
+    [0, true, 0],
+    [0, false, 1500],
+  ];
+  for (const [gap, heard, wait, why] of table) {
+    const [event, ...rest] = c.feed({ type: "say", id: "ha", text: "말" }, gap);
+    assert.deepEqual(rest, [], why);
+    if (heard) assert.deepEqual([event.kind, event.text], ["said", "말"], why);
+    else
+      assert.deepEqual(
+        event,
+        { kind: "refused", id: "ha", t: c.now, only: "ha", action: "line", reason: "tooSoon", wait },
+        why,
+      );
+  }
+  assert.equal(
+    c.feed({ type: "say", id: "du", text: "저는 처음 말해요" })[0].kind,
+    "said",
+    "한도는 손님마다 따로 센다",
+  );
+});
+
+test("한 주소에서 온 손님들의 말은 다 합쳐 손님 둘 몫까지만 들린다", () => {
+  const c = cart();
+  for (const id of ["a", "b", "c", "d", "far", "unknown"]) c.join(id);
+  const { lineMs, lineBurst, lineCrowd } = defaultRules;
+  assert.deepEqual([lineMs, lineBurst, lineCrowd], [1500, 3, 2]);
+  const gang = "203.0.113.7";
+  const table = [
+    // guest, where the server says they connect from, ms since the say before, said how, heard, ms to wait, why
+    ["a", gang, 0, "text", true, 0, "첫 손님의 세 줄"],
+    ["a", gang, 0, "text", true, 0],
+    ["a", gang, 0, "text", true, 0],
+    ["a", gang, 0, "text", false, 1500, "넷째 줄은 손님 자신의 한도에 걸린다"],
+    ["b", gang, 0, "text", true, 0, "같은 주소의 둘째 손님도 세 줄"],
+    ["b", gang, 0, "text", true, 0],
+    ["b", gang, 0, "text", true, 0, "여기까지가 손님 둘 몫"],
+    ["c", gang, 0, "text", false, 750, "셋째 손님은 제 여유가 남았어도 주소의 몫이 비어 기다린다"],
+    ["c", gang, 0, "phrase", false, 750, "인사말도 같은 몫에서 나간다"],
+    ["far", "198.51.100.4", 0, "text", true, 0, "다른 주소의 손님은 그대로 말한다"],
+    ["unknown", null, 0, "text", true, 0, "주소를 모르는 손님은 제 한도만 따른다"],
+    ["unknown", undefined, 0, "phrase", true, 0],
+    ["c", gang, 749, "text", false, 1, "주소의 몫은 손님 둘의 빠르기로 다시 찬다"],
+    ["c", gang, 1, "text", true, 0],
+    ["d", gang, 0, "phrase", false, 750],
+    ["d", gang, 750, "phrase", true, 0, "기다리면 인사말도 나간다"],
+    ["c", gang, 0, "text", false, 750, "재촉해도 제 여유는 줄지 않는다"],
+    ["c", gang, 750, "text", true, 0],
+    ["c", gang, 750, "text", true, 0],
+    ["c", gang, 60000, "text", true, 0, "한참 쉬면 주소의 몫도 다 찬다"],
+    ["d", gang, 0, "text", true, 0],
+    ["d", gang, 0, "text", true, 0],
+    ["d", gang, 0, "text", true, 0],
+    ["b", gang, 0, "text", true, 0],
+    ["b", gang, 0, "text", true, 0, "다 차도 손님 둘 몫인 여섯 줄"],
+    ["b", gang, 0, "text", false, 750],
+  ];
+  for (const [id, from, gap, how, heard, wait, why = ""] of table) {
+    const said = how === "text" ? { text: "말" } : { phrase: 0 };
+    const [event, ...rest] = c.feed({ type: "say", id, from, ...said }, gap);
+    const row = `${id} ${how} +${gap} ${why}`;
+    assert.deepEqual(rest, [], row);
+    if (heard) assert.deepEqual([event.kind, event.id], ["said", id], row);
+    else
+      assert.deepEqual(
+        event,
+        {
+          kind: "refused",
+          id,
+          t: c.now,
+          only: id,
+          action: how === "text" ? "line" : "say",
+          reason: "tooSoon",
+          wait,
+        },
+        row,
+      );
+  }
+  assert.ok(!JSON.stringify([c.view, trace(c.room)]).includes(gang), "주소는 스냅숏에도 기억에도 남지 않는다");
+});
+
 test("끊겼다 돌아온 손님은 먹던 그릇과 자리를 그대로 이어받는다", () => {
   const c = cart();
   c.arrive("other", 2);
@@ -851,6 +979,51 @@ test("사장님의 전언: 앉고 2.5초 뒤 손이 빈 주인이 한 번 말하
     "다음 손님에게는 다른 말을 한다",
   );
 });
+
+const afterTheBowl = {
+  "끊겼다 돌아와 먹던 그릇 앞에 다시 앉은 손님": [
+    (c) => {
+      c.feed({ type: "leave", id: "eater" });
+      c.join("eater", {
+        at: { x: stoolSpots[2].x, z: world.stoolZ, yaw: Math.PI },
+        carry: { stool: 2, visit: { phase: "served", dish: "tantan", remaining: fullBowl - 1 } },
+      });
+    },
+    2,
+    [],
+  ],
+  "일어섰다가 같은 자리에 다시 앉은 손님": [
+    (c) => {
+      c.act("eater", "stand");
+      c.act("eater", "sit", { stool: 2 });
+    },
+    2,
+    [],
+  ],
+  "일어서서 아직 포장마차 앞에 서 있는 손님": [(c) => c.act("eater", "stand"), null, ["lastGuest"]],
+  "포장마차를 떠난 손님": [(c) => c.feed({ type: "leave", id: "eater" }), undefined, ["lastGuest"]],
+};
+
+for (const [who, [goes, stool, heard]] of Object.entries(afterTheBowl)) {
+  test("사장님의 전언: 다녀가셨다는 말은 정말 자리를 뜬 손님 이야기일 때만 한다: " + who, () => {
+    const c = cart();
+    c.alley({ bowls: 1 });
+    c.arrive("eater", 2);
+    c.wait(defaultRules.newsMs);
+    assert.deepEqual(told(c.log).map((news) => news.topic), ["bowls"], "먼저 온 손님은 제 전언을 이미 들었다");
+    c.act("eater", "choose", { dish: "tantan" });
+    c.order("eater");
+    c.eat("eater", 1);
+    goes(c);
+    assert.equal(c.guest("eater")?.stool, stool);
+
+    c.sitNow("next", 4);
+    assert.deepEqual(
+      told(c.wait(defaultRules.newsGapMs)).map((news) => [news.id, news.topic]),
+      heard.map((topic) => ["next", topic]),
+    );
+  });
+}
 
 test("사장님의 전언: 골목 소식을 듣지 못한 방(혼자 도는 방)은 아무 말도 하지 않는다", () => {
   const c = cart();

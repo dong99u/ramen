@@ -12,6 +12,11 @@ export const defaultRules = Object.freeze({
   greetAgainMs: 20000,
   biteMs: 2400,
   sayMs: 1200,
+  lineMs: 1500,
+  lineBurst: 3,
+  lineStrikes: 3,
+  lineCoolMs: 10000,
+  lineCrowd: 2,
   sitReach: 3,
   greetRearm: 1.5,
   clearMs: 90000,
@@ -168,6 +173,7 @@ export function createRoom({ code = "local", rules, trace: kept, now = 0 } = {})
     told: null,
     toldAt: -Infinity,
     choreUntil: -Infinity,
+    voices: new Map(),
     alley: null,
     now: 0,
     rev: 0,
@@ -420,6 +426,59 @@ function restore(room, guest, carry, events) {
   guestActs.order.effect(room, guest, null, events);
 }
 
+/**
+ * How long a guest must wait before the next typed line, 0 when it may go now.
+ * A few lines may follow each other, then one per `lineMs`; a guest who keeps
+ * typing into that limit is not heard at all for `lineCoolMs`.
+ */
+function lineWait(room, guest) {
+  const { lineMs, lineBurst, lineStrikes, lineCoolMs } = room.rules;
+  if (room.now < guest.hushUntil) return guest.hushUntil - room.now;
+  guest.lineCredit = Math.min(
+    lineBurst * lineMs,
+    guest.lineCredit + room.now - guest.lineAt,
+  );
+  guest.lineAt = room.now;
+  if (guest.lineCredit >= lineMs) {
+    guest.lineCredit -= lineMs;
+    guest.lineMisses = 0;
+    return 0;
+  }
+  guest.lineMisses += 1;
+  if (guest.lineMisses < lineStrikes) return lineMs - guest.lineCredit;
+  guest.lineMisses = 0;
+  guest.hushUntil = room.now + lineCoolMs;
+  return lineCoolMs;
+}
+
+/**
+ * One address may seat several guests at a cart, each with an allowance of their
+ * own, and a guest who leaves and comes back is a new guest. So what is said from
+ * one address, greetings and typed lines together, is also counted as a whole: no
+ * more than `lineCrowd` guests' worth. `from` is whatever the server knows the
+ * sender by. Without it (the solo room, a proxy that names nobody) there is no
+ * such count. Answers the address's allowance, or null.
+ */
+function voiceOf(room, from) {
+  if (from === undefined || from === null) return null;
+  const { lineMs, lineBurst, lineCrowd } = room.rules;
+  const full = lineCrowd * lineBurst * lineMs;
+  const refilled = ({ credit, at }) =>
+    Math.min(full, credit + (room.now - at) * lineCrowd);
+  if (room.voices.size >= 64)
+    for (const [key, other] of room.voices)
+      if (refilled(other) === full) room.voices.delete(key);
+  const voice = room.voices.get(from) ?? { credit: full, at: room.now };
+  Object.assign(voice, { credit: refilled(voice), at: room.now });
+  room.voices.set(from, voice);
+  return voice;
+}
+
+const voiceWait = (room, voice) =>
+  voice
+    ? Math.max(0, Math.ceil((room.rules.lineMs - voice.credit) / room.rules.lineCrowd))
+    : 0;
+
 const handlers = {
   join(room, input, events) {
     if (room.guests.has(input.id))
@@ -441,6 +500,10 @@ const handlers = {
       greetedAt: -Infinity,
       biteAt: -Infinity,
       saidAt: -Infinity,
+      lineCredit: room.rules.lineBurst * room.rules.lineMs,
+      lineAt: room.now,
+      lineMisses: 0,
+      hushUntil: -Infinity,
       posedAt: room.now,
       newsAt: Infinity,
       heard: false,
@@ -506,9 +569,19 @@ const handlers = {
   say(room, input, events) {
     const guest = room.guests.get(input.id);
     if (!guest) return;
-    const wait = guest.saidAt + room.rules.sayMs - room.now;
+    const typed = input.text !== undefined;
+    const voice = voiceOf(room, input.from);
+    const wait =
+      voiceWait(room, voice) ||
+      (typed ? lineWait(room, guest) : guest.saidAt + room.rules.sayMs - room.now);
     if (wait > 0)
-      return refuse(events, room, guest.id, "say", "tooSoon", { wait });
+      return refuse(events, room, guest.id, typed ? "line" : "say", "tooSoon", { wait });
+    if (voice) voice.credit -= room.rules.lineMs;
+    if (typed)
+      return emit(events, "said", guest.id, room.now, {
+        phrase: null,
+        text: input.text,
+      });
     guest.saidAt = room.now;
     emit(events, "said", guest.id, room.now, {
       phrase: input.phrase,
@@ -557,6 +630,10 @@ function tidy(room, events) {
   if (due) clearBowl(room, due.stool, events, null, "owner");
 }
 
+/** The guest whose bowl was the last one left is at the counter again, so nobody "came and went". */
+const backOnAStool = (room) =>
+  (room.guests.get(room.last?.id)?.stool ?? null) !== null;
+
 function tell(room, events) {
   if (!room.alley || !ownerFree(room)) return;
   if (room.now - room.toldAt < room.rules.newsGapMs) return;
@@ -569,7 +646,7 @@ function tell(room, events) {
   const news = newsFor(
     {
       alley: room.alley,
-      last: room.last,
+      last: backOnAStool(room) ? null : room.last,
       now: room.now,
       listener: listener.id,
       rules: room.rules,

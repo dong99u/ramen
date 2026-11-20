@@ -330,6 +330,26 @@ export const STACK = {
   veil: 0.3,
 };
 
+/**
+ * What the stack shows next: { shown, drop }, the number of bowls and whether
+ * the one that makes the difference comes down from above. `shown` is what it
+ * shows now, null before it has shown the room's count; `count` is the room's
+ * stack; `flying` the bowls the owner has taken that are not on it yet;
+ * `awaited` the left bowls gone from the counter whose `cleared` has not come.
+ * The first count, a new night and a jump after time away are shown as they
+ * are; otherwise each bowl lands on its own. While a bowl is on its way the
+ * stack never loses one: on a stalled link a `cleared` can overtake the
+ * snapshot that counts its bowl, and the count is then an old one.
+ */
+export function stackStep(shown, count, flying = 0, awaited = 0) {
+  const landed = Math.max(0, count - flying);
+  const settled = Math.max(0, landed - awaited);
+  if (shown === null || settled > shown + 2) return { shown: settled, drop: false };
+  if (landed < shown) return { shown: flying > 0 ? shown : landed, drop: false };
+  if (settled > shown) return { shown: shown + 1, drop: true };
+  return { shown, drop: false };
+}
+
 function hash(n) {
   let x = Math.imul(n + 1, 0x9e3779b1);
   x ^= x >>> 15;
@@ -568,6 +588,13 @@ export const REFUSAL = {
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
 };
 
+/** Told to a guest who typed faster than the cart listens. `waitMs` is how long the room asks them to wait. */
+export const tooFast = (waitMs) =>
+  `말이 너무 빨라요. ${Math.max(1, Math.ceil(waitMs / 1000))}초 뒤에 다시 말해 주세요.`;
+
+/** Told to the viewer who chose not to hear a guest for the rest of the visit. */
+export const hushed = (name) => `${name || "손님"} 님의 말을 숨겼어요.`;
+
 /** Told to a guest who sits where another guest's bowl still stood. */
 export const WARM_SEAT = "아직 따뜻한 자리예요.";
 
@@ -600,7 +627,8 @@ export function announce(event, { myId, names }) {
     case "said":
       return event.text ? `${mine ? "나" : (names.get(event.id) ?? "손님")}: ${event.text}` : null;
     case "refused":
-      return mine ? (REFUSAL[event.reason] ?? null) : null;
+      if (!mine) return null;
+      return event.action === "line" ? tooFast(event.wait) : (REFUSAL[event.reason] ?? null);
     case "moved":
       if (!mine) return null;
       return `자리가 꽉 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;

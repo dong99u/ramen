@@ -30,6 +30,8 @@ import {
   ownerStage,
   speakingTime,
   stackBowls,
+  stackStep,
+  hushed,
 } from "./tables.js";
 
 const guest = (patch = {}, visit = {}) => ({
@@ -170,6 +172,17 @@ test("이벤트는 읽어 줄 문장으로 바뀐다", () => {
   assert.equal(say({ kind: "bite", id: "you", remaining: 2 }), null);
   assert.equal(say({ kind: "bite", id: "me", remaining: 2 }), "남은 2입");
   assert.equal(say({ kind: "refused", id: "me", reason: "full" }), "지금은 빈 자리가 없어요.");
+  assert.equal(say({ kind: "said", id: "you", phrase: null, text: "국물이 진하네요" }), "하루: 국물이 진하네요");
+  assert.equal(say({ kind: "said", id: "me", phrase: null, text: "잘 먹겠습니다" }), "나: 잘 먹겠습니다");
+  assert.equal(say({ kind: "said", id: "you", text: null }), null, "숨긴 손님의 말은 읽어 주지 않는다");
+  const hurried = { kind: "refused", id: "me", action: "line", reason: "tooSoon" };
+  assert.equal(say({ ...hurried, wait: 1200 }), "말이 너무 빨라요. 2초 뒤에 다시 말해 주세요.");
+  assert.equal(say({ ...hurried, wait: 10000 }), "말이 너무 빨라요. 10초 뒤에 다시 말해 주세요.");
+  assert.equal(say({ ...hurried, wait: 1 }), "말이 너무 빨라요. 1초 뒤에 다시 말해 주세요.");
+  assert.equal(say({ ...hurried, id: "you", wait: 1200 }), null);
+  assert.equal(say({ kind: "refused", id: "me", action: "eat", reason: "tooSoon", wait: 900 }), null);
+  assert.equal(hushed("하루"), "하루 님의 말을 숨겼어요.");
+  assert.equal(hushed(undefined), "손님 님의 말을 숨겼어요.");
   assert.equal(say({ kind: "unknown", id: "me" }), null);
   assert.match(OWNER_LINE.ordered({ dish: "kimchi" }), /얼큰 김치 라멘/);
 });
@@ -423,6 +436,37 @@ test("그릇 탑은 밤새 자라되 정해진 높이까지만 그려진다", ()
   }
   assert.ok(Math.hypot(tower.at(-1).x, tower.at(-1).z) < 0.04, "탑은 살짝 기울 뿐 쓰러지지 않는다");
   assert.ok(new Set(stackBowls(STACK.cap, dishes).map((bowl) => bowl.dish)).size > 1, "여러 라멘의 그릇이 섞인다");
+});
+
+test("그릇 탑은 방의 수를 따라가되, 치운 그릇은 다 씻긴 뒤에 하나씩 내려앉는다", () => {
+  const stay = (shown) => ({ shown, drop: false });
+  const table = [
+    // shown, the room's count, bowls on their way, left bowls awaiting `cleared`, what happens, why
+    [null, 0, 0, 0, stay(0), "처음 받은 수는 그대로 보인다"],
+    [null, 5, 0, 0, stay(5), "그릇이 쌓여 있는 포장마차에 들어서면 한꺼번에 보인다"],
+    [null, 1, 0, 0, stay(1), "한 그릇이어도 떨어뜨리지 않는다"],
+    [null, 4, 1, 0, stay(3), "들어설 때 씻는 중이던 그릇은 아직 탑에 없다"],
+    [3, 3, 0, 0, stay(3), "그대로"],
+    [3, 4, 0, 1, stay(3), "스냅숏이 먼저: 자리에서 사라진 그릇의 cleared를 기다린다"],
+    [3, 4, 1, 0, stay(3), "주인이 가져가 씻는 동안"],
+    [3, 4, 0, 0, { shown: 4, drop: true }, "다 씻긴 그릇이 내려앉는다"],
+    [3, 5, 0, 0, { shown: 4, drop: true }, "두 그릇이 늘어도 하나씩"],
+    [3, 6, 0, 0, stay(6), "자리를 비운 사이 많이 늘었으면 한꺼번에"],
+    [3, 3, 1, 0, stay(3), "cleared가 스냅숏보다 먼저 와도 탑에서 그릇을 빼지 않는다"],
+    [3, 3, 2, 0, stay(3), "먼저 온 cleared가 둘이어도"],
+    [3, 4, 2, 0, stay(3)],
+    [3, 0, 0, 0, stay(0), "밤이 바뀌면 다시 0부터"],
+    [3, 0, 1, 0, stay(3), "밤이 바뀔 때 씻던 그릇이 있으면 다 씻긴 뒤에 맞춘다"],
+    [3, 1, 0, 0, stay(1), "방의 수가 줄면 그 수로"],
+    [0, 1, 0, 1, stay(0)],
+    [0, 0, 1, 0, stay(0), "0보다 줄지는 않는다"],
+  ];
+  for (const [shown, count, flying, awaited, next, why = ""] of table)
+    assert.deepEqual(
+      stackStep(shown, count, flying, awaited),
+      next,
+      `보이는 ${shown}, 방 ${count}, 씻는 중 ${flying}, 기다림 ${awaited}: ${why}`,
+    );
 });
 
 test("포장마차 번호와 등불 줄: 연결 상태와 골목 소식에 따라 알림 칸이 바뀐다", () => {

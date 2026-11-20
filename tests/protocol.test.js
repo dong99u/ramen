@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { lineLimits } from "../shared/chat.js";
 import { dishIds } from "../shared/dishes.js";
 import { createRoom, snapshot } from "../shared/room-core.js";
 import {
@@ -192,6 +193,30 @@ test("인사말은 목록 안의 번호만 고를 수 있다", () => {
     type: "say",
     phrase: 0,
   });
+});
+
+test("번호 없이 글을 실은 말은 다듬고 가려서 받고, 번호만 보내는 예전 메시지도 그대로 받는다", () => {
+  assert.deepEqual(accepted({ type: "say", text: "  국물이\n진하네요 " }), {
+    type: "say",
+    text: "국물이 진하네요",
+  });
+  assert.deepEqual(accepted({ type: "say", text: "씨발 맛있다" }), { type: "say", text: "** 맛있다" });
+  assert.equal(accepted({ type: "say", text: "가".repeat(200) }).text, "가".repeat(lineLimits.length));
+  for (const text of ["", "   ", "\u200b\ufeff", "\u3164", "\u0007"])
+    rejected({ type: "say", text }, "empty");
+  for (const text of [7, null, true, ["말"], { text: "말" }])
+    rejected({ type: "say", text }, "phrase");
+  for (const phrase of [null, 99, "0"]) rejected({ type: "say", phrase, text: "말" }, "phrase");
+  assert.deepEqual(accepted({ type: "say", phrase: 2 }), { type: "say", phrase: 2 });
+  assert.deepEqual(
+    parseClientMessage(JSON.stringify({ type: "say", text: "국".repeat(400) })),
+    { ok: false, code: "too-big" },
+    "말 한 줄도 메시지 한도를 넘으면 읽지 않는다",
+  );
+
+  assert.deepEqual(accepted(toServer.say("안녕하세요")), { type: "say", text: "안녕하세요" });
+  assert.deepEqual(inputFor.say({ type: "say", text: "안녕" }, "ha"), { type: "say", id: "ha", text: "안녕" });
+  assert.deepEqual(inputFor.say({ type: "say", phrase: 1 }, "ha"), { type: "say", id: "ha", phrase: 1 });
 });
 
 test("방 코드는 소문자, 숫자, 하이픈 24자까지다", () => {

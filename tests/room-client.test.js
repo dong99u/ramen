@@ -226,6 +226,11 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
   assert.equal(said.phrase, 1);
   assert.equal(said.text, phrases[1]);
 
+  assert.equal(a.client.say("  국물이   진하네요 "), true);
+  const typed = await b.event("said", 2, a.client.id);
+  assert.deepEqual([typed.phrase, typed.text], [null, "국물이 진하네요"], "적은 말은 다듬어져 옆 손님에게 들린다");
+  assert.equal((await a.event("said", 2, a.client.id)).text, typed.text, "말한 손님도 같은 글을 받는다");
+
   a.client.act("fly");
   a.client.act("stand");
   const stood = await b.event("stood", 1, a.client.id);
@@ -240,6 +245,59 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
   await b.event("left", 1, a.client.id);
   assert.equal(b.client.state.guests.length, 1);
   assert.deepEqual(b.client.state.stools, Array(6).fill(null));
+});
+
+/** A socket whose next `pong` is handed over `hold.ms` late, as on a link that stalls for a moment. */
+function stallingSocket(hold) {
+  return class {
+    constructor(address) {
+      const real = new WebSocket(address);
+      this.real = real;
+      real.onopen = () => this.onopen?.();
+      real.onclose = (event) => this.onclose?.(event);
+      real.onerror = () => this.onerror?.();
+      real.onmessage = (event) => {
+        const late = hold.ms > 0 && JSON.parse(event.data).type === "pong" ? hold.ms : 0;
+        if (!late) return this.onmessage?.(event);
+        hold.ms = 0;
+        hold.held += 1;
+        setTimeout(() => {
+          this.onmessage?.(event);
+          hold.passed += 1;
+        }, late);
+      };
+    }
+    send(text) {
+      this.real.send(text);
+    }
+    close() {
+      this.real.close();
+    }
+  };
+}
+
+test("늦게 도착한 pong 하나가 서버 시계를 밀지 않는다", async (t) => {
+  const cart = await openCart(t);
+  const hold = { ms: 0, held: 0, passed: 0 };
+  const p = player(t, {
+    room: "clock",
+    url: cart.url,
+    WebSocket: stallingSocket(hold),
+    tuning: { ...tuning, pingMs: 400 },
+  });
+  await p.status("online");
+  const off = () => Math.abs(p.client.serverNow() - Date.now());
+  await p.until(() => off() < 40, "서버 시계와 맞음");
+  await sleep(500);
+  assert.ok(off() < 40, `평소에는 서버 시계와 맞는다 (${off()}ms)`);
+
+  // Held 650 ms, it lands between two pings, so nothing else corrects the clock for a while.
+  hold.ms = 650;
+  await p.until(() => hold.passed === 1, "붙잡아 둔 pong이 늦게 도착");
+  assert.ok(off() < 40, `650ms 늦은 pong은 시계를 325ms 밀지 못한다 (${off()}ms)`);
+  await sleep(500);
+  assert.ok(off() < 40, `그 뒤의 pong으로는 계속 맞춘다 (${off()}ms)`);
+  assert.equal(p.client.status, "online");
 });
 
 test("걷는 손님의 위치는 12Hz로 보내지고 받는 쪽에서 매끄럽게 이어진다", async (t) => {
@@ -337,6 +395,7 @@ test("연결이 잠깐 끊겨도 같은 방, 같은 자리로 돌아온다", asy
 test("서버가 없으면 혼자서도 방문 전체를 끝까지 할 수 있다", async (t) => {
   const port = await freePort();
   const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "solo" });
+  assert.equal(p.client.say("아직 아무도 없어요"), false, "들을 방이 아직 없으면 말은 가지 않는다");
   await p.status("offline");
   assert.deepEqual(p.statuses, ["connecting", "offline"]);
   assert.match(p.client.id, /^[a-z0-9]{8,16}$/);
@@ -363,6 +422,12 @@ test("서버가 없으면 혼자서도 방문 전체를 끝까지 할 수 있다
   await p.event("finished");
   p.client.say(0);
   assert.equal((await p.event("said")).text, phrases[0]);
+  assert.equal(p.client.say(" 혼자 하는 말 씨발 "), true);
+  assert.deepEqual(
+    (({ id, phrase, text }) => [id, phrase, text])(await p.event("said", 2)),
+    [p.client.id, null, "혼자 하는 말 **"],
+    "혼자여도 내 말은 같은 규칙으로 다듬어져 내 말풍선이 된다",
+  );
   p.client.act("stand");
   await p.event("stood");
   assert.deepEqual(p.client.state.stools, Array(6).fill(null));

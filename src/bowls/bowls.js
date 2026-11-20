@@ -9,6 +9,7 @@ import {
   awayCaption,
   leftSteam,
   stackBowls,
+  stackStep,
 } from "../present/tables.js";
 
 const SHADOW = { width: 0.46, depth: 0.42, rim: 0.11, forward: 0.03 };
@@ -187,11 +188,9 @@ export function createBowls({
   }
 
   /**
-   * `count` is the room's stack, or null before there is a room. A bowl on its
-   * way is not on the stack yet, and neither is one a left bowl may still turn
-   * into while its `cleared` is awaited. The first count, a new night and a
-   * jump after time away are shown as they are; otherwise each bowl lands on
-   * its own.
+   * `count` is the room's stack, or null while it is not known: before there
+   * is a room, and for a frame when the room is a new one. present/tables.js
+   * `stackStep` says what the stack shows next.
    */
   function growStack(count, dt) {
     if (count === null || count === undefined) {
@@ -199,13 +198,11 @@ export function createBowls({
       return;
     }
     const awaited = leaving.filter((item) => item.phase === "limbo").length;
-    const landed = Math.max(0, count - (leaving.length - awaited));
-    const settled = Math.max(0, landed - awaited);
-    if (!stack.known || landed < stack.shown || settled > stack.shown + 2) {
-      const next = stack.known && landed < stack.shown ? landed : settled;
+    const step = stackStep(stack.known ? stack.shown : null, count, leaving.length - awaited, awaited);
+    if (!stack.known || (!step.drop && step.shown !== stack.shown)) {
       stack.known = true;
-      stack.dirty ||= stack.shown !== next || stack.fall > 0;
-      stack.shown = next;
+      stack.dirty ||= stack.shown !== step.shown || stack.fall > 0;
+      stack.shown = step.shown;
       stack.fall = 0;
     } else if (stack.fall > 0) {
       stack.fall = Math.max(0, stack.fall - dt / STACK.land);
@@ -214,7 +211,7 @@ export function createBowls({
         const top = Math.min(stack.shown, STACK.cap) - 1;
         onStacked?.(new THREE.Vector3(stackAt.x, stackAt.y + top * rise, stackAt.z));
       }
-    } else if (settled > stack.shown) {
+    } else if (step.drop) {
       stack.shown += 1;
       stack.fall = 1;
       stack.dirty = true;

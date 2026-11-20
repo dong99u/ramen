@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -185,9 +187,25 @@ test("저장: 바뀐 뒤 잠시 모아 한 번에 쓰고, 다시 뜨면 그대�
   busyNight(first, clock);
   assert.equal(existsSync(file), false, "바뀔 때마다 쓰지 않는다");
   await sleep(120);
-  assert.deepEqual(readdirSync(directory), ["alley.json"], "임시 파일은 이름을 바꿔 끼운 뒤 남지 않는다");
+  assert.deepEqual(
+    readdirSync(directory).sort(),
+    ["alley.json", "alley.key"],
+    "임시 파일은 이름을 바꿔 끼운 뒤 남지 않는다",
+  );
   const text = readFileSync(file, "utf8");
   assert.ok(!text.includes("secret-room"), "방 코드는 파일에 적지 않는다");
+  const guessed = createHash("sha256").update("secret-room").digest("base64url").slice(0, 16);
+  assert.ok(!text.includes(guessed), "방 코드를 하나씩 넣어 해시를 맞춰 봐도 파일만으로는 알아낼 수 없다");
+  for (const name of ["alley.json", "alley.key"])
+    assert.equal(statSync(join(directory, name)).mode & 0o777, 0o600, name + "은 서버 계정만 읽는다");
+
+  const elsewhere = join(scratch(t), "alley.json");
+  const other = createAlley({ file: elsewhere, now: clock.now });
+  busyNight(other, clock);
+  other.save();
+  const cartsIn = (path) => Object.keys(JSON.parse(readFileSync(path, "utf8")).carts);
+  assert.equal(cartsIn(file).length, 1);
+  assert.notDeepEqual(cartsIn(elsewhere), cartsIn(file), "같은 방 코드도 서버마다 다른 이름으로 적힌다");
 
   const second = createAlley({ file, now: clock.now });
   assert.deepEqual(second.facts(), first.facts());

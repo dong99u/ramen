@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { AVATAR, contract, fullBowl, world as W } from "../config.js";
 import { GAZE, neckTurn, springTo } from "../present/gaze.js";
+import { speechSeconds } from "../present/speech.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
 import { createRig, headBearing, releaseHead, turnHead } from "./rig.js";
@@ -310,8 +311,15 @@ export function createGuestActor({ guest, model, ctx }) {
         }
       }
       if (event.kind === "said" && event.text)
-        ctx.labels.bubble(rig.sockets.socket_head_top, event.text, { seconds: 3.4 });
+        ctx.labels.bubble(rig.sockets.socket_head_top, event.text, {
+          seconds: speechSeconds(event.text),
+          aside: false,
+        });
       if (event.kind === "stood") bite = null;
+    },
+    /** Takes this guest's words off the screen at once. */
+    hush() {
+      ctx.labels.hush(rig.sockets.socket_head_top);
     },
     dispose() {
       tag.dispose();
