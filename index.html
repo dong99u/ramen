@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <meta name="theme-color" content="#0b0e18" />
+    <meta
+      name="description"
+      content="겨울비 내리는 골목, 밤비 라멘 포장마차에서 다른 손님들과 나란히 앉아 따뜻한 한 그릇을 드세요."
+    />
+    <link rel="icon" href="/lantern.svg" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/ttf"
+      href="/fonts/night-title.ttf"
+      crossorigin
+    />
+    <title>밤비 라멘 · 비 오는 겨울밤 포장마차</title>
+  </head>
+  <body>
+    <div id="game">
+      <canvas
+        id="world"
+        tabindex="-1"
+        aria-label="겨울비 내리는 골목과 라멘 포장마차 3D 화면"
+      ></canvas>
+
+      <header id="top">
+        <div class="brand">
+          <img src="/lantern.svg" alt="" />
+          <div><strong>밤비 라멘</strong><small>비 오는 겨울밤 · −1°C</small></div>
+        </div>
+        <div class="top-tools" id="tools" hidden>
+          <span class="pill" id="guests" role="status">골목 연결 중</span>
+          <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="chips">
+            <i data-i="message"></i><span>인사</span>
+          </button>
+          <button class="tool" id="invite" aria-label="초대 링크 복사">
+            <i data-i="link"></i><span>초대 링크</span>
+          </button>
+          <label class="tool select">
+            <i data-i="gauge"></i>
+            <span class="sr-only">화질</span>
+            <select id="quality" aria-label="화질">
+              <option value="auto">화질 자동</option>
+              <option value="high">화질 높음</option>
+              <option value="medium">화질 보통</option>
+              <option value="low">화질 낮음</option>
+            </select>
+          </label>
+          <button class="tool icon-only" id="audio" aria-pressed="false"></button>
+        </div>
+      </header>
+
+      <section id="loading" aria-live="polite">
+        <h1>밤비 라멘</h1>
+        <p id="loading-stage">골목을 짓는 중…</p>
+        <div
+          class="progress"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          id="progress"
+        >
+          <span id="progress-fill"></span>
+        </div>
+        <small id="loading-detail">0%</small>
+      </section>
+
+      <form id="start" hidden autocomplete="off">
+        <h1>비 오는 겨울밤, <br />라멘 한 그릇</h1>
+        <p>골목 끝 포장마차까지 걸어가 자리에 앉아 보세요.</p>
+        <label class="field">
+          <span>닉네임</span>
+          <input id="name" name="name" placeholder="손님" enterkeyhint="go" />
+        </label>
+        <fieldset class="field">
+          <legend>내 모습</legend>
+          <div class="choices" id="bodies"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>목도리 색</legend>
+          <div class="choices swatches" id="scarves"></div>
+        </fieldset>
+        <button class="primary" id="enter" type="submit">
+          골목으로 들어가기 <i data-i="arrow"></i>
+        </button>
+        <small class="fine">버튼을 누르면 빗소리가 켜져요.</small>
+      </form>
+
+      <div id="chips" role="group" aria-label="다른 손님에게 인사" hidden></div>
+
+      <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
+
+      <section id="bar" aria-label="지금 할 수 있는 일" hidden>
+        <div class="bar-text">
+          <strong id="bar-status"></strong>
+          <span id="bar-detail"></span>
+          <span id="bar-dots" aria-hidden="true"></span>
+        </div>
+        <div id="bar-actions"></div>
+      </section>
+
+      <div id="toast" role="status"></div>
+      <div id="notice" role="alert" hidden></div>
+      <div id="announce" class="sr-only" aria-live="polite"></div>
+      <div id="error" role="alert" hidden></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

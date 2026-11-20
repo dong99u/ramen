@@ -1,0 +1,20 @@
+── Plan ──────────────────────────
+input: a small heap of chopped napa cabbage kimchi, glossy red chilli paste coating, pale translucent cabbage pieces with red pepper flakes, korean side dish, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created 8ab5020b-2b08-4ff9-b286-d51565de3b9c (@ramen-kimchi)
+text_to_model · queued
+text_to_model · running 9% · 8ab5020b
+text_to_model · running 17% · 8ab5020b
+text_to_model · running 27% · 8ab5020b
+text_to_model · running 43% · 8ab5020b
+text_to_model · running 66% · 8ab5020b
+text_to_model · running 99% · 8ab5020b
+text_to_model · success 100% · 8ab5020b
+✓ text_to_model · 8ab5020b-2b08-4ff9-b286-d51565de3b9c · 20 credits
+downloading artifacts…
+✓ artifacts saved to kimchi/tripo-out/ramen-kimchi-8ab5020b

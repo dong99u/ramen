@@ -1,0 +1,21 @@
+── Plan ──────────────────────────
+input: one round slice of rolled braised pork belly chashu lying flat, cross-section showing a spiral of tender pink-brown meat and creamy white fat layers, dark caramelised soy-glazed seared rim, juicy and glossy, japanese ramen topping, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created 7e1e92ea-c581-450e-95db-e5da14f40d05 (@ramen-chashu)
+text_to_model · queued
+text_to_model · running 4% · 7e1e92ea
+text_to_model · running 8% · 7e1e92ea
+text_to_model · running 14% · 7e1e92ea
+text_to_model · running 22% · 7e1e92ea
+text_to_model · running 34% · 7e1e92ea
+text_to_model · running 51% · 7e1e92ea
+text_to_model · running 74% · 7e1e92ea
+text_to_model · success 100% · 7e1e92ea
+✓ text_to_model · 7e1e92ea-c581-450e-95db-e5da14f40d05 · 20 credits
+downloading artifacts…
+✓ artifacts saved to chashu/tripo-out/ramen-chashu-7e1e92ea

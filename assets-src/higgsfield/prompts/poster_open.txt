@@ -1,0 +1,3 @@
+Flat texture for a 3D game: one weathered retro Korean alley poster, a flat straight-on scan that fills the entire image edge to edge, no wall, no perspective, no shadows, no border outside the paper, evenly lit. Correct, clearly legible Hangul exactly as written. No other words anywhere; any fine print is drawn as plain wavy lines. Sun-faded inks, water stains, creases, torn corners, old tape marks.
+
+A yellowed hand-written shop notice in thick black marker on old paper, big headline 영업중, and one smaller line below it reading 오후 6시 ~ 새벽 2시.

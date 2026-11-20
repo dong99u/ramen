@@ -1,0 +1,21 @@
+── Plan ──────────────────────────
+input: a small mound of stir-fried spicy minced pork for tantanmen, crumbly dark brown glossy ground meat with chili oil sheen, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created cb399cfb-f228-4905-8fb7-4149f8d11493 (@ramen-mince)
+text_to_model · queued
+text_to_model · running 5% · cb399cfb
+text_to_model · running 9% · cb399cfb
+text_to_model · running 15% · cb399cfb
+text_to_model · running 25% · cb399cfb
+text_to_model · running 37% · cb399cfb
+text_to_model · running 56% · cb399cfb
+text_to_model · running 80% · cb399cfb
+text_to_model · success 100% · cb399cfb
+✓ text_to_model · cb399cfb-f228-4905-8fb7-4149f8d11493 · 20 credits
+downloading artifacts…
+✓ artifacts saved to mince/tripo-out/ramen-mince-cb399cfb

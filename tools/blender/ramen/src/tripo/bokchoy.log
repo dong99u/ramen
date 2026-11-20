@@ -1,0 +1,21 @@
+── Plan ──────────────────────────
+input: one half of a blanched baby bok choy cut lengthwise, lying flat, glossy vivid green leaves with pale jade white juicy stem, cooked vegetable ramen topping, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created 7b79b8dc-68c0-4542-a24c-513765bfc442 (@ramen-bokchoy)
+text_to_model · queued
+text_to_model · running 7% · 7b79b8dc
+text_to_model · running 12% · 7b79b8dc
+text_to_model · running 21% · 7b79b8dc
+text_to_model · running 33% · 7b79b8dc
+text_to_model · running 50% · 7b79b8dc
+text_to_model · running 75% · 7b79b8dc
+text_to_model · running 99% · 7b79b8dc
+text_to_model · success 100% · 7b79b8dc
+✓ text_to_model · 7b79b8dc-68c0-4542-a24c-513765bfc442 · 20 credits
+downloading artifacts…
+✓ artifacts saved to bokchoy/tripo-out/ramen-bokchoy-7b79b8dc

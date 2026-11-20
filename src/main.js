@@ -1,0 +1,277 @@
+import "./style.css";
+import { roomCodeFor } from "../shared/protocol.js";
+import { disposeModel, loadModels } from "./assets/load.js";
+import { modules } from "./assets/modules.js";
+import { createAudio } from "./audio/audio.js";
+import { DEFAULT_ROOM } from "./config.js";
+import { installDebug } from "./debug.js";
+import { createEngine } from "./engine/renderer.js";
+import {
+  TIERS,
+  benchmark,
+  createGovernor,
+  guessTier,
+  isPhone,
+  readChoice,
+  storeChoice,
+} from "./engine/quality.js";
+import { createGame } from "./game.js";
+import { createHud } from "./hud/hud.js";
+
+const params = new URLSearchParams(location.search);
+const base = import.meta.env.BASE_URL ?? "/";
+const audio = createAudio({ base, onState: () => renderSound() });
+let game = null;
+let models = null;
+let muted = false;
+try {
+  muted = localStorage.getItem("ramen-muted") === "yes";
+} catch {}
+if (muted) audio.setMuted(true);
+
+/**
+ * The room a typed name leads to: the same code the room server makes of it,
+ * so friends who type the same name meet however they typed it.
+ */
+function roomFor(typed) {
+  return roomCodeFor(typed) ?? DEFAULT_ROOM;
+}
+
+const room = roomFor(params.get("room"));
+const boot = { stage: "loading", error: null };
+
+function copyByHand(text) {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position:fixed;left:0;top:0;opacity:0";
+  document.body.append(field);
+  field.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {}
+  field.remove();
+  hud.focusWorld();
+  return copied;
+}
+
+const hud = createHud({
+  onLook(look) {
+    game?.setPreview(look);
+  },
+  async onStart({ name, look }) {
+    if (!muted) audio.unlock().then(renderSound);
+    game.start({ name, look, room, url: params.get("server") ?? undefined });
+    boot.stage = "play";
+    renderSound();
+  },
+  onAction(id) {
+    game?.act(id);
+  },
+  onSay(index) {
+    game?.say(index);
+  },
+  async onMute() {
+    muted = audio.running;
+    await audio.setMuted(muted);
+    try {
+      localStorage.setItem("ramen-muted", muted ? "yes" : "no");
+    } catch {}
+    renderSound();
+    if (!muted && !audio.running) hud.toast("소리를 켤 수 없어요. 다시 눌러 주세요.");
+  },
+  onQuality(choice) {
+    quality.set(choice);
+  },
+  async onInvite() {
+    const link = new URL(location.href);
+    link.search = "";
+    link.searchParams.set("room", game?.snapshot?.room ?? room);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link.href);
+      copied = true;
+    } catch {
+      copied = copyByHand(link.href);
+    }
+    if (copied) hud.toast("초대 링크를 복사했어요. 친구에게 보내 보세요.");
+    else hud.toast(link.href, { pick: true });
+  },
+});
+
+function renderSound() {
+  hud.setSound(audio.running);
+}
+renderSound();
+
+const engine = createEngine(document.getElementById("world"), {
+  onContext(lost) {
+    hud.setNotice(
+      lost ? "화면을 다시 그리는 중이에요.\n잠시 뒤에도 그대로면 새로고침해 주세요." : null,
+    );
+  },
+});
+let frames = 0;
+let fpsTime = 0;
+let fps = 0;
+
+/**
+ * Moves a running visit to another tier. The programs the new tier needs are
+ * linked first while the old tier keeps drawing, then resolution, shadows and
+ * lamps change in one frame. Rain, steam and surface detail keep the tier the
+ * visit was built with.
+ */
+let tierChange = Promise.resolve();
+function changeTier(tier) {
+  tierChange = tierChange.then(async () => {
+    if (tier === engine.tier) return;
+    const lights = game.world.lights;
+    await engine.prepareTier(tier, lights.shape);
+    engine.setTier(tier);
+    lights.applySettings(engine.settings);
+    governor.reset();
+  });
+  return tierChange;
+}
+
+const quality = {
+  choice: readChoice(),
+  report: [],
+  fps: () => fps,
+  set(choice) {
+    if (choice !== "auto" && !TIERS[choice]) return;
+    quality.choice = choice;
+    storeChoice(choice);
+    hud.setQuality(choice);
+    if (!game?.started) {
+      const next = new URL(location.href);
+      next.searchParams.delete("quality");
+      location.replace(next);
+      return;
+    }
+    if (choice !== "auto" && choice !== engine.tier) {
+      changeTier(choice);
+      hud.toast("화질을 바꿨어요. 비와 김, 표면의 결은 다음 방문부터 바뀌어요.");
+    }
+    governor.reset();
+  },
+};
+hud.setQuality(quality.choice);
+
+const governor = createGovernor({
+  canTrim: () => engine.antialiased,
+  onDrop(tier) {
+    if (tier === engine.tier) engine.setLean();
+    else changeTier(tier);
+    hud.toast("화면이 끊겨 화질을 한 단계 낮췄어요.");
+  },
+});
+
+const debug = installDebug({ engine, getGame: () => game, quality, audio, boot });
+
+function megabytes(bytes) {
+  return (bytes / 1e6).toFixed(1);
+}
+
+/** Builds the whole presentation for one tier and puts its shaders and textures on the GPU. */
+async function build(tier) {
+  engine.setTier(tier);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const built = createGame({ engine, hud, audio, models, modules, quality: tier });
+  built.setPreview(hud.look);
+  built.frame(1 / 60, 0);
+  await built.warm();
+  return built;
+}
+
+/**
+ * The set of model files a tier reads. A phone-sized screen left on automatic
+ * takes the light characters on every tier, so a step down after the boot
+ * benchmark never downloads people twice.
+ */
+function filesFor(tier) {
+  return quality.choice === "auto" && isPhone() ? "low" : tier;
+}
+
+async function main() {
+  hud.setLoading(0, "골목을 짓는 중…");
+  const start = quality.choice === "auto" ? guessTier(engine.renderer) : quality.choice;
+  models = await loadModels({
+    base,
+    tier: filesFor(start),
+    onProgress({ fraction, loadedBytes, totalBytes, stage }) {
+      hud.setLoading(
+        fraction * 0.92,
+        stage === "parse" ? "포장마차를 세우는 중…" : "골목을 짓는 중…",
+        `${Math.round(fraction * 92)}% · ${megabytes(loadedBytes)} / ${megabytes(totalBytes)} MB`,
+      );
+    },
+  });
+
+  hud.setLoading(0.94, "등불을 켜는 중…");
+  game = await build(start);
+
+  hud.setLoading(0.96, "국물을 데우는 중…");
+  if (quality.choice === "auto") {
+    const result = benchmark({
+      start,
+      gl: engine.renderer.getContext(),
+      apply(tier) {
+        engine.setTier(tier);
+        game.world.lights.applySettings(engine.settings);
+      },
+      renderFrame: () => game.frame(1 / 60, 0),
+    });
+    quality.report = result.report;
+    if (result.tier !== start) {
+      hud.setLoading(0.97, "화면을 기기에 맞추는 중…");
+      game.dispose();
+      const loaded = models;
+      models = await loadModels({ base, tier: filesFor(result.tier), have: loaded });
+      for (const name of Object.keys(loaded))
+        if (models[name] !== loaded[name]) disposeModel(loaded[name]);
+      game = await build(result.tier);
+    }
+  }
+  hud.setLoading(1, "어서 오세요.");
+  hud.showStart();
+  boot.stage = "start";
+
+  let last = performance.now();
+  let time = 0;
+  function tick() {
+    requestAnimationFrame(tick);
+    const now = performance.now();
+    const raw = Math.max(0, (now - last) / 1000);
+    last = now;
+    if (document.hidden || debug.paused) return;
+    const dt = Math.min(raw, 1 / 20);
+    time += dt;
+    game.frame(dt, time);
+    frames++;
+    fpsTime += raw;
+    if (fpsTime >= 1) {
+      fps = Math.round(frames / fpsTime);
+      frames = 0;
+      fpsTime = 0;
+    }
+    if (game.started) governor.sample(raw, engine.tier, quality.choice === "auto");
+  }
+  requestAnimationFrame(tick);
+  document.addEventListener("visibilitychange", () => {
+    last = performance.now();
+    governor.reset();
+    if (document.hidden) audio.suspend();
+    else if (game.started && !muted) audio.unlock().then(renderSound);
+  });
+}
+
+main().catch((error) => {
+  console.error(error);
+  boot.stage = "error";
+  boot.error = String(error?.message ?? error);
+  hud.showError(
+    "골목을 불러오지 못했어요.\n" + boot.error + "\n\n새로고침해 다시 시도해 주세요.",
+  );
+});

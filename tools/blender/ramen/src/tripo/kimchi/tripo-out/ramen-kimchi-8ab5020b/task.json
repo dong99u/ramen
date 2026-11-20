@@ -1,0 +1,31 @@
+{
+  "task_id": "8ab5020b-2b08-4ff9-b286-d51565de3b9c",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a small heap of chopped napa cabbage kimchi, glossy red chilli paste coating, pale translucent cabbage pieces with red pepper flakes, korean side dish, realistic food, single isolated object",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 8000,
+    "model_version": "v3.1-20260211",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 20,
+  "created_at": "2026-11-19T08:31:41.840359Z",
+  "completed_at": "2026-11-19T08:32:58.316475Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}

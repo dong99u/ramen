@@ -1,0 +1,122 @@
+{
+ "owner": {
+  "concept": "assets-src/higgsfield/concept/owner.png",
+  "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+  "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+  "tasks": [
+   {
+    "task_id": "388312ee-3c86-44e3-bf6a-64727332dae2",
+    "type": "image_to_model",
+    "credits_consumed": 40
+   },
+   {
+    "task_id": "549f77f5-aa45-4e00-a6e5-cfecde944f5f",
+    "type": "animate_prerigcheck",
+    "credits_consumed": 0
+   },
+   {
+    "task_id": "f304cf1f-0f2c-4159-8d31-a3e515d6f45a",
+    "type": "animate_rig",
+    "credits_consumed": 25
+   }
+  ],
+  "credits": 65,
+  "file": "tools/blender/characters/src/owner/rigged.glb"
+ },
+ "guest_a": {
+  "concept": "assets-src/higgsfield/concept/guest_a.png",
+  "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+  "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+  "tasks": [
+   {
+    "task_id": "a0066ded-84e8-46e8-8414-e88ebf42e52d",
+    "type": "image_to_model",
+    "credits_consumed": 40
+   },
+   {
+    "task_id": "1c2584ac-4114-4591-bce9-2325ee87fd4c",
+    "type": "animate_prerigcheck",
+    "credits_consumed": 0
+   },
+   {
+    "task_id": "6b24ca1f-81e9-4826-ac89-9f682003a15d",
+    "type": "animate_rig",
+    "credits_consumed": 25
+   }
+  ],
+  "credits": 65,
+  "file": "tools/blender/characters/src/guest_a/rigged.glb"
+ },
+ "guest_b": {
+  "concept": "assets-src/higgsfield/concept/guest_b.png",
+  "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+  "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+  "tasks": [
+   {
+    "task_id": "6774b6f7-b64d-435f-abf9-ad6d5b22c75e",
+    "type": "image_to_model",
+    "credits_consumed": 40
+   },
+   {
+    "task_id": "6928d963-7bc3-46d2-bac6-15febf20a386",
+    "type": "animate_prerigcheck",
+    "credits_consumed": 0
+   },
+   {
+    "task_id": "3ec50e51-9e31-4fe2-818b-33b5eda2b86a",
+    "type": "animate_rig",
+    "credits_consumed": 25
+   }
+  ],
+  "credits": 65,
+  "file": "tools/blender/characters/src/guest_b/rigged.glb"
+ },
+ "guest_c": {
+  "concept": "assets-src/higgsfield/concept/guest_c.png",
+  "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+  "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+  "tasks": [
+   {
+    "task_id": "0cde0eb6-5936-42ba-946f-1a3f680a4872",
+    "type": "image_to_model",
+    "credits_consumed": 40
+   },
+   {
+    "task_id": "28511537-606b-4d7a-8588-3e3602b73281",
+    "type": "animate_prerigcheck",
+    "credits_consumed": 0
+   },
+   {
+    "task_id": "a282e316-5062-426f-9111-76f62028844f",
+    "type": "animate_rig",
+    "credits_consumed": 25
+   }
+  ],
+  "credits": 65,
+  "file": "tools/blender/characters/src/guest_c/rigged.glb"
+ },
+ "guest_d": {
+  "concept": "assets-src/higgsfield/concept/guest_d.png",
+  "generator": "Tripo v3.1-20260211 image_to_model, face_limit 62000, texture_quality detailed",
+  "rig": "Tripo animate_rig v2.5-20260210 biped, tripo spec",
+  "tasks": [
+   {
+    "task_id": "6e71d8e0-3def-464e-8797-35af236ffcfb",
+    "type": "image_to_model",
+    "credits_consumed": 40
+   },
+   {
+    "task_id": "4134b46d-f1d0-4dc5-80ac-8052f535ea11",
+    "type": "animate_prerigcheck",
+    "credits_consumed": 0
+   },
+   {
+    "task_id": "79dbdb75-627e-4ef3-9104-1268a47e917d",
+    "type": "animate_rig",
+    "credits_consumed": 25
+   }
+  ],
+  "credits": 65,
+  "file": "tools/blender/characters/src/guest_d/rigged.glb"
+ }
+}

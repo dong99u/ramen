@@ -1,0 +1,513 @@
+import {
+  createRoom,
+  emptyState,
+  reduce,
+  snapshot,
+} from "../../shared/room-core.js";
+import {
+  createClockGap,
+  inputFor,
+  limits,
+  parseServerMessage,
+  phrases,
+  poseTime,
+  publicRules,
+  randomText,
+  readClientMessage,
+  roomCodeFor,
+  roomUrl,
+  socketUrl,
+  tickHz,
+  toServer,
+} from "../../shared/protocol.js";
+
+export { phrases };
+
+export const defaultTuning = Object.freeze({
+  delayMs: 120,
+  moveMs: 1000 / tickHz,
+  trailMs: 30,
+  offlineAfterMs: 3500,
+  retryMinMs: 500,
+  retryMaxMs: 8000,
+  strangerFactor: 4,
+  pingMs: 4000,
+  silenceMs: 9000,
+  holdMs: 250,
+  coastMs: 100,
+  keepMs: 1500,
+  slew: 0.05,
+  snapMs: 400,
+});
+
+const mix = (a, b, k) => a + (b - a) * k;
+const turn = (from, to, k) =>
+  from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
+const poseOf = ({ x, z, yaw, moving }) => ({ x, z, yaw, moving });
+const samePose = (a, b) =>
+  Boolean(a && b) &&
+  a.x === b.x &&
+  a.z === b.z &&
+  a.yaw === b.yaw &&
+  a.moving === b.moving;
+
+function endpoint(url, room) {
+  const page = globalThis.location?.href;
+  if (url) return socketUrl(new URL(url, page), room);
+  return page ? roomUrl(page, room) : null;
+}
+
+export function connectRoom(options = {}) {
+  const tuning = { ...defaultTuning, ...options.tuning };
+  const Socket = options.WebSocket ?? globalThis.WebSocket;
+  const clock = options.clock ?? (() => performance.now());
+  const wallClock = options.now ?? Date.now;
+  const profile = {
+    name:
+      typeof options.name === "string"
+        ? options.name.slice(0, limits.rawNameLength)
+        : "",
+    look:
+      options.look && typeof options.look === "object" ? options.look : undefined,
+    token: randomText(24),
+    id: randomText(10),
+  };
+
+  const listeners = { state: new Set(), event: new Set(), status: new Set() };
+  const tracks = new Map();
+
+  let wantedRoom = roomCodeFor(options.room);
+  let status = "connecting";
+  let state = emptyState();
+  let ownId = null;
+  let rules = publicRules(createRoom().rules);
+  let link = null;
+  let local = null;
+  let closed = false;
+  let attempt = 0;
+  let everOnline = false;
+  let retryTimer = null;
+  let offlineTimer = null;
+  let pingTimer = null;
+  let pose = null;
+  let posedAt = 0;
+  let sentPose = null;
+  let movedAt = -Infinity;
+  let moveTimer = null;
+  let stampOffset = null;
+  let stampGap = createClockGap();
+  let serverSkew = wallClock() - clock();
+  let renderBasis = null;
+  let playOffset = null;
+  let playedAt = 0;
+  let playedAlone = false;
+  let carried = null;
+
+  function emit(type, payload) {
+    for (const listener of [...listeners[type]]) {
+      try {
+        listener(payload);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  function setStatus(next) {
+    if (status === next) return;
+    status = next;
+    emit("status", status);
+  }
+
+  const self = () => state.guests.find((guest) => guest.id === ownId) ?? null;
+
+  function record(next) {
+    stampOffset = stampGap(clock() - next.serverTime);
+    const present = new Set();
+    for (const guest of next.guests) {
+      present.add(guest.id);
+      const track = tracks.get(guest.id) ?? [];
+      tracks.set(guest.id, track);
+      const last = track.at(-1);
+      const sample = { ...poseOf(guest), t: guest.t };
+      if (last && samePose(last, sample)) continue;
+      if (last && sample.t <= last.t) {
+        Object.assign(last, poseOf(guest));
+        continue;
+      }
+      if (last && !last.moving && sample.t - last.t > tuning.holdMs)
+        track.push({ ...last, t: sample.t - tuning.moveMs });
+      track.push(sample);
+      while (track.length > 2 && track[1].t < sample.t - tuning.keepMs)
+        track.shift();
+    }
+    for (const id of tracks.keys()) if (!present.has(id)) tracks.delete(id);
+  }
+
+  function applyState(next) {
+    state = next;
+    if (self()?.stool != null) pose = sentPose = null;
+    record(next);
+    emit("state", state);
+  }
+
+  function announce(event) {
+    const echo =
+      event.carried &&
+      event.id === ownId &&
+      (event.kind === "joined" || event.stool === carried?.stool);
+    if (!echo) emit("event", event);
+  }
+
+  function carryOver() {
+    const me = self();
+    if (!me) return {};
+    const at = me.stool === null && pose ? pose : me;
+    return {
+      at: { x: at.x, z: at.z, yaw: at.yaw },
+      carry:
+        me.visit.phase === "street"
+          ? undefined
+          : { stool: me.stool, visit: me.visit },
+    };
+  }
+
+  function hello() {
+    const mine = carryOver();
+    carried = mine.carry ?? null;
+    return toServer.hello({
+      name: profile.name,
+      look: profile.look,
+      token: profile.token,
+      id: ownId ?? profile.id,
+      adopt: playedAlone,
+      ...mine,
+    });
+  }
+
+  function startLocal() {
+    const room = createRoom({ code: wantedRoom, rules: options.rules });
+    const outbox = [];
+    const gapOf = createClockGap();
+    let sentRev = room.rev;
+    let scheduled = false;
+    const mine = { receive, timer: null };
+
+    function deliver(task) {
+      outbox.push(task);
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        const tasks = outbox.splice(0);
+        if (local === mine) for (const run of tasks) run();
+      });
+    }
+
+    function publish(events, force = false) {
+      const fresh = force || room.rev !== sentRev ? snapshot(room) : null;
+      sentRev = room.rev;
+      if (!fresh && events.length === 0) return;
+      deliver(() => {
+        if (fresh) applyState(fresh);
+        for (const event of events) announce(event);
+      });
+    }
+
+    function receive(message) {
+      const parsed = readClientMessage(message);
+      if (!parsed.ok || !Object.hasOwn(inputFor, parsed.msg.type)) return true;
+      const now = wallClock();
+      const at =
+        parsed.msg.type === "move" ? poseTime(parsed.msg, now, gapOf) : undefined;
+      const events = reduce(
+        room,
+        inputFor[parsed.msg.type](parsed.msg, ownId, at),
+        now,
+      );
+      if (events.length > 0 || parsed.msg.type === "hello") publish(events, true);
+      return true;
+    }
+
+    ownId ??= profile.id;
+    rules = publicRules(room.rules);
+    serverSkew = wallClock() - clock();
+    stampGap = createClockGap();
+    stampOffset = playOffset = null;
+    tracks.clear();
+    local = mine;
+    receive(hello());
+    playedAlone = true;
+    mine.timer = setInterval(
+      () => publish(reduce(room, { type: "tick" }, wallClock())),
+      1000 / tickHz,
+    );
+    mine.timer.unref?.();
+  }
+
+  function stopLocal() {
+    if (!local) return;
+    clearInterval(local.timer);
+    local = null;
+  }
+
+  function post(message) {
+    if (local) return local.receive(message);
+    if (!link?.live) return false;
+    link.socket.send(JSON.stringify(message));
+    return true;
+  }
+
+  function flushMove() {
+    clearTimeout(moveTimer);
+    moveTimer = null;
+    if (!pose || samePose(pose, sentPose)) return;
+    if (!post(toServer.move({ ...pose, t: Math.round(posedAt) }))) return;
+    sentPose = pose;
+    movedAt = clock();
+  }
+
+  function goOffline() {
+    clearTimeout(offlineTimer);
+    offlineTimer = null;
+    if (closed || local || status === "online") return;
+    startLocal();
+    setStatus("offline");
+  }
+
+  function armOffline() {
+    if (local || offlineTimer) return;
+    offlineTimer = setTimeout(goOffline, tuning.offlineAfterMs);
+    offlineTimer.unref?.();
+  }
+
+  function retryLater() {
+    const span = Math.min(
+      tuning.retryMaxMs * (everOnline ? 1 : tuning.strangerFactor),
+      tuning.retryMinMs * 2 ** Math.min(attempt, 10),
+    );
+    attempt += 1;
+    retryTimer = setTimeout(dial, span * (0.75 + Math.random() * 0.5));
+    retryTimer.unref?.();
+  }
+
+  function unlink() {
+    const old = link;
+    link = null;
+    clearInterval(pingTimer);
+    if (!old) return;
+    old.socket.onopen = old.socket.onmessage = old.socket.onclose = null;
+    old.socket.onerror = null;
+    try {
+      old.socket.close();
+    } catch {}
+  }
+
+  function lost() {
+    const wasLive = Boolean(link?.live);
+    unlink();
+    if (closed) return;
+    if (wasLive) setStatus("connecting");
+    if (!everOnline && !wasLive) goOffline();
+    else armOffline();
+    retryLater();
+  }
+
+  function watch(mine) {
+    clearInterval(pingTimer);
+    pingTimer = setInterval(() => {
+      if (link !== mine) return;
+      if (mine.askedAt !== null && clock() - mine.askedAt > tuning.silenceMs)
+        return lost();
+      mine.askedAt ??= clock();
+      post(toServer.ping(clock()));
+    }, tuning.pingMs);
+    pingTimer.unref?.();
+  }
+
+  const fromServer = {
+    welcome(message, mine) {
+      clearTimeout(offlineTimer);
+      offlineTimer = null;
+      stopLocal();
+      mine.live = true;
+      attempt = 0;
+      everOnline = true;
+      playedAlone = false;
+      ownId = message.id;
+      const asked = wantedRoom;
+      wantedRoom = message.room;
+      rules = message.rules;
+      serverSkew = message.serverTime - clock();
+      stampGap = createClockGap();
+      stampOffset = playOffset = null;
+      tracks.clear();
+      sentPose = null;
+      setStatus("online");
+      applyState(message.state);
+      if (message.moved)
+        announce({
+          kind: "moved",
+          id: ownId,
+          t: message.serverTime,
+          from: asked,
+          room: message.room,
+        });
+      watch(mine);
+      flushMove();
+    },
+    state: (message) => applyState(message.state),
+    event: (message) => announce(message.event),
+    pong(message) {
+      const latency = clock() - message.t;
+      serverSkew = message.serverTime + latency / 2 - clock();
+    },
+    error() {},
+  };
+
+  function dial() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    if (closed) return;
+    const address = Socket ? endpoint(options.url, wantedRoom) : null;
+    if (!address) return goOffline();
+    let socket;
+    try {
+      socket = new Socket(address);
+    } catch {
+      return lost();
+    }
+    const mine = { socket, live: false, askedAt: null };
+    link = mine;
+    socket.onopen = () => socket.send(JSON.stringify(hello()));
+    socket.onmessage = ({ data }) => {
+      if (link !== mine) return;
+      mine.askedAt = null;
+      const message = parseServerMessage(data);
+      if (message && Object.hasOwn(fromServer, message.type))
+        fromServer[message.type](message, mine);
+    };
+    socket.onerror = () => {};
+    socket.onclose = () => {
+      if (link === mine) lost();
+    };
+  }
+
+  function sayGoodbye() {
+    if (link?.live) post(toServer.bye());
+  }
+
+  function toClock(renderTime) {
+    const gap = clock() - renderTime;
+    if (renderBasis === null || Math.abs(gap - renderBasis) > 1000)
+      renderBasis = Math.abs(gap) < 250 ? 0 : gap;
+    return renderTime + renderBasis;
+  }
+
+  function playhead(renderTime) {
+    const local = toClock(renderTime);
+    const drift = stampOffset - (playOffset ?? stampOffset);
+    const reach = Math.max(0, local - playedAt) * tuning.slew;
+    playOffset =
+      Math.abs(drift) > tuning.snapMs
+        ? stampOffset
+        : stampOffset - drift + Math.max(-reach, Math.min(reach, drift));
+    playedAt = local;
+    return local - playOffset - tuning.delayMs;
+  }
+
+  function sample(id, renderTime = clock()) {
+    const guest = state.guests.find((entry) => entry.id === id);
+    if (!guest) return null;
+    if (id === ownId && pose && guest.stool === null) return { ...pose };
+    const track = tracks.get(id);
+    if (!track?.length) return poseOf(guest);
+    const at = playhead(renderTime);
+    let index = track.length - 1;
+    while (index > 0 && track[index].t > at) index -= 1;
+    const from = track[index];
+    const to = track[index + 1];
+    if (to && at > from.t) {
+      const k = (at - from.t) / (to.t - from.t);
+      return {
+        x: mix(from.x, to.x, k),
+        z: mix(from.z, to.z, k),
+        yaw: turn(from.yaw, to.yaw, k),
+        moving: from.moving || to.moving,
+      };
+    }
+    const before = track[index - 1];
+    const late = at - from.t;
+    if (!before || !from.moving || late <= 0) return poseOf(from);
+    const k = Math.min(late, tuning.coastMs) / (from.t - before.t);
+    return {
+      x: from.x + (from.x - before.x) * k,
+      z: from.z + (from.z - before.z) * k,
+      yaw: from.yaw,
+      moving: late < tuning.holdMs,
+    };
+  }
+
+  globalThis.addEventListener?.("pagehide", sayGoodbye);
+  armOffline();
+  dial();
+
+  return {
+    get id() {
+      return ownId;
+    },
+    get state() {
+      return state;
+    },
+    get status() {
+      return status;
+    },
+    get room() {
+      return status === "online" ? state.room : null;
+    },
+    get rules() {
+      return rules;
+    },
+    phrases,
+    serverNow: () => (local ? wallClock() : clock() + serverSkew),
+    on(type, listener) {
+      listeners[type].add(listener);
+      return () => listeners[type].delete(listener);
+    },
+    move(next) {
+      const { x, z, yaw } = next;
+      if (![x, z, yaw].every(Number.isFinite)) return;
+      pose = { x, z, yaw, moving: Boolean(next.moving) };
+      posedAt = clock();
+      const wait = movedAt + tuning.moveMs - clock();
+      if (wait <= 0) return flushMove();
+      moveTimer ??= setTimeout(flushMove, wait + tuning.trailMs);
+    },
+    act(action, payload) {
+      flushMove();
+      if (post(toServer.act(action, payload))) return;
+      emit("event", {
+        kind: "refused",
+        id: ownId,
+        only: ownId,
+        t: wallClock(),
+        action,
+        reason: "connecting",
+      });
+    },
+    say(phrase) {
+      post(toServer.say(phrase));
+    },
+    sample,
+    close() {
+      if (closed) return;
+      sayGoodbye();
+      closed = true;
+      globalThis.removeEventListener?.("pagehide", sayGoodbye);
+      for (const timer of [retryTimer, offlineTimer, moveTimer])
+        clearTimeout(timer);
+      unlink();
+      stopLocal();
+    },
+  };
+}

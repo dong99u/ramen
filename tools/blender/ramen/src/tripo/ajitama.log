@@ -1,0 +1,21 @@
+── Plan ──────────────────────────
+input: one half of a soft-boiled soy-marinated ramen egg cut lengthwise, lying with the flat cut face up, glossy jammy deep orange yolk in the centre, smooth tan-stained egg white, realistic food, single isolated object
+model: v3.1-20260211 — explicit --model
+steps:
+  1. text-to-model  POST /v3/generation/text-to-model — generate a 3D model from text
+     model="v3.1-20260211" face_limit=8000
+──────────────────────────────────
+model: v3.1-20260211 (explicit --model)
+task created 0b6cdda5-c213-4a55-99db-ccad045f1426 (@ramen-ajitama)
+text_to_model · queued
+text_to_model · running 5% · 0b6cdda5
+text_to_model · running 9% · 0b6cdda5
+text_to_model · running 14% · 0b6cdda5
+text_to_model · running 23% · 0b6cdda5
+text_to_model · running 36% · 0b6cdda5
+text_to_model · running 54% · 0b6cdda5
+text_to_model · running 78% · 0b6cdda5
+text_to_model · success 100% · 0b6cdda5
+✓ text_to_model · 0b6cdda5-c213-4a55-99db-ccad045f1426 · 20 credits
+downloading artifacts…
+✓ artifacts saved to ajitama/tripo-out/ramen-ajitama-0b6cdda5

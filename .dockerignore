@@ -1,0 +1,15 @@
+.git
+.serena
+.DS_Store
+node_modules
+dist
+test-results
+tests
+tools
+assets-src
+scripts
+!scripts/compress.mjs
+*.png
+*.md
+Dockerfile
+.dockerignore

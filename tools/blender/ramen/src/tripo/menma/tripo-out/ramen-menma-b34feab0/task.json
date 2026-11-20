@@ -1,0 +1,31 @@
+{
+  "task_id": "b34feab0-2586-469f-bac0-35b59b7f7e18",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a small bundle of five menma seasoned bamboo shoot strips lying side by side, flat rectangular tan-brown strips with fibrous grain, glossy, japanese ramen topping, realistic food, single isolated object",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 8000,
+    "model_version": "v3.1-20260211",
+    "texture_version": "v3.5-20260815",
+    "geometry_quality": "standard",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 20,
+  "created_at": "2026-11-19T08:34:51.252119Z",
+  "completed_at": "2026-11-19T08:36:21.418349Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}
