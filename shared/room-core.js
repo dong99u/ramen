@@ -1,12 +1,15 @@
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
+import { LINE, holdInLine, leashFor } from "./line.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
 
 export const defaultRules = Object.freeze({
-  capacity: 12,
+  // Six on the stools, a full line behind them and a few more walking up or looking on.
+  capacity: 24,
+  lineMax: LINE.places,
   cookMs: 7000,
   serveMs: 2000,
   greetMs: 2600,
@@ -362,6 +365,14 @@ function aheadOf(room, id) {
   );
 }
 
+/** Where the room lets a guest stand who asked for `spot`: anywhere, unless they are in the line, then at their place in it. */
+function inLine(room, guest, spot) {
+  if (guest.linePlace === null) return spot;
+  const held = holdInLine(guest.linePlace, spot, guest.leash);
+  guest.leash = held.leash;
+  return clampToWalk(held.spot.x, held.spot.z);
+}
+
 function freeStoolNear(room, x, tieX = x) {
   let best = null;
   let bestScore = Infinity;
@@ -570,6 +581,7 @@ const lineActs = {
   wait(room, guest, input, events) {
     if (hasPlace(room, guest.id)) return "already";
     if (openStools(room) > 0) return "free";
+    if (room.waiting.length >= lineLength(room)) return "lineFull";
     room.waiting.push(guest.id);
     emit(events, "waited", guest.id, room.now, { place: room.waiting.length });
     return null;
@@ -590,6 +602,24 @@ const lineActs = {
     return null;
   },
 };
+
+/** The most guests the line holds: the rule, never more than the line has places. */
+export const lineLength = (room) => Math.min(room.rules.lineMax, LINE.places);
+
+/**
+ * A guest's place in the line moved, or they came into it: from where they
+ * stand they may walk to the new place, and the room keeps them on that way.
+ */
+function releash(room) {
+  room.waiting.forEach((id, place) => {
+    const guest = room.guests.get(id);
+    if (guest.linePlace === place) return;
+    guest.linePlace = place;
+    guest.leash = leashFor(place, guest);
+  });
+  for (const guest of room.guests.values())
+    if (guest.linePlace !== null && room.waiting[guest.linePlace] !== guest.id) guest.linePlace = null;
+}
 
 export const guestActions = Object.freeze([
   ...Object.keys(guestActs),
@@ -928,6 +958,8 @@ const handlers = {
       askedAt: null,
       gone: false,
       backAt: -Infinity,
+      linePlace: null,
+      leash: Infinity,
     };
     takeVoice(room, guest);
     startOver(room, guest, "guest", "seat", "bowl");
@@ -963,7 +995,7 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.stool !== null) return;
     const next = {
-      ...clampToWalk(input.x, input.z),
+      ...inLine(room, guest, clampToWalk(input.x, input.z)),
       yaw: input.yaw,
       moving: input.moving,
       running: input.moving && input.run === true,
@@ -1389,6 +1421,7 @@ export function reduce(room, input, now) {
   tidy(room, events);
   tell(room, events);
   hearOwner(room, events);
+  releash(room);
   return events;
 }
 

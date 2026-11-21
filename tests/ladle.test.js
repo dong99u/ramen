@@ -1113,6 +1113,6 @@ test("국자의 시간은 규칙이다: ROOM_RULES로 줄일 수 있고, 화면�
   assert.deepEqual({ rapLeadMs, tellMs }, { rapLeadMs: 300, tellMs: 800 });
   assert.deepEqual(
     Object.keys(publicRules(defaultRules)),
-    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs"],
+    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "lineMax", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs"],
   );
 });

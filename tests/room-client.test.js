@@ -159,7 +159,7 @@ test("온라인: 약속한 인터페이스대로 두 손님이 서로의 방문�
     cart: 1,
     chain: [{ cart: 1, guests: 1, seated: 0, waiting: 0 }],
     capacity: 6,
-    places: 12,
+    places: 24,
     canOpen: false,
     open: 1,
     bowls: 0,
@@ -765,7 +765,7 @@ test("서버 방과 혼자 도는 방은 같은 입력에 같은 이벤트를 �
 });
 
 test("자리가 꽉 차서 옆 포장마차로 안내받은 손님은 그 사실을 듣는다", async (t) => {
-  const cart = await openCart(t);
+  const cart = await openCart(t, { rules: { ...fast, capacity: 12 } });
   const party = [];
   for (let n = 0; n < 12; n += 1) {
     party.push(player(t, { url: cart.url, room: "party", name: "일행" + n }));
@@ -844,7 +844,7 @@ test("줄: 줄과 맡아 둔 의자는 상태로, 부름과 거절은 이벤트�
   assert.deepEqual([a.client.state.waiting, a.client.state.held], [[], []]);
   assert.deepEqual(
     (({ capacity, callMs, holdMs }) => ({ capacity, callMs, holdMs }))(a.client.rules),
-    { capacity: 12, callMs: 20000, holdMs: 25000 },
+    { capacity: 24, callMs: 20000, holdMs: 25000 },
   );
 
   a.walkTo(2);
@@ -895,7 +895,7 @@ test("혼자 도는 방: 줄은 언제나 비어 있고, 줄에 관한 행동과
   );
   await p.status("offline");
   await p.until(() => p.me(), "내 손님");
-  assert.equal(p.client.rules.capacity, 12);
+  assert.equal(p.client.rules.capacity, 24);
 
   const rows = [
     ["wait", "free"],

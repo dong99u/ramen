@@ -7,6 +7,7 @@
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
 import { dishById, fullBowl } from "../../shared/dishes.js";
+import { LINE } from "../../shared/line.js";
 import { playLine } from "../play/index.js";
 import { answerRefusal, playRefusal } from "../play/words.js";
 
@@ -521,9 +522,10 @@ export const PICK_CART = "포장마차 고르기";
  *   maySit, mayWait   which of "앉기" and "줄 서기" the room would take
  *   count    guests waiting for a stool, the called ones too: the pill's "대기 N"
  *   waiting  guests in the line itself; "한 그릇 더" is refused while there are any
+ *   full     the line has no place left (`most`, the room's lineMax, at most the places it has)
  * An older server sends neither list, and then nobody ever waits.
  */
-export function lineOf(state, id) {
+export function lineOf(state, id, most = LINE.places) {
   const waiting = state?.waiting ?? [];
   const held = state?.held ?? [];
   const call = held.find((hold) => hold.id === id) ?? null;
@@ -541,6 +543,7 @@ export function lineOf(state, id) {
     mayWait: !call && !place && !maySit,
     count: waiting.length + held.length,
     waiting: waiting.length,
+    full: waiting.length >= Math.min(most, LINE.places),
   };
 }
 
@@ -562,18 +565,9 @@ export function lineBadge(state, id) {
   return (state?.held ?? []).some((hold) => hold.id === id) ? CALLED_BADGE : null;
 }
 
-/**
- * Where "포장마차로 걸어가기" takes a guest who has no stool to walk to: a place
- * outside the right-hand post, the first by the big lantern and the rest back
- * along the wall, clear of the noren and of the way in. `n` counts from 0.
- * Nobody has to stand here: a place in the line is kept wherever its guest is.
- */
-export const LINE_SPOT = { x: 2.1, z: 2.8, step: 0.55, most: 8 };
-export function lineSpot(n) {
-  const row = Math.max(0, Math.floor(n) || 0);
-  const side = row < LINE_SPOT.most ? 1 : -1;
-  return { x: side * LINE_SPOT.x, z: LINE_SPOT.z + (row % LINE_SPOT.most) * LINE_SPOT.step };
-}
+/** Said to a guest in the line who tries to walk off: they stay in their place, and how to leave it. */
+export const lineHold = (touch) =>
+  touch ? "줄에 서 있어요. 나가려면 줄에서 나가기를 누르세요." : "줄에 서 있어요. 줄에서 나가려면 X를 누르세요.";
 
 /**
  * 포장마차 고르기: the sheet the pill opens, or null when there is no alley to
@@ -706,7 +700,7 @@ const WALK_HINT = {
   touch: "화면을 눌러 이동 · 스틱을 끝까지 밀면 달려요",
 };
 
-const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0 };
+const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0, full: false };
 /** Metres from the cart beyond which a guest is still out in the alley. */
 const FAR = 7;
 
@@ -781,8 +775,16 @@ export function actionBar(view) {
     if (line.place)
       return {
         status: `대기 ${line.place}번째`,
-        detail: "자리가 나면 불러 드려요. 돌아다녀도 순서는 그대로예요.",
-        actions: [...stroll, { id: "unwait", ...key("줄에서 나가기", "X") }],
+        detail: view.touch
+          ? "자리가 나면 불러 드려요. 줄에서는 제자리에 서 있어요."
+          : "자리가 나면 불러 드려요. 줄에서는 제자리에 서 있어요 · X 줄에서 나가기",
+        actions: [{ id: "unwait", ...key("줄에서 나가기", "X") }],
+      };
+    if (line.mayWait && line.full)
+      return {
+        status: `줄이 꽉 찼어요 · 대기 ${line.count}명`,
+        detail: "다른 포장마차를 골라 보세요.",
+        actions: stroll,
       };
     if (line.mayWait)
       return {
@@ -893,6 +895,7 @@ export const REFUSAL = {
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
   free: "빈 자리가 있어요. 바로 앉으세요.",
   already: "이미 줄에 서 있어요.",
+  lineFull: "줄이 꽉 찼어요. 다른 포장마차를 골라 보세요.",
   notWaiting: "지금은 줄에 서 있지 않아요.",
   notCalled: "아직 차례가 아니에요.",
   waiting: "기다리는 손님이 있어 한 그릇 더는 어려워요.",

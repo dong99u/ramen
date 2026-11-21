@@ -8,7 +8,6 @@ import {
   GUEST_EVENT_CLIP,
   LAMPS,
   LEFT_STEAM,
-  LINE_SPOT,
   NEWS_LINE,
   OWNER_CLIPS,
   OWNER_LINE,
@@ -34,7 +33,6 @@ import {
   leftSteam,
   lineBadge,
   lineOf,
-  lineSpot,
   refusal,
   ownerNews,
   ownerRestX,
@@ -614,6 +612,10 @@ test("줄: 손님이 앉을 수 있는지, 줄을 설 수 있는지는 방의 �
     );
   }
   assert.deepEqual(lineOf(null, "me").stools, [], "방에 들어서기 전에는 앉을 자리도 없다");
+  const crowd = Array.from({ length: 15 }, (_, n) => "w" + n);
+  assert.equal(lineOf(cart({ stools: fullStools, waiting: crowd }), "me").full, true, "열다섯이면 줄이 꽉 찬다");
+  assert.equal(lineOf(cart({ stools: fullStools, waiting: crowd.slice(1) }), "me").full, false);
+  assert.equal(lineOf(cart({ stools: fullStools, waiting: ["a"] }), "me", 1).full, true, "방의 lineMax를 따른다");
   assert.equal(lineOf(cart({ held: [call("me", 3, true)] }), "me").call.accepted, true);
 });
 
@@ -653,6 +655,11 @@ test("행동 막대: 서 있는 손님은 앉기, 줄 서기, 대기 순서, 자
       ["대기 2번째", [["unwait", "줄에서 나가기", false]]],
     ],
     [
+      "줄이 꽉 차면 줄 서기 대신 다른 포장마차를 고르라고 한다",
+      bar(cart({ stools: fullStools, waiting: Array.from({ length: 15 }, (_, n) => "w" + n) }), { cartDistance: 15 }),
+      ["줄이 꽉 찼어요 · 대기 15명", [["walk", "포장마차로 걸어가기", false]]],
+    ],
+    [
       "불리면 자리로 가기 하나가 큰 버튼이다",
       bar(cart({ stools: [null, "b", "c", "d", "e", "f"], held: [call("me", 0)] }), { callSeconds: 17 }),
       ["자리가 났어요! 1번 자리", [["accept", "자리로 가기", true], ["unwait", "양보하기", false]]],
@@ -675,6 +682,10 @@ test("행동 막대: 서 있는 손님은 앉기, 줄 서기, 대기 순서, 자
   assert.equal(called.actions[0].seconds, 17, "남은 시간은 버튼 안에서 줄어든다");
   assert.equal(bar(cart({ held: [call("me", 0)] }), { callSeconds: -2 }).actions[0].seconds, 0, "남은 시간은 0 아래로 내려가지 않는다");
   assert.equal(bar(cart()).call, undefined);
+  const waiting = cart({ stools: fullStools, waiting: ["you", "me"] });
+  assert.match(bar(waiting).detail, /제자리에 서 있어요 · X 줄에서 나가기$/, "줄에서는 움직일 수 없고, X가 나가는 길이다");
+  assert.doesNotMatch(bar(waiting, { touch: true }).detail, /X/, "터치 화면에는 키를 말하지 않는다");
+  assert.doesNotMatch(bar(waiting).detail, /돌아다녀도/);
   assert.deepEqual(
     [...new Set(rows.flatMap(([, model]) => model.actions.filter((action) => action.primary).length))].sort(),
     [0, 1],
@@ -848,6 +859,7 @@ test("거절은 이유마다 한 문장이 된다", () => {
     [{ action: "sit", reason: "far" }, "자리에 조금 더 가까이 가 주세요."],
     [{ action: "wait", reason: "free" }, "빈 자리가 있어요. 바로 앉으세요."],
     [{ action: "wait", reason: "already" }, "이미 줄에 서 있어요."],
+    [{ action: "wait", reason: "lineFull" }, "줄이 꽉 찼어요. 다른 포장마차를 골라 보세요."],
     [{ action: "unwait", reason: "notWaiting" }, "지금은 줄에 서 있지 않아요."],
     [{ action: "accept", reason: "notCalled" }, "아직 차례가 아니에요."],
     [{ action: "accept", reason: "already" }, null],
@@ -964,16 +976,3 @@ test("이름표는 줄의 번호를 달고, 불린 손님은 차례라고 단다
   assert.equal(lineBadge(null, "x"), null);
 });
 
-test("걸어가서 설 줄 자리는 서로 떨어져 있고, 포장마차 입구와 의자를 막지 않는다", () => {
-  const spots = Array.from({ length: defaultRules.capacity }, (_, n) => lineSpot(n));
-  const inside = (box, spot) => spot.x > box.minX && spot.x < box.maxX && spot.z > box.minZ && spot.z < box.maxZ;
-  for (const [n, spot] of spots.entries()) {
-    assert.ok(walkable.allow.some((box) => inside(box, spot)), `${n}: 걸을 수 있는 곳이다`);
-    assert.ok(!walkable.block.some((box) => inside(box, spot)), `${n}: 포장마차 안이 아니다`);
-    assert.ok(Math.abs(spot.x) >= 2, `${n}: 포렴 앞 들어가는 길을 비워 둔다`);
-    for (const other of spots.slice(0, n))
-      assert.ok(Math.hypot(spot.x - other.x, spot.z - other.z) >= 0.5, `${n}: 앞사람과 반 미터는 떨어진다`);
-  }
-  assert.deepEqual(lineSpot(0), { x: LINE_SPOT.x, z: LINE_SPOT.z }, "첫 자리는 오른쪽 기둥 밖이다");
-  assert.deepEqual(lineSpot(-3), lineSpot(0));
-});

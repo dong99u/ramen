@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { plays } from "../shared/play.js";
+import { LINE, calledSpot, lineSlot } from "../shared/line.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
 import { AVATAR, bodies, contract, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
@@ -35,8 +36,8 @@ import {
   hushed,
   leftBowl,
   lineBadge,
+  lineHold,
   lineOf,
-  lineSpot,
   ownerVoice,
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
@@ -100,6 +101,8 @@ const CALM_LINE = { true: "이제 장난을 받지 않아요.", false: "다시 �
 const TOLD = ["refused", "moved", "cleared", "unwaited", "went"];
 /** A second tap this soon after "줄 서기" is the same press: "줄에서 나가기" takes that button's place under the finger. */
 const SAME_PRESS_MS = 700;
+/** Milliseconds between two reminders that a guest in the line stays in their place. */
+const LINE_HINT_MS = 4000;
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -162,7 +165,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
   /** Guests this viewer chose not to hear. Kept for the visit and nowhere else. */
   const hidden = new Set();
   const events = [];
-  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false };
+  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -344,7 +347,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
   }
 
   /** Where this guest stands with the stools and the line, from the snapshot. */
-  const myLine = () => lineOf(snapshot, client?.id);
+  const myLine = () => lineOf(snapshot, client?.id, client?.rules?.lineMax);
 
   /**
    * The stool nearest `pose` that the room would let this guest sit on, or
@@ -410,9 +413,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     };
   }
 
-  /** Waypoints to the `n`th place of the line outside the right-hand post, by the way a stool is walked to. */
+  /**
+   * Waypoints to place `n` of the line (shared/line.js), which runs from outside the
+   * right-hand post back down the right side of the alley: round the cart from behind it,
+   * through the alley's mouth from the pocket, straight along the alley from in it.
+   */
   function routeToLine(n) {
-    const spot = lineSpot(n);
+    const [x, , z] = lineSlot(n).at;
+    const spot = { x, z };
     const pose = loco.pose;
     const points = [];
     const mouth = W.pocket.maxZ;
@@ -420,10 +428,53 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const lane = k.maxX + 1.2;
     const back = k.minZ - 0.6;
     if (pose.z < k.minZ + 0.5 && pose.x < lane - 0.3)
-      points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back });
+      points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back }, { x: lane, z: k.maxZ + 1.6 });
     else if (pose.z > mouth + 0.5 && spot.z < mouth) points.push({ x: spot.x * 0.6, z: mouth + 0.3 });
+    else if (pose.z < mouth && spot.z > mouth && Math.abs(pose.x) > 2)
+      points.push({ x: Math.sign(pose.x) * 1.8, z: mouth - 0.4 });
     points.push(spot);
     return points;
+  }
+
+  /**
+   * 줄: a guest in the line walks to their place in it whenever it changes, and back to it
+   * when they are not there (a page that came back, a teleport of the test), and turns to
+   * face the cart. A guest who is called steps out of the line to just outside the noren,
+   * in front of the stool kept for them, so the guest behind can move up.
+   */
+  function keepPlace(line) {
+    const place = line.place - 1;
+    if (place < 0) {
+      local.linePlace = -1;
+      const { call } = line;
+      if (call && !call.accepted && local.steppedFor !== call.until) {
+        local.steppedFor = call.until;
+        const spot = calledSpot(call.stool);
+        loco.walkTo([...routeToStool(call.stool).slice(0, -1), { x: spot.at[0], z: spot.at[2] }], null, spot.yaw);
+      }
+      return;
+    }
+    const slot = lineSlot(place);
+    const away = Math.hypot(loco.pose.x - slot.at[0], loco.pose.z - slot.at[2]);
+    if (local.linePlace === place && (loco.routing || away <= LINE.reach)) return;
+    local.linePlace = place;
+    loco.walkTo(routeToLine(place), null, slot.yaw);
+  }
+
+  /** Movement asked of a guest who stands in the line: none, with a word now and then on how to leave it. */
+  function holdStill(intent, touch) {
+    if (local.linePlace < 0 || Math.hypot(intent.x, intent.z) <= 0.05) return intent;
+    remindOfLine(touch);
+    return { x: 0, z: 0, run: false };
+  }
+
+  function remindOfLine(touch = matchMedia("(pointer: coarse)").matches) {
+    const now = performance.now();
+    if (now - (local.lineHintAt ?? -Infinity) < LINE_HINT_MS) return;
+    local.lineHintAt = now;
+    const line = lineHold(touch);
+    hud.toast(line);
+    hud.announce(line);
   }
 
   /**
@@ -444,14 +495,15 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (!client || !mine) return false;
     local.peek = null;
     if (id === "walk") {
+      const line = myLine();
+      if (line.place) return remindOfLine(), false;
       if (loco.routing) {
         loco.stop();
         return true;
       }
-      const line = myLine();
       const stool = nearestFreeStool(loco.pose, Infinity, line.stools);
-      // With no stool to walk to, the walk ends where a line would form.
-      if (stool === null) loco.walkTo(routeToLine(line.place ? line.place - 1 : line.count));
+      // With no stool to walk to, the walk ends at the back of the line.
+      if (stool === null) loco.walkTo(routeToLine(line.waiting), null, lineSlot(line.waiting).yaw);
       else loco.walkTo(routeToStool(stool));
       return true;
     }
@@ -635,7 +687,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       loco.walkTo(routeToStool(stool), sitOnArrival(stool));
     } else if (action === "walk") {
       local.lastTap.stool = null;
-      loco.walkTo([{ x: hit.x, z: hit.z }]);
+      if (local.linePlace >= 0) remindOfLine();
+      else loco.walkTo([{ x: hit.x, z: hit.z }]);
     }
   }
 
@@ -1270,7 +1323,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     controls.setArrowsMove(!seated);
 
     if (mine && !seated) {
-      loco.update(dt, intent, director.heading);
+      keepPlace(myLine());
+      loco.update(dt, holdStill(intent), director.heading);
       client.move({
         x: loco.pose.x,
         z: loco.pose.z,

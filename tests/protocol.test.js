@@ -307,7 +307,7 @@ test("예전 화면이 보내던 메시지는 그대로 같은 뜻으로 읽힌�
   );
   assert.deepEqual(
     pick(welcome.rules, ["capacity", "callMs", "holdMs"]),
-    { capacity: 12, callMs: 20000, holdMs: 25000 },
+    { capacity: 24, callMs: 20000, holdMs: 25000 },
     "새 화면은 정원과 부름의 기한도 읽는다",
   );
   assert.equal(toClient.welcome({ ...welcome, rules: room.rules, state: snapshot(room), went: true }).went, true);

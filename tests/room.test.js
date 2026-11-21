@@ -14,6 +14,7 @@ import { attachRoom } from "../room.js";
 import { dishIds, fullBowl } from "../shared/dishes.js";
 import { phrases, stoolSpots } from "../shared/room-core.js";
 import { closeCodes, tickHz } from "../shared/protocol.js";
+import { LINE, lineSlot } from "../shared/line.js";
 
 const quiet = { newsMs: 600000, mealNewsMs: 600000 };
 const fast = {
@@ -1310,7 +1311,7 @@ test("끊겼다 돌아온 손님은 골목 소식과 남은 그릇을 다시 받
     cart: 1,
     chain: [at(1, 2, 1)],
     capacity: 6,
-    places: 12,
+    places: 24,
     canOpen: false,
     open: 1,
     bowls: 1,
@@ -1455,7 +1456,7 @@ const refusedGo = (g, count = 1) =>
   g.until(() => g.events.filter((event) => event.action === "go")[count - 1], "go 거절 ×" + count);
 
 test("열두 손님이 한 포장마차에 서로 떨어져 서고, 열세 번째는 다음 포장마차로 안내된다", async (t) => {
-  const cart = await openCart(t, lively);
+  const cart = await openCart(t, { ...lively, rules: { ...fast, capacity: 12 } });
   const dozen = [];
   for (let n = 0; n < 12; n += 1)
     dozen.push(await cart.enter({ room: "dozen", name: "손님" + (n + 1) }));
@@ -1574,6 +1575,26 @@ test("줄: 줄을 서고, 불리고, 답하고, 앉는 것을 모두가 스냅�
   await watcher.until(() => watcher.alley.chain[0].waiting === 0, "빈 줄");
   for (const g of [first, second, old, ...sitters])
     assert.ok(!JSON.stringify(g.events).includes("127.0.0.1"), "주소는 손님에게 가지 않는다");
+});
+
+test("줄: 줄에 선 손님이 멀리 가려 해도 모두에게는 제자리에 선 것으로 보인다", async (t) => {
+  const cart = await openCart(t, { ...lively, rules: patient });
+  await seatSix(cart, "keep");
+  const waiter = await cart.enter({ room: "keep", name: "줄 선 손님" });
+  const watcher = await cart.enter({ room: "keep", name: "보는 손님" });
+  const [x, , z] = lineSlot(0).at;
+  waiter.walk(x, z);
+  waiter.act("wait");
+  await waiter.event("waited");
+  waiter.walk(-2, 15);
+  await cart.settle(waiter, watcher);
+  await watcher.until(() => watcher.seen(waiter.id).z < 4, "붙잡힌 자리");
+  const seen = watcher.seen(waiter.id);
+  assert.ok(Math.hypot(seen.x - x, seen.z - z) <= LINE.reach + 0.01, JSON.stringify(seen));
+  waiter.act("unwait");
+  await waiter.event("unwaited");
+  waiter.walk(-2, 15);
+  await watcher.until(() => watcher.seen(waiter.id).z === 15, "줄에서 나온 뒤에는 어디든");
 });
 
 test("줄: 같은 주소에서 온 손님들도 저마다 줄을 선다", async (t) => {
@@ -2004,7 +2025,7 @@ test("놀이: 예전 화면은 모르는 이벤트를 받으며 하던 일을 �
   fresh.walk(stoolSpots[1].x, 2);
   old.send({ type: "move", x: stoolSpots[2].x, z: 2, yaw: Math.PI, moving: false, t: 5120 });
   await cart.settle(fresh, old);
-  assert.deepEqual(pick(old.welcome.rules, "cookMs", "capacity"), { cookMs: fast.cookMs, capacity: 12 });
+  assert.deepEqual(pick(old.welcome.rules, "cookMs", "capacity"), { cookMs: fast.cookMs, capacity: 24 });
   assert.equal("run" in old.seen(fresh.id), false);
 
   fresh.send({ type: "play", kind: "laugh" });

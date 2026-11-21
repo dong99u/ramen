@@ -288,13 +288,14 @@ test("포장마차에서 멀리 떨어져서는 앉을 수 없다", () => {
   assert.deepEqual(c.view.stools, Array(6).fill(null));
 });
 
-test("포장마차는 열두 손님을 받고, 열세 번째 손님과 같은 아이디의 손님은 들어오지 못한다", () => {
+test("포장마차는 스물네 손님을 받고(의자 여섯, 줄 열다섯, 그 밖에 셋), 스물다섯 번째 손님과 같은 아이디의 손님은 들어오지 못한다", () => {
   const c = cart();
-  assert.equal(defaultRules.capacity, 12);
-  for (let n = 0; n < 12; n += 1) c.join("g" + n);
-  assert.equal(c.join("g12")[0].reason, "full");
+  assert.equal(defaultRules.capacity, 24);
+  assert.equal(defaultRules.lineMax, 15);
+  for (let n = 0; n < 24; n += 1) c.join("g" + n);
+  assert.equal(c.join("g24")[0].reason, "full");
   assert.equal(c.join("g0")[0].reason, "duplicate");
-  assert.equal(c.view.guests.length, 12);
+  assert.equal(c.view.guests.length, 24);
   assert.equal(cart({ capacity: 2 }).room.rules.capacity, 2, "정원은 규칙이다");
 });
 
