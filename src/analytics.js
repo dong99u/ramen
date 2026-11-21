@@ -32,6 +32,8 @@ const fromRoom = {
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
+  // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
+  scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
 };
 
 /**

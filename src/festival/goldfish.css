@@ -1,0 +1,319 @@
+/* 금붕어 뜨기: the festival sheet over the whole screen, the tub on its canvas, and the cards over it */
+#sheet[data-kind="goldfish"] {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-height: none;
+  border-radius: 0;
+  border: 0;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  background: #0b0c12;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#sheet[data-kind="goldfish"] #sheet-body {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.gf {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  touch-action: none;
+}
+.gf-water {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.gf-hud {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.gf-hud > * {
+  margin: 0;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(13, 15, 24, 0.78);
+  border: 1px solid var(--panel-line);
+  font-size: 15px;
+  font-weight: 700;
+}
+.gf-clock {
+  min-width: 64px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.gf-clock.hurry {
+  color: #ff9a7a;
+  border-color: rgba(255, 120, 90, 0.6);
+}
+.gf-score {
+  color: #ffd9ad;
+}
+.gf-paper small {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.gf-track {
+  display: block;
+  width: 64px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.gf-track i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f6f3ea, #fffdf7);
+  transition: width 0.12s linear;
+}
+.gf-paper.weak .gf-track i {
+  background: linear-gradient(90deg, #ff7a5a, #ffb08a);
+}
+.gf-bowl {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: var(--bowl, 96px);
+  height: var(--bowl, 96px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffffff, #e3eaf3 55%, #b9c8da);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+/* On a wide screen the tub leaves the top corner free; on a tall one, the bottom. */
+.gf:not(.turned) .gf-bowl {
+  top: 12px;
+  bottom: auto;
+}
+.gf-bowl canvas {
+  width: 100%;
+  height: 100%;
+}
+.gf-bowl.plop {
+  animation: gf-plop 0.45s ease-out;
+}
+@keyframes gf-plop {
+  30% {
+    transform: scale(1.12, 0.92);
+  }
+  60% {
+    transform: scale(0.96, 1.05);
+  }
+}
+.gf-bowl-count {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: #e8433a;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 800;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.gf-panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 7, 13, 0.42);
+  overflow-y: auto;
+}
+.gf-card {
+  width: min(360px, 100%);
+  display: grid;
+  gap: 10px;
+  padding: 20px 18px 18px;
+  border-radius: 18px;
+  background: rgba(13, 15, 24, 0.94);
+  border: 1px solid var(--panel-line);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  animation: gf-card 0.3s ease-out;
+}
+@keyframes gf-card {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+.gf-card h3 {
+  margin: 0;
+  font-family: var(--title);
+  font-size: 26px;
+  color: #ffe2bf;
+}
+.gf-card p {
+  margin: 0;
+}
+.gf-how {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  word-break: keep-all;
+}
+.gf-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.gf-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gf-legend i {
+  width: 18px;
+  height: 10px;
+  border-radius: 50% 40% 40% 50%;
+  background: #f05a24;
+}
+.gf-legend [data-kind="black"] i {
+  background: #1c1b22;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.gf-legend [data-kind="gold"] i {
+  background: #ffcf2e;
+  box-shadow: 0 0 8px rgba(255, 210, 60, 0.8);
+}
+.gf-best {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.gf-note {
+  font-size: 13px;
+  color: #ffcf9a;
+  word-break: keep-all;
+}
+.gf-card .act {
+  justify-content: center;
+}
+.gf-end {
+  font-family: var(--title);
+  font-size: 22px;
+  color: #ffe2bf;
+}
+.gf-result[data-why="torn"] .gf-end {
+  color: #ffb4a0;
+}
+.gf-total {
+  font-size: 18px;
+  font-weight: 700;
+}
+.gf-total b {
+  font-size: 44px;
+  line-height: 1.05;
+  color: #ffd9ad;
+}
+.gf-catch {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.gf-record {
+  justify-self: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 216, 74, 0.16);
+  color: #ffd84a;
+  font-size: 14px;
+  font-weight: 800;
+}
+.gf-rank {
+  font-size: 16px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.gf-top {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  list-style: none;
+  counter-reset: gf;
+  font-size: 14px;
+  text-align: left;
+}
+.gf-top li {
+  display: flex;
+  gap: 8px;
+  counter-increment: gf;
+}
+.gf-top li::before {
+  content: counter(gf) "위";
+  min-width: 30px;
+  color: var(--ink-soft);
+}
+.gf-top li span {
+  margin-left: auto;
+  font-weight: 700;
+  color: #ffd9ad;
+}
+.gf-top li.mine {
+  color: #ffd84a;
+  font-weight: 700;
+}
+.gf-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.gf-copy .icon {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 720px) {
+  .gf-hud {
+    top: 8px;
+    gap: 6px;
+  }
+  .gf-hud > * {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .gf-track {
+    width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gf-bowl.plop,
+  .gf-card {
+    animation: none;
+  }
+}

@@ -104,6 +104,7 @@ export function connectRoom(options = {}) {
     alley: new Set(),
     note: new Set(),
     unnote: new Set(),
+    board: new Set(),
   };
   const tracks = new Map();
 
@@ -461,6 +462,8 @@ export function connectRoom(options = {}) {
     /** 후기 판과 소원 판: a note put up anywhere in the alley, or taken down. */
     note: (message) => emit("note", message.note),
     unnote: (message) => emit("unnote", message.id),
+    /** 반 순위: a festival game's standings tonight, { game, standings }. */
+    board: (message) => emit("board", message),
     /**
      * The clock is set from the answers that came back about as fast as this link
      * can. One that sat in a stalled link or a busy page for `lateMs` longer says
@@ -693,6 +696,15 @@ export function connectRoom(options = {}) {
     note(board, text, tint = 0) {
       if (local) return refused("note", "offline", { board });
       if (!post(toServer.note(board, text, tint))) refused("note", "connecting", { board });
+    },
+    /**
+     * 금붕어 뜨기: the catch of the round this guest began at the tub, by kind,
+     * and how long it lasted. The room answers this guest with `scooped` or
+     * `refused` (action "goldfish"). Playing alone nothing is counted.
+     */
+    goldfish(caught, ms) {
+      if (local) return refused("goldfish", "offline");
+      if (!post(toServer.goldfish(caught, ms))) refused("goldfish", "connecting");
     },
     /**
      * 단골 도장: the stamp card filled. The look keeps the ★ for a reconnect and

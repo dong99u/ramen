@@ -26,6 +26,9 @@
 // the line heckles from the bench (a bot, which no page walks to its place), and a page nobody looked at comes back to a can and a bench seat
 // it never saw taken, with the controls a photo's countdown had put away and without the guest whose
 // stroke of the cat ended meanwhile.
+// 금붕어 뜨기 runs on a fifth server: a desktop guest scoops a fish with the mouse and tears the
+// paper, the others see the crouch at the tub, the catch over the guest's head and the class board,
+// and the phone opens the booth by tapping the tub and scoops by touch.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -33,6 +36,7 @@
 //   RAMEN_ONLY=ladle         only 국자와 깽판, for a quick look at that part
 //   RAMEN_ONLY=join          only the cart where 국자와 깽판 meets 골목
 //   RAMEN_ONLY=festival      only 축제: the review wall, the ema board and the omikuji
+//   RAMEN_ONLY=goldfish      only 금붕어 뜨기: the tub, the scoop, the result and the class board
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -1651,6 +1655,198 @@ async function festivalRound() {
   assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "축제: 콘솔 오류가 없어야 한다");
 }
 
+/**
+ * 금붕어 뜨기, on a server of its own whose rounds come every twelve seconds. A desktop guest with a
+ * 소속 opens the booth from the bar, catches a fish with the mouse by following it under the scoop,
+ * tears the paper by stirring, and reads the result card with the class's rank; the others see the
+ * guest crouch at the tub, the catch over their head and the board on the booth. The phone opens the
+ * booth by tapping the tub, scoops by touch with the scoop riding above the finger, and its round
+ * counts for the same class.
+ */
+async function goldfishRound() {
+  const base = await startServer({ ...RULES, goldfishGapMs: 12000 }).address();
+  assert.ok(base, "금붕어 서버 주소를 읽지 못했다");
+  const cart = "gold-" + Math.random().toString(36).slice(2, 8);
+  const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (금붕어)", desktop, { address });
+  const b = await openGuest("데스크톱 B (금붕어)", desktop, { address });
+  const c = await openGuest("휴대폰 C (금붕어)", phone, { address });
+  for (const page of [a, c]) await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const { use, tub } = contract.world.festival.goldfish;
+  const tubMiddle = [(tub.minX + tub.maxX) / 2, tub.y, (tub.minZ + tub.maxZ) / 2];
+  const goldfish = (page) => page.evaluate(() => window.__game.state.festival.goldfish);
+  const facing = async (page, from, at, aside = 0) => {
+    await teleport(page, from[0], from[1]);
+    await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(at[0] - from[0], at[2] - from[1]) + aside);
+    await settle(page);
+  };
+  /** Presses the scoop into the water over a red fish, follows it under the paper and lifts. True when it came up. */
+  async function scoopOne(page, press) {
+    const before = await goldfish(page);
+    const caught = (view) => Object.values(view.game.caught).reduce((sum, n) => sum + n, 0);
+    const { water } = before.game;
+    const middle = { x: (water.from.x + water.to.x) / 2, y: (water.from.y + water.to.y) / 2 };
+    const fish = before.game.fish
+      .filter((one) => one.kind === "red")
+      .sort((p, q) => Math.hypot(p.x - middle.x, p.y - middle.y) - Math.hypot(q.x - middle.x, q.y - middle.y))[0];
+    const where = async () => (await goldfish(page)).game.fish.find((one) => one.id === fish.id);
+    let at = fish;
+    await press.down(at.x, at.y);
+    for (let t = 0; t < 14; t += 1) {
+      await sleep(60);
+      at = (await where()) ?? at;
+      await press.move(at.x, at.y);
+    }
+    await press.up();
+    await sleep(150);
+    return caught(await goldfish(page)) > caught(before);
+  }
+  /** Stirs the scoop round fast until the paper tears. */
+  async function stir(page, press) {
+    const { water } = (await goldfish(page)).game;
+    const middle = { x: (water.from.x + water.to.x) / 2, y: (water.from.y + water.to.y) / 2 };
+    const r = Math.min(Math.abs(water.to.x - water.from.x), Math.abs(water.to.y - water.from.y)) * 0.3;
+    await press.down(middle.x + r, middle.y);
+    for (let n = 0; n < 400 && !(await goldfish(page)).game.torn; n += 1) await press.move(middle.x + Math.cos(n * 0.9) * r, middle.y + Math.sin(n * 0.9) * r);
+    await press.up();
+  }
+  const mouse = (page) => ({
+    down: async (x, y) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+    },
+    move: (x, y) => page.mouse.move(x, y),
+    up: () => page.mouse.up(),
+  });
+  /** A finger on the phone's screen. The scoop rides `finger` pixels above it, so the finger goes that far below the fish. */
+  async function finger(page) {
+    const cdp = await page.context().newCDPSession(page);
+    const lift = (await goldfish(page)).game.finger;
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: y + lift }] });
+    return { down: (x, y) => touch("touchStart", x, y), move: (x, y) => touch("touchMove", x, y), up: () => touch("touchEnd") };
+  }
+
+  await enter(a, "하루", "a", 1, { aff: ["서울", "3"] });
+  await enter(b, "동규", "c", 2, { aff: ["대전", "1"] });
+  await enter(c, "민지", "d", 3, { aff: ["서울", "3"] });
+  assert.deepEqual((await goldfish(b)).sign, [], "아직 아무도 뜨지 않은 밤의 판");
+  await facing(b, [-0.15, 18.2], tubMiddle, 0.12);
+  await shot(b, "50-goldfish-booth-desktop");
+  pass("금붕어 뜨기 부스에 오늘 밤 반 순위 판이 걸려 있고, 기록이 없으면 그렇게 적혀 있다");
+
+  // A at the tub: the bar offers it, the sheet covers the screen.
+  await teleport(a, use.at[0], use.at[2]);
+  await game(a, (yaw) => window.__game.game.director.faceAlong(yaw), use.yaw);
+  await act(a, "금붕어 뜨기").waitFor();
+  await act(a, "금붕어 뜨기").click();
+  await until(a, () => document.getElementById("sheet").dataset.kind === "goldfish" && !document.getElementById("sheet").hidden, null, { what: "금붕어 창" });
+  const box = await a.locator("#sheet").boundingBox();
+  assert.ok(box.x <= 1 && box.y <= 1 && box.width >= 1439 && box.height >= 899, `금붕어 창은 화면을 다 덮는다: ${JSON.stringify(box)}`);
+  await a.locator(".gf-intro").waitFor();
+  await until(a, () => window.__game.state.festival.goldfish.game.fish.length >= 10, null, { what: "수조의 금붕어" });
+  assert.equal((await goldfish(a)).game.turned, false, "넓은 화면에서는 수조를 옆으로 길게");
+  await sleep(600);
+  await a.screenshot({ path: `${out}51-goldfish-intro-desktop.jpg`, type: "jpeg", quality: 85 });
+  await a.locator(".gf-start").click();
+  await until(a, () => window.__game.state.festival.goldfish.phase === "play", null, { what: "판 시작" });
+  for (const page of [b, c])
+    await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.settled === "crouch_idle", a.guestId, {
+      what: `${page.label}가 쪼그려 앉은 A를 봄`,
+    });
+  await sleep(500);
+  await shot(b, "52-goldfish-crouch-desktop");
+  pass("수조 앞에서 행동 막대의 금붕어 뜨기를 누르면 수조가 화면을 다 덮고, 판을 시작하면 다른 손님들은 수조 앞에 쪼그려 앉은 모습을 본다");
+
+  let scooped = 0;
+  for (let n = 0; n < 8 && scooped < 1; n += 1) if (await scoopOne(a, mouse(a))) scooped += 1;
+  assert.ok(scooped >= 1, "금붕어 밑에서 기다렸다 들어 올리면 뜬다");
+  await sleep(200);
+  await a.screenshot({ path: `${out}53-goldfish-play-desktop.jpg`, type: "jpeg", quality: 85 });
+  await stir(a, mouse(a));
+  await until(a, () => window.__game.state.festival.goldfish.phase === "over", null, { what: "찢어져 끝난 판" });
+  const result = await until(a, () => {
+    const seen = window.__game.state.festival.goldfish.result;
+    return seen && !seen.waiting ? seen : null;
+  }, null, { what: "서버가 센 결과" });
+  assert.equal(result.why, "torn");
+  assert.equal(result.rank, 1);
+  const fish = Object.values(result.caught).reduce((sum, n) => sum + n, 0);
+  assert.ok(fish >= 1);
+  await a.locator(".gf-result .gf-rank", { hasText: "서울 3반 오늘 밤 1위" }).waitFor();
+  assert.match(await a.locator(".gf-result .gf-end").innerText(), /찢어졌어요/);
+  assert.match(await a.locator(".gf-result .gf-total").innerText(), new RegExp(`${fish}마리 · ${result.score}점`));
+  await sleep(400);
+  await a.screenshot({ path: `${out}54-goldfish-result-desktop.jpg`, type: "jpeg", quality: 85 });
+  pass("휘저으면 포이가 찢어져 판이 끝나고, 결과 카드에 마릿수와 점수와 우리 반의 오늘 밤 순위가 나온다");
+
+  const bubble = await until(b, (id) => window.__game.state.play.staged.findLast((item) => item.play === "goldfish_done" && item.id === id), a.guestId, { what: "B가 본 결과" });
+  assert.equal(bubble.notes.said.text, `금붕어 ${fish}마리!`);
+  await until(b, (id) => !window.__game.state.actors.find((actor) => actor.id === id)?.settled, a.guestId, { what: "결과 뒤에 일어선 A" });
+  await until(b, (score) => JSON.stringify(window.__game.state.festival.goldfish.sign) === JSON.stringify([["서울", 3, score]]), result.score, { what: "B의 반 순위 판" });
+  await shot(b, "55-goldfish-bubble-desktop");
+  await facing(b, [-1.3, 19.2], [tub.minX + 0.15, 0, tub.maxZ + 0.25], 0.1);
+  await shot(b, "55-goldfish-sign-desktop");
+  const listed = await (await fetch(base + "/festival")).json();
+  assert.deepEqual(listed.leaderboards.goldfish.classes.map((row) => [row.campus, row.cls, row.best, row.plays]), [["서울", 3, result.score, 1]]);
+  assert.ok(!JSON.stringify(listed.leaderboards).includes("하루"), "순위에는 이름이 없다");
+  pass("같은 포장마차의 손님은 A의 머리 위에 뜬 마릿수를 보고, 부스의 판과 GET /festival에 서울 3반이 오른다");
+
+  const again = a.locator(".gf-again");
+  const left = await a.evaluate(() => window.__game.state.festival.goldfish.next - window.__game.game.client.serverNow());
+  if (left > 1500) {
+    assert.ok(await again.isDisabled(), "한 판 더는 쉬는 시간 동안 잠겨 있다");
+    assert.match(await again.innerText(), /한 판 더 \(\d+초\)/);
+  }
+  await a.locator(".gf-copy").click();
+  await toastSays(a, "결과를 복사했어요");
+  const copied = await a.evaluate(() => navigator.clipboard.readText());
+  assert.ok(copied.startsWith("[밤비 라멘 금붕어 뜨기]") && copied.includes(`금붕어 ${fish}마리`) && copied.includes("서울 3반 오늘 밤 1위"), copied);
+  await until(a, () => !document.querySelector(".gf-again").disabled, null, { what: "한 판 더가 풀림", timeout: 15000 });
+  await again.click();
+  await until(a, () => window.__game.state.festival.goldfish.phase === "play", null, { what: "두 번째 판" });
+  await a.keyboard.press("KeyW");
+  assert.equal((await goldfish(a)).phase, "play", "판 중에는 걷는 키가 손님을 수조에서 떼지 않는다");
+  await a.keyboard.press("Escape");
+  await until(a, () => document.getElementById("sheet").hidden, null, { what: "창 닫힘" });
+  await until(b, (id) => window.__game.state.play.staged.filter((item) => item.play === "goldfish_done" && item.id === id).length === 2, a.guestId, { what: "닫아서 끝난 판도 센다" });
+  pass("결과 복사, 쉬는 시간이 지나면 한 판 더, 판 중에 창을 닫으면 그때까지 뜬 것으로 끝난다");
+
+  // C on the phone: taps the tub from up the alley, walks over, plays by touch.
+  await facing(c, [-0.9, 18.4], tubMiddle, 0.2);
+  await shot(c, "56-goldfish-booth-phone");
+  const tap = await game(c, () => window.__game.locate("place", { kind: "fest_goldfish" }));
+  assert.ok(tap?.onScreen, "수조가 화면에 보인다");
+  await c.touchscreen.tap(tap.x, tap.y);
+  await until(c, () => document.getElementById("sheet").dataset.kind === "goldfish" && !document.getElementById("sheet").hidden, null, { what: "수조를 눌러 연 금붕어 창", timeout: 20000 });
+  await c.locator(".gf-intro").waitFor();
+  assert.equal((await goldfish(c)).game.turned, true, "세로 화면에서는 수조를 세워 길게");
+  await sleep(600);
+  await c.screenshot({ path: `${out}51-goldfish-intro-phone.jpg`, type: "jpeg", quality: 85 });
+  await c.locator(".gf-start").tap();
+  await until(c, () => window.__game.state.festival.goldfish.phase === "play", null, { what: "C의 판 시작" });
+  const touch = await finger(c);
+  let touched = false;
+  for (let n = 0; n < 10 && !touched; n += 1) touched = await scoopOne(c, touch);
+  assert.ok(touched, "손가락으로도 금붕어 밑에서 기다렸다 들어 올리면 뜬다");
+  await sleep(200);
+  await c.screenshot({ path: `${out}53-goldfish-play-phone.jpg`, type: "jpeg", quality: 85 });
+  await stir(c, touch);
+  const theirs = await until(c, () => {
+    const seen = window.__game.state.festival.goldfish.result;
+    return seen && !seen.waiting ? seen : null;
+  }, null, { what: "C의 결과" });
+  assert.equal(theirs.why, "torn");
+  assert.equal(theirs.rank, 1, "같은 반의 기록");
+  await sleep(400);
+  await c.screenshot({ path: `${out}54-goldfish-result-phone.jpg`, type: "jpeg", quality: 85 });
+  const after = await (await fetch(base + "/festival")).json();
+  assert.equal(after.leaderboards.goldfish.classes[0].plays, 3, "서울 3반: A의 두 판과 C의 한 판");
+  pass("휴대폰: 수조를 눌러 걸어가 열고, 손가락 위로 뜬 포이로 뜨고, 찢어지면 같은 반의 기록이 된다");
+
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "금붕어: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "금붕어: 콘솔 오류가 없어야 한다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -1659,13 +1855,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, goldfish: goldfishRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, goldfish 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -3855,8 +4051,10 @@ try {
 
   // 11. 국자와 깽판, in a cart of its own with short ladle waits. The browsers of the visit are closed
   // first: six pages drawing at once would leave each too few frames to time a clip against.
-  if (deployed) console.log("SKIP 국자와 깽판: 이미 떠 있는 서버의 국자 시간으로는 확인하지 않음");
-  else {
+  if (deployed) {
+    console.log("SKIP 국자와 깽판: 이미 떠 있는 서버의 국자 시간으로는 확인하지 않음");
+    console.log("SKIP 축제와 금붕어 뜨기: 후기, 소원, 반 순위는 골목 전체에 남으므로 떠 있는 서버의 판에는 쓰지 않음");
+  } else {
     for (const page of guests.splice(0)) await page.context().close();
     await ladleAndPranks();
     // 12. 국자와 골목 in one cart, with the pages of the part before it closed for the same reason.
@@ -3865,6 +4063,9 @@ try {
     // 13. 축제, on a fourth server.
     for (const page of guests.splice(0)) await page.context().close();
     await festivalRound();
+    // 14. 금붕어 뜨기, on a fifth server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await goldfishRound();
   }
 } finally {
   await finish();

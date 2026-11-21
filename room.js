@@ -16,6 +16,7 @@ import {
   trace,
 } from "./shared/room-core.js";
 import { affiliationLabel } from "./shared/festival.js";
+import { judge } from "./shared/goldfish.js";
 import { LINE } from "./shared/line.js";
 import {
   closeCodes,
@@ -104,7 +105,7 @@ const sameSecret = (given, secret) => {
 
 /**
  * /festival: `GET /festival` answers the alley's boards, newest note first,
- * and the leaderboards of the festival games (none yet). With `adminToken`
+ * and tonight's standings of the festival games anyone played. With `adminToken`
  * set, `DELETE /festival/notes/<id>` and `Authorization: Bearer <token>` takes
  * a note down. Without it there is no way to delete through the server.
  */
@@ -658,6 +659,29 @@ export function attachRoom(server, options = {}) {
     if (msg.board === "review") alleyStale = true;
   }
 
+  /**
+   * 금붕어 뜨기: the catch of the round the guest began at the tub, judged
+   * against when the room saw it begin (shared/goldfish.js `judge`). A catch
+   * that could be counts for the guest's 소속 tonight and every cart hears the
+   * new standings; one that could not is refused. Either way the round is
+   * over and the guest gets up.
+   */
+  function goldfish(conn, msg) {
+    const { seat } = conn;
+    const guest = seat.hall.core.guests.get(seat.id);
+    const now = config.now();
+    const judged = judge({ ...msg, startedAt: guest.scoop ? guest.scoopAt : 0, now });
+    const done = { type: "play", id: seat.id, kind: "goldfish_done", judged: true };
+    if (judged.reason) {
+      tell(conn, toClient.event({ kind: "refused", id: seat.id, t: now, only: seat.id, action: "goldfish", reason: judged.reason }));
+      if (guest.scoop) feed(seat.hall, done);
+      return;
+    }
+    const ranked = guest.aff ? alley.score("goldfish", guest.aff, judged.score) : null;
+    feed(seat.hall, { ...done, ...judged, caught: msg.caught, rank: ranked?.rank ?? null });
+    if (ranked) broadcast(toClient.board("goldfish", ranked.standings));
+  }
+
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
@@ -673,6 +697,7 @@ export function attachRoom(server, options = {}) {
     answer: relay,
     calm: relay,
     note,
+    goldfish,
     star: relay,
     go,
     bye(conn) {
@@ -874,7 +899,7 @@ export function attachRoom(server, options = {}) {
   return Object.assign(wss, {
     shutdown,
     carts: cartList,
-    festival: () => ({ boards: alley.boards(), leaderboards: {} }),
+    festival: () => ({ boards: alley.boards(), leaderboards: alley.leaderboards() }),
     unnote(id) {
       if (!alley.unnote(id)) return false;
       broadcast(toClient.unnote(id));

@@ -4,6 +4,7 @@
 import { dishById } from "../../shared/dishes.js";
 import { NOTE, fortuneFor, kstDate, kstDay, readNote } from "../../shared/festival.js";
 import { createBoards } from "./boards.js";
+import { createGoldfish } from "./goldfish.js";
 import { boardSheet, omikujiSheet } from "./sheets.js";
 
 const HIDDEN_STORE = "ramen-hidden-notes";
@@ -87,9 +88,14 @@ export const fortuneText = (card, link) =>
  * me, client     this guest as the snapshot has them, and the room client (functions)
  * play           does a kind of the play table (game.js doPlay): the bow at the shrine
  * serverNow      the room's clock
+ * sound          plays a recording of the game's (audio.js `play`)
  */
-export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow }) {
+export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow, sound = () => {} }) {
   const boards = createBoards({ scene });
+  /** The festival's games, by the place that opens each: { open(), connect(room), read(body), describe(), dispose() }. */
+  const games = {
+    goldfish: createGoldfish({ scene, hud, me, client, play, serverNow, sound }),
+  };
   const notes = Object.fromEntries(NOTE.boards.map((board) => [board, []]));
   const hidden = new Set(readHidden());
   /** The sheet that is up: { id, view, key } with `key` what it was last drawn from. */
@@ -133,9 +139,11 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
     try {
       const response = await fetch(address, { cache: "no-store" });
       if (!response.ok) return;
-      const { boards: kept } = await response.json();
+      const body = await response.json();
+      const kept = body?.boards;
       for (const board of NOTE.boards)
         notes[board] = (Array.isArray(kept?.[board]) ? kept[board] : []).map(readNote).filter((note) => note?.board === board);
+      for (const game of Object.values(games)) game.read(body);
     } catch {
       return;
     }
@@ -243,6 +251,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
       track("place_opened", { place: id });
       if (id === "omikuji") openOmikuji();
       else if (BOARDS[id]) openBoard(id, options);
+      else games[id]?.open();
       return true;
     },
     /** Follows a room connection: its notes, and this guest's own answer to a note. */
@@ -261,6 +270,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
           if (open?.id === event.board) open.view.clear();
         }),
       ];
+      for (const game of Object.values(games)) game.connect(room);
       refresh();
     },
     /** Brought up to date with the bar: the write box follows the bowls and the link. */
@@ -276,10 +286,12 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
       boards: boards.describe(),
       notes: Object.fromEntries(NOTE.boards.map((board) => [board, shown(board).map((note) => ({ id: note.id, text: note.text, bowls: note.bowls ?? null, tag: note.tag }))])),
       open: open?.id ?? null,
+      ...Object.fromEntries(Object.entries(games).map(([id, game]) => [id, game.describe()])),
     }),
     refresh,
     dispose() {
       for (const off of unhook) off();
+      for (const game of Object.values(games)) game.dispose();
       boards.dispose();
     },
   };
