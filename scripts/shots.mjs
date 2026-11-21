@@ -581,7 +581,11 @@ async function line() {
     await shot(b, "3-sheet-new-cart");
     await press(b, b.locator("#servers-open"));
 
-    for (const bot of queue) bot.act("unwait");
+    // The bots ahead give up their places and step out of the way, as a page in the line would.
+    for (const [n, bot] of queue.entries()) {
+      bot.act("unwait");
+      bot.stand(-1.4, 6.5 + n * 0.9);
+    }
     await barButton(b, "줄에서 나가기").waitFor();
     await until(b, (id) => window.__game.state.waiting[0] === id, b.guestId, { what: "줄의 맨 앞" });
     await inPlace(b, 0);
@@ -629,9 +633,13 @@ async function line() {
     const d = await open("long-line-desktop", DESKTOP, "room=bambi&quality=high", base);
     const e = await open("long-line-phone", PHONE, "room=bambi&quality=low", base);
     const f = await open("long-line-stool", DESKTOP, "room=bambi&quality=high", base);
+    const g = await open("long-line-alley", DESKTOP, "room=bambi&quality=high", base);
     await enter(f, "하루", "b", 1);
     await start(f);
     await sitAt(f, 5);
+    await enter(g, "새벽", "c", 3);
+    await start(g);
+    await place(g, -0.6, 15.5, Math.PI + 0.12);
     for (const [n, bot] of crowd.slice(5, 14).entries()) await stand(bot, n);
     await enter(d, "동규", "a", 0);
     await enter(e, "민지", "d", 2);
@@ -643,7 +651,7 @@ async function line() {
     await inPlace(d, 9);
     await press(e, barButton(e, "줄 서기"));
     await inPlace(e, 10);
-    await until(f, () => window.__game.state.waiting.length === 11, null, { what: "줄 열한 명" });
+    await until(d, () => window.__game.state.waiting.length === 11, null, { what: "줄 열한 명" });
     await settle(d);
     await settle(e);
     await sleep(1200);
@@ -651,10 +659,6 @@ async function line() {
     await shot(e, "8-in-the-line");
     // From the alley: a guest who is not in the line stands back up it and looks along it at the cart.
     crowd[14].stand(-0.9, 16.5);
-    const g = await open("long-line-alley", DESKTOP, "room=bambi&quality=high", base);
-    await enter(g, "새벽", "c", 3);
-    await start(g);
-    await place(g, -0.6, 15.5, Math.PI + 0.12);
     await g.evaluate(() => window.__game.game.director.cutTo(window.__game.state.pose));
     await settle(g);
     await sleep(1200);
@@ -664,16 +668,25 @@ async function line() {
     await settle(g);
     await sleep(1200);
     await shot(g, "8-beside-the-line");
-    // From the last stool, turned as far right as the neck goes, toward the head of the line.
+    // From the last stool. A guest on it faces the counter and the line stands behind them, further
+    // round than a neck turns, so the picture is taken from their eyes turned round over the shoulder:
+    // the frame loop holds still, the camera is put at the head and pointed at the line, one frame drawn.
     await until(f, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
-    const box = await f.locator("#world").boundingBox();
-    await f.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.45);
-    await f.mouse.down();
-    await f.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.45, { steps: 12 });
-    await f.mouse.up();
     await settle(f);
-    await sleep(900);
-    await shot(f, "8-line-from-the-stool");
+    const look = await f.evaluate(([x, z]) => {
+      const live = window.__game;
+      live.paused = true;
+      const { camera } = live.engine;
+      live.game.actors.get(live.state.id).headPosition(camera.position);
+      camera.position.y += 0.04;
+      camera.lookAt(x, 1.25, z);
+      camera.updateMatrixWorld();
+      const frame = live.screenshot("image/jpeg", 0.88);
+      live.paused = false;
+      return frame;
+    }, [lineSlot(4).at[0], lineSlot(4).at[2]]);
+    writeFileSync(`${out}${f.tag}-8-line-from-the-stool.jpg`, Buffer.from(look.split(",")[1], "base64"));
+    console.log(`SHOT ${f.tag}-8-line-from-the-stool.jpg`);
     for (const page of [d, e, f, g]) await page.context().close();
   } finally {
     for (const bot of bots) bot.leave();

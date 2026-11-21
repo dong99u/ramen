@@ -2265,12 +2265,17 @@ try {
     await barStatus(a, "대기 2번째");
     // Each walks to a place of their own in the line, in its order, and everyone sees them there.
     await standsAt([a, c, d], [c.guestId, a.guestId], [lineSlot(0).at, lineSlot(1).at], "줄의 첫째와 둘째 자리");
-    for (const [page, n] of [[c, 0], [a, 1]]) {
-      const own = await state(page);
-      const [x, , z] = lineSlot(n).at;
-      assert.ok(!own.walking && Math.hypot(own.pose.x - x, own.pose.z - z) < 0.15, `${page.label}: 제 줄 자리에 섰다 ${JSON.stringify(own.pose)}`);
-      assert.ok(Math.cos(own.pose.yaw) < -0.5, `${page.label}: 포장마차를 본다 (${own.pose.yaw})`);
-    }
+    // A walk ends at the place and the guest then turns to the cart, so each page is read once it has stopped and turned.
+    for (const [page, n] of [[c, 0], [a, 1]])
+      await until(
+        page,
+        ([x, z]) => {
+          const { walking, pose } = window.__game.state;
+          return !walking && Math.hypot(pose.x - x, pose.z - z) < 0.15 && Math.cos(pose.yaw) < -0.5;
+        },
+        [lineSlot(n).at[0], lineSlot(n).at[2]],
+        { what: `제 줄 자리에 서서 포장마차를 봄 (${page.label})`, timeout: 5000 },
+      );
     // In the line the keys do not walk: A stays, and is told how to leave it.
     const still = (await state(a)).pose;
     await a.locator("#world").focus();
