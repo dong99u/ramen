@@ -3,7 +3,8 @@
 # The container listens on the server's loopback only; a reverse proxy in front adds HTTPS.
 # The alley's memory (tonight's bowls, each cart's stack) lives in the named volume
 # bambi-ramen-data and so outlives the swap; the old container is stopped, not killed,
-# so that it writes its last changes first.
+# so that it writes its last changes first. Settings that are secrets (ADMIN_TOKEN) are read
+# from ~/bambi-ramen.env on the server when that file is there, and never leave it.
 #
 #   scripts/deploy.sh <ssh-host> [port]
 set -eu
@@ -26,7 +27,9 @@ git archive --format=tar HEAD | ssh "$host" "docker build -q -t bambi-ramen:$sha
 ssh "$host" "
   docker stop -t 5 bambi-ramen >/dev/null 2>&1
   docker rm -f bambi-ramen >/dev/null 2>&1
-  docker run -d --name bambi-ramen --restart unless-stopped \
+  secrets=''
+  [ -f \"\$HOME/bambi-ramen.env\" ] && secrets=\"--env-file \$HOME/bambi-ramen.env\"
+  docker run -d --name bambi-ramen --restart unless-stopped \$secrets \
     --memory 512m --cpus 1 --pids-limit 256 --log-opt max-size=10m --log-opt max-file=3 \
     -v bambi-ramen-data:/data \
     -p 127.0.0.1:$port:4173 bambi-ramen:$sha >/dev/null || exit 1
