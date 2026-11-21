@@ -1780,7 +1780,7 @@ async function perf() {
 function serve(rules) {
   const child = spawn(process.execPath, ["server.js"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules), ROOM_REGULARS: "0" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const listening = Promise.race([

@@ -965,6 +965,8 @@ const handlers = {
       aff: input.aff ?? null,
       bowls: 0,
       ate: null,
+      // 단골: a guest the server seats itself (regulars.js). No page's hello can say so.
+      regular: input.regular === true,
       plays: [],
       playAt: {},
       misses: [],
@@ -1495,6 +1497,7 @@ export function snapshot(room) {
       ...(guest.calm ? { calm: true } : null),
       ...(guest.aff ? { aff: { ...guest.aff } } : null),
       ...(guest.bowls ? { bowls: guest.bowls } : null),
+      ...(guest.regular ? { regular: true } : null),
       ...(guest.gaze.yaw || guest.gaze.pitch
         ? { gaze: [guest.gaze.yaw, guest.gaze.pitch] }
         : null),

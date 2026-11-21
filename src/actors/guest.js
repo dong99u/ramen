@@ -13,6 +13,7 @@ import {
   steering,
 } from "../present/gaze.js";
 import { speechSeconds } from "../present/speech.js";
+import { regularMark } from "../present/tags.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
 import { createRig, headBearing, releaseHead, turnHead } from "./rig.js";
@@ -65,7 +66,7 @@ export function createGuestActor({ guest, model, ctx }) {
     loops: contract.clips.guest,
     label,
   });
-  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, affiliationLabel(guest.aff));
+  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, affiliationLabel(guest.aff), regularMark(guest));
   const breath = ctx.steam.emitter({
     parent: rig.sockets.socket_mouth,
     kind: "breath",

@@ -59,6 +59,7 @@ import {
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
+import { peopleIn } from "./present/tags.js";
 import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
 import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
 import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
@@ -949,7 +950,7 @@ export function createGame({
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
     reconcile();
-    hud.setGuests(state.guests.length, status);
+    hud.setGuests(peopleIn(state.guests), status);
     hud.setLine(lineOf(state, client?.id).count);
   }
 
@@ -1577,7 +1578,7 @@ export function createGame({
       if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
       status = next;
-      hud.setGuests(snapshot?.guests.length ?? 1, status);
+      hud.setGuests(snapshot ? peopleIn(snapshot.guests) : 1, status);
     });
     client.on("state", onState);
     client.on("event", onEvent);

@@ -98,7 +98,7 @@ const servers = [];
 /** A game server of our own with these rules, on a port it picks. `address()` resolves to where it listens. */
 function startServer(rules) {
   const child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules), ROOM_REGULARS: "0" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   servers.push(child);
