@@ -1,34 +1,46 @@
 #!/usr/bin/env node
-// Derives the phone file <name>_low.glb from a shipped <name>.glb: every WebP
-// texture is shrunk and re-encoded, the meshes thinned except those a recipe
-// keeps whole, and the result packed by gltfpack with the flags of
-// `npm run pack`. Node names, materials and extras stay, so the game and
-// check-assets read it as the same model.
+// Derives the phone file <name>_low.glb from a shipped <name>.glb inside one
+// glTF-Transform document: every WebP texture is shrunk and re-encoded, the
+// meshes of the nodes a recipe names are simplified where it is safe, and the
+// result is packed by gltfpack with the flags of `npm run pack`. Every
+// primitive keeps its own material object, and node names and extras stay,
+// so the game and check-assets read it as the same model.
 // Usage: node tools/make-low.mjs [alley yatai ramen]   (needs cwebp on PATH)
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NodeIO } from "@gltf-transform/core";
+import { NodeIO, Primitive } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
-import { copyToDocument } from "@gltf-transform/functions";
-import { MeshoptDecoder } from "meshoptimizer";
+import { MeshoptDecoder, MeshoptSimplifier } from "meshoptimizer";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * How each phone file is made. `scale` shrinks every texture side and `most`
  * caps it in pixels; `quality` is the WebP quality (normal maps get 10 more).
- * `ratio` is the share of triangles gltfpack aims to keep and `error` how far,
- * as a share of the mesh's size, a thinned surface may move. Meshes of the
- * nodes named in `keep` (a trailing * matches a prefix) are put back whole
- * afterwards: lettering and window bars come apart at any ratio.
+ * Only the meshes of the nodes named in `simplify` (a trailing * matches a
+ * prefix) are thinned, the rest stay whole: lettering, window bars and small
+ * props come apart at any ratio, and colliders must keep their shape. A
+ * thinned primitive loses triangles only while a collapse costs at most
+ * `error`: a share of the primitive's size, plus weighted changes in normal,
+ * vertex colour and UV, so baked shading and texture placement hold. Borders,
+ * which include every UV and normal seam, do not move at all.
  */
 export const LOW_RECIPES = {
-  alley: { scale: 0.5, most: 512, quality: 70, ratio: 0.25, error: 0.01, keep: ["dress_*", "bldg_*", "prop_bicycle", "ground_details", "wires"] },
-  yatai: { scale: 0.5, most: 512, quality: 70, ratio: 0.25, error: 0.01, keep: [] },
-  ramen: { scale: 0.5, most: 512, quality: 75, ratio: 0.5, error: 0.005, keep: [] },
+  alley: {
+    scale: 0.5, most: 512, quality: 70, error: 0.005,
+    simplify: ["backdrop", "bldg_*", "dress_*", "far_*", "gaps", "ground_*", "mouth_details", "pocket_props*"],
+  },
+  yatai: {
+    scale: 0.5, most: 512, quality: 70, error: 0.005,
+    simplify: ["cart_*", "counter", "dressing*", "kitchen*", "noren", "stools_*"],
+  },
+  ramen: {
+    scale: 0.5, most: 512, quality: 75, error: 0.005,
+    simplify: ["bowl", "broth", "noodles", "noodle_clump", "renge", "hand_*", "stick_*"],
+  },
 };
 
 export function webpSize(data) {
@@ -44,14 +56,45 @@ export function webpSize(data) {
   return null;
 }
 
-const kept = (name, keep) =>
-  keep.some((pattern) => (pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern));
+const named = (name, patterns) =>
+  patterns.some((pattern) => (pattern.endsWith("*") ? name.startsWith(pattern.slice(0, -1)) : name === pattern));
+// Per attribute: how many floats it gives the simplifier and how much a change in it costs.
+const WEIGHTS = { NORMAL: [3, 0.5], COLOR_0: [4, 1], TEXCOORD_0: [2, 1] };
 
-async function makeLow(io, name) {
-  const recipe = LOW_RECIPES[name];
+// New indices for one triangle primitive, or null when nothing can go.
+function thinIndices(primitive, recipe) {
+  const position = primitive.getAttribute("POSITION");
+  const count = position.getCount();
+  const element = [];
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) positions.set(position.getElement(i, element).slice(0, 3), i * 3);
+  const used = Object.entries(WEIGHTS).filter(([semantic]) => primitive.getAttribute(semantic));
+  const stride = used.reduce((sum, [, [width]]) => sum + width, 0);
+  const attributes = new Float32Array(Math.max(1, count * stride));
+  const weights = [];
+  let offset = 0;
+  for (const [semantic, [width, weight]] of used) {
+    const accessor = primitive.getAttribute(semantic);
+    for (let i = 0; i < count; i++) {
+      const value = accessor.getElement(i, element);
+      for (let k = 0; k < width; k++) attributes[i * stride + offset + k] = value[k] ?? 1;
+    }
+    weights.push(...Array(width).fill(weight));
+    offset += width;
+  }
+  const source = primitive.getIndices();
+  const indices = source ? Uint32Array.from(source.getArray()) : Uint32Array.from({ length: count }, (_, i) => i);
+  const [thinned] = MeshoptSimplifier.simplifyWithAttributes(
+    indices, positions, 3, attributes, stride, weights, null, 0, recipe.error, ["LockBorder"],
+  );
+  return thinned.length && thinned.length < indices.length ? thinned : null;
+}
+
+const triangles = (primitive) => (primitive.getIndices()?.getCount() ?? primitive.getAttribute("POSITION").getCount()) / 3;
+
+export async function makeLow(io, name, recipe = LOW_RECIPES[name], target = join(root, "public/models", name + "_low.glb")) {
   if (!recipe) throw Error("no low recipe for " + name + "; known: " + Object.keys(LOW_RECIPES).join(", "));
   const source = join(root, "public/models", name + ".glb");
-  const target = join(root, "public/models", name + "_low.glb");
   const work = mkdtempSync(join(tmpdir(), "ramen-low-"));
   try {
     const document = await io.read(source);
@@ -75,54 +118,48 @@ async function makeLow(io, name) {
       if (smaller.length < bytes.length) texture.setImage(new Uint8Array(smaller));
     });
 
-    // gltfpack thins every mesh, then the kept ones are copied back from the
-    // textured original by node name, and gltfpack packs the whole as `npm run pack` does.
+    // A mesh is thinned only when every node wearing it is named in the recipe;
+    // each primitive only gets new indices, so it keeps its material and vertices.
+    let before = 0;
+    let after = 0;
+    for (const mesh of model.listMeshes()) {
+      const wearers = mesh.listParents().filter((parent) => parent.propertyType === "Node");
+      if (!wearers.length || !wearers.every((node) => named(node.getName(), recipe.simplify))) continue;
+      for (const primitive of mesh.listPrimitives()) {
+        if (primitive.getMode() !== Primitive.Mode.TRIANGLES || primitive.listTargets().length) continue;
+        before += triangles(primitive);
+        const thinned = thinIndices(primitive, recipe);
+        if (thinned) {
+          const indices = document.createAccessor().setType("SCALAR").setArray(thinned);
+          primitive.setIndices(indices.setBuffer(model.listBuffers()[0]));
+        }
+        after += triangles(primitive);
+      }
+    }
+
+    // gltfpack packs the whole as `npm run pack` packs the full file.
     for (const extension of model.listExtensionsUsed())
       if (extension.extensionName === "EXT_meshopt_compression") extension.dispose();
-    const textured = join(work, "textured.glb");
-    const thinned = join(work, "thinned.glb");
     const plain = join(work, "plain.glb");
-    await io.write(textured, document);
-    const pack = (input, output, extra) =>
-      execFileSync(
-        join(root, "node_modules/.bin/gltfpack"),
-        [...extra, "-kn", "-km", "-ke", "-kv", "-vpf", "-vtf", "-i", input, "-o", output],
-        { stdio: ["ignore", "ignore", "inherit"] },
-      );
-    pack(textured, thinned, ["-si", String(recipe.ratio), "-se", String(recipe.error)]);
-    const thin = await io.read(thinned);
-    const original = new Map(model.listNodes().map((node) => [node.getName(), node]));
-    const materials = new Map(thin.getRoot().listMaterials().map((material) => [material.getName(), material]));
-    const copies = [];
-    for (const node of thin.getRoot().listNodes()) {
-      const source = original.get(node.getName())?.getMesh();
-      if (!node.getMesh() || !source || !kept(node.getName(), recipe.keep)) continue;
-      const copied = copyToDocument(thin, document, [source]);
-      const mesh = copied.get(source);
-      for (const primitive of mesh.listPrimitives()) {
-        const own = materials.get(primitive.getMaterial()?.getName());
-        if (own) primitive.setMaterial(own);
-      }
-      node.setMesh(mesh);
-      copies.push(...copied.values());
-    }
-    // The kept meshes wear the thinned file's materials; the copies of materials and textures go.
-    for (const type of ["Material", "Texture"])
-      for (const property of copies)
-        if (property.propertyType === type && !property.isDisposed())
-          if (property.listParents().every((parent) => parent.propertyType === "Root")) property.dispose();
-    const [buffer, ...copiedBuffers] = thin.getRoot().listBuffers();
-    for (const accessor of thin.getRoot().listAccessors()) accessor.setBuffer(buffer);
-    for (const extra of copiedBuffers) extra.dispose();
-    await io.write(plain, thin);
-    pack(plain, target, ["-cc"]);
-    const mb = (path) => (statSync(path).size / 1e6).toFixed(2) + " MB";
-    console.log(`${name}_low.glb  ${mb(source)} -> ${mb(target)}`);
+    await io.write(plain, document);
+    execFileSync(
+      join(root, "node_modules/.bin/gltfpack"),
+      ["-cc", "-kn", "-km", "-ke", "-kv", "-vpf", "-vtf", "-i", plain, "-o", target],
+      { stdio: ["ignore", "ignore", "inherit"] },
+    );
+    const mb = (path) => (statSync(path).size / 1e6).toFixed(2) + " MB";   const thinned = before ? `, ${Math.round(before)} -> ${Math.round(after)} triangles thinned` : "";
+    console.log(`${name}_low.glb  ${mb(source)} -> ${mb(target)}${thinned}`);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-await MeshoptDecoder.ready;
-const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
-for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(LOW_RECIPES)) await makeLow(io, name);
+export async function lowIO() {
+  await Promise.all([MeshoptDecoder.ready, MeshoptSimplifier.ready]);
+  return new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const io = await lowIO();
+  for (const name of process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(LOW_RECIPES)) await makeLow(io, name);
+}
