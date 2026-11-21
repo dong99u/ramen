@@ -177,6 +177,8 @@ export function createFireworkSky({ scene, quality = "high", moon = null, epoch 
 
   let head = 0;
   let written = 0;
+  /** The sparks' clock (s) after which none written so far still burns: the pool is not drawn past it. */
+  let liveUntil = -Infinity;
   const labels = new Map();
   /** The bursts lighting the alley now: a fixed ring of { at, r, g, b, x, y, z, power }. */
   const flashes = Array.from({ length: FLASH.most }, () => ({ at: -Infinity, r: 0, g: 0, b: 0, x: 0, y: 0, z: 0, power: 0 }));
@@ -313,6 +315,7 @@ export function createFireworkSky({ scene, quality = "high", moon = null, epoch 
       if (!preset) return;
       const born = seconds(burst.at);
       const rise = SHOW.riseMs / 1000;
+      liveUntil = Math.max(liveUntil, born + preset.life * 1.15 + LABEL.life);
       rocket(burst, born - rise, rise);
       bloom(burst, preset, born, facing);
       if (burst.label) letters(burst, burst.label, born + 0.05, facing);
@@ -325,6 +328,7 @@ export function createFireworkSky({ scene, quality = "high", moon = null, epoch 
     update(now) {
       const t = seconds(now);
       uniforms.uTime.value = t;
+      points.visible = t < liveUntil;
       lit.r = lit.g = lit.b = lit.power = 0;
       let lead = null;
       let leadPower = 0;
