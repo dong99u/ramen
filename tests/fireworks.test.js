@@ -26,7 +26,7 @@ import {
 } from "../shared/fireworks.js";
 import { readClientMessage } from "../shared/protocol.js";
 import { connectRoom } from "../src/net/room-client.js";
-import { eventFor } from "../src/analytics.js";
+import { eventsFor } from "../src/analytics.js";
 import { cameraMode, refusal } from "../src/present/tables.js";
 
 const minute = 60000;
@@ -147,8 +147,8 @@ test("화면: 거절은 까닭대로 말하고, 쏜 불꽃은 프리셋만 센�
   assert.match(refused("offline"), /혼자 있는 방/);
   assert.equal(refused("mystery"), null);
   const launched = { kind: "launched", id: "me", preset: "heart", tagged: true, action: "firework" };
-  assert.deepEqual(eventFor(launched, "me", { guests: 1 }), ["firework_launched", { preset: "heart", tagged: true }]);
-  assert.equal(eventFor(launched, "someone-else", { guests: 1 }), null, "다른 손님의 불꽃은 보내지 않는다");
+  assert.deepEqual(eventsFor(launched, "me", { guests: 1 }), [["firework_launched", { preset: "heart", tagged: true }]]);
+  assert.deepEqual(eventsFor(launched, "someone-else", { guests: 1 }), [], "다른 손님의 불꽃은 보내지 않는다");
   const seated = { stool: 2, visit: { phase: "served" } };
   const standing = { stool: null, visit: { phase: "street" } };
   assert.equal(cameraMode({ started: true, me: seated, glance: null, sky: true }), "sky");
