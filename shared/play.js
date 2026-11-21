@@ -1,6 +1,7 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
+import { takoyakiKinds } from "./takoyaki.js";
 import { weatherAt } from "./weather.js";
 
 const { world, clips } = contract;
@@ -292,7 +293,7 @@ const alleyKinds = {
     cooldownMs: 3000,
     state: { guest: { hold: null } },
     memory: { guest: { holdUntil: 0 } },
-    needs: ({ actor }) => (actor.hold ? { reason: "full", of: "me" } : null),
+    needs: ({ actor }) => (actor.hold ? { reason: "full", of: "me", ...inHand(actor) } : null),
     apply(room, actor) {
       Object.assign(actor, { hold: "can", holdUntil: room.now + room.rules.canMs });
       return { until: actor.holdUntil };
@@ -419,18 +420,21 @@ const festivalKinds = {
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds });
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...takoyakiKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {
   return actor.bench == null ? null : { reason: "pose", of: "me", need: "standing" };
 }
 
+/** What a refusal for a full hand names of it: nothing for the can, which its sentences take for granted. */
+const inHand = (guest) => (guest.hold === "can" ? null : { held: guest.hold });
+
 /** The right hand does it, so neither may have something in theirs. */
 function handFree({ actor, target }) {
-  if (actor.hold) return { reason: "full", of: "me" };
-  return target?.hold ? { reason: "full", of: "them" } : null;
+  if (actor.hold) return { reason: "full", of: "me", ...inHand(actor) };
+  return target?.hold ? { reason: "full", of: "them", ...inHand(target) } : null;
 }
 
 const poseOf = (guest) => (guest.stool === null ? "standing" : "seated");

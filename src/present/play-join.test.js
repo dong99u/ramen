@@ -44,7 +44,7 @@ test("놀이마다 보이는 자리를 정하는 말은 하나다: shown이 줄�
   for (const kind of Object.values(kinds)) assert.equal("hidden" in kind, false, `${kind.kind}: 숨기는 말을 따로 두지 않는다`);
   assert.deepEqual(
     Object.values(kinds).filter((kind) => kind.shown).map((kind) => kind.kind),
-    ["heckle", "tap", "shake", "steal", "drink", "cheers"],
+    ["heckle", "tap", "shake", "steal", "drink", "cheers", "takoyaki_eat", "takoyaki_share"],
   );
   const row = (patch) => offers("emote", view(patch)).map((offer) => offer.kind);
   assert.deepEqual(row(), ["clap", "bow", "laugh", "rub_hands"], "캔이 없으면 마시기는 줄에 없다");

@@ -53,7 +53,8 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
   for (const [name, kind] of Object.entries(kinds)) {
     const rule = plays[name];
     assert.equal(kind.kind, name);
-    assert.ok(kind.label.length > 0 && kind.label.length <= 6, `${name}: 버튼에 들어가는 짧은 이름`);
+    // A place's button is on the bar, which has room for one letter more (the festival's "오미쿠지 뽑기").
+    assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 7 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
     assert.ok(["emote", "ring", "place", "prompt", "tool", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
@@ -67,7 +68,8 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
     assert.equal(choices, rule.picks ?? 0, `${name}: 고를 것이 있는 종류는 방이 세는 만큼 내놓는다`);
     assert.ok(kind.offer !== "emote" || kind.did, `${name}: 혼자 하는 동작은 읽어 줄 말이 있다`);
     assert.ok(kind.did || kind.together || kind.line, `${name}: 일어난 일을 읽어 줄 말이 있다`);
-    if (kind.offer === "emote" || kind.ask) assert.ok(clips[name]?.layer, `${name}: 덧입히는 동작 클립이 계약에 있다`);
+    if (kind.offer === "emote" || kind.ask)
+      assert.ok((kind.clips?.guest ?? [name]).some((clip) => clips[clip]?.layer), `${name}: 덧입히는 동작 클립이 계약에 있다`);
     for (const [role, list] of Object.entries(kind.clips ?? { guest: [name] }))
       for (const clip of list) assert.ok(contract.clips[role][clip], `${name}: ${role}의 "${clip}" 클립이 계약에 있다`);
     for (const prop of kind.props ?? [])
@@ -171,7 +173,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
@@ -442,7 +444,7 @@ test("둘이 하는 놀이와 한입: 내 청이 나가 있거나 둘이 동작�
   }
   assert.equal(biteWaits({ now: NOW }), null);
   for (const kind of Object.values(kinds).filter((entry) => entry.ask))
-    assert.ok(kind.seconds >= clips[kind.kind].duration, `${kind.kind}: 둘이 하는 동작의 길이만큼 한입을 미룬다`);
+    assert.ok(kind.seconds >= (clips[kind.kind] ?? clips[kind.clips.guest[0]]).duration, `${kind.kind}: 둘이 하는 동작의 길이만큼 한입을 미룬다`);
 });
 
 test("달리기: 스틱을 끝까지 밀거나 Shift를 누른 채 걸으면 달린다", () => {

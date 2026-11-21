@@ -38,6 +38,7 @@
 //   RAMEN_ONLY=festival      only 축제: the review wall, the ema board and the omikuji
 //   RAMEN_ONLY=fireworks     only 불꽃놀이: the countdown, the show, a firework each and the winner
 //   RAMEN_ONLY=goldfish      only 금붕어 뜨기: the tub, the scoop, the result and the class board
+//   RAMEN_ONLY=takoyaki      only 타코야키: buying, eating and feeding a friend in the line
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -1946,6 +1947,104 @@ async function goldfishRound() {
   assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "금붕어: 콘솔 오류가 없어야 한다");
 }
 
+/**
+ * 타코야키, on a server of its own with a short griddle. A buys a tray at the stall: every browser
+ * sees the vendor turn the balls and say so, B at the stall meanwhile is told to wait, and the tray
+ * lands in A's hand with six balls for all three. A eats one (the first is always hot). Then bots
+ * fill the stools, the phone joins the line and cannot leave it to buy, and A, outside the line,
+ * feeds the phone a ball it accepts from its place in the line.
+ */
+async function takoyakiRound() {
+  const base = await startServer({ ...RULES, takoyakiMs: 2500 }).address();
+  assert.ok(base, "타코야키 서버 주소를 읽지 못했다");
+  const cart = "tako-" + Math.random().toString(36).slice(2, 8);
+  const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (타코야키)", desktop, { address });
+  const b = await openGuest("데스크톱 B (타코야키)", desktop, { address });
+  const c = await openGuest("휴대폰 C (타코야키)", phone, { address });
+  await enter(a, "하루", "a", 1);
+  await enter(b, "동규", "c", 2);
+  await enter(c, "민지", "d", 3);
+  const { customer } = contract.world.festival.takoyaki;
+  /** B a few steps off, looking at A at the stall from the side. */
+  const watchA = async () => {
+    const from = [customer.at[0] + 1.7, customer.at[2] + 1.1];
+    await teleport(b, from[0], from[1]);
+    await game(b, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(customer.at[0] - from[0], customer.at[2] - 0.4 - from[1]) + 0.35);
+    await settle(b);
+  };
+  await everyoneSees("철판 앞의 가게 사람", () => window.__game.state.play.takoyaki?.vendor?.clip === "plate");
+
+  await stand(a, customer.at[0], customer.at[2]);
+  await barStatus(a, "타코야키 포장마차예요.");
+  await shot(a, "50-takoyaki-stall-desktop");
+  await act(a, "타코야키 사기").click();
+  await everyoneSees(
+    "가게 사람이 A의 배를 굽는다",
+    (id) => window.__game.state.play.takoyaki.vendor?.busy && window.__game.state.guests.find((guest) => guest.id === id)?.trayAt > 0,
+    a.guestId,
+  );
+  await everyoneSees("가게 사람의 말", () => window.__game.state.play.takoyaki.vendor?.said === "네! 금방 구워 드릴게요~");
+  await barStatus(a, "타코야키를 굽고 있어요.");
+  await teleport(b, customer.at[0] + 0.45, customer.at[2] + 0.2);
+  await barStatus(b, "앞 손님 타코야키를 굽는 중이에요.");
+  assert.equal(await act(b, "타코야키 사기").count(), 0, "앞 손님 것을 굽는 동안에는 사기 버튼이 없다");
+  await everyoneSees("A의 손에 여섯 알이 든 배", (id) => {
+    const tray = window.__game.state.play.takoyaki.trays[id];
+    return tray?.balls === 6 && tray.where === "hand";
+  }, a.guestId);
+  await act(b, "타코야키 사기").waitFor();
+  await watchA();
+  await shot(b, "51-takoyaki-handed-desktop");
+  pass("타코야키 사기: 가게 사람이 철판을 돌리며 말하고, 기다리는 손님에게는 기다리라고 하고, 배가 모두의 화면에서 손에 들림");
+
+  await act(a, "한 알 먹기").click();
+  for (const page of [a, b, c]) {
+    const staged = await stagedPlay(page, "takoyaki_eat", a.guestId, 2);
+    assert.deepEqual(staged.notes.said, { text: "앗 뜨거!", tone: "shout" }, `${page.label}: 갓 구운 첫 알은 뜨겁다`);
+  }
+  await everyoneSees("한 알 줄어든 배", (id) => window.__game.state.play.takoyaki.trays[id]?.balls === 5, a.guestId);
+  await shot(b, "52-takoyaki-hot-desktop");
+  pass("한 알 먹기: 모두의 화면에서 배의 알이 줄고, 첫 알에 앗 뜨거!");
+
+  const filling = await joinBots(base, cart, 6, "봇");
+  bots.push(...filling);
+  for (const [n, bot] of filling.entries()) await bot.sit(n);
+  await teleport(c, 1.2, 4.4);
+  await act(c, "줄 서기").tap();
+  await standsAt([a, b, c], [c.guestId], [lineSlot(0).at], "C가 줄의 첫 자리에 섬");
+  await game(c, () => window.__game.game.play("takoyaki"));
+  await toastSays(c, "줄에 선 동안은 사러 갈 수 없어요. 줄 밖의 친구가 나눠 줄 수 있어요.");
+
+  await stand(a, 1.25, 3.5);
+  await pressOn(a, "body", c.guestId);
+  await a.locator("#ring-actions").getByRole("button", { name: "나눠 주기", exact: true }).click();
+  await toastSays(a, "민지 님께 타코야키를 하나 내밀었어요.");
+  await until(c, () => !document.getElementById("ask").hidden, null, { what: "줄에 선 C에게 온 청" });
+  assert.equal((await askOf(c)).line, "하루 님이 타코야키를 하나 먹여 준대요");
+  await shot(c, "53-takoyaki-ask-phone");
+  await c.locator("#ask").getByRole("button", { name: "받기" }).tap();
+  for (const page of [a, b, c]) {
+    await heardPlay(page, "played", "takoyaki_share", a.guestId);
+    await until(page, ([from, to]) => {
+      const staged = window.__game.state.play.staged.findLast((item) => item.play === "takoyaki_share" && item.id === from && item.to === to);
+      return staged?.notes.said;
+    }, [a.guestId, c.guestId], { what: `받은 손님의 반응 (${page.label})` });
+  }
+  await everyoneSees("또 한 알 줄어든 배", (id) => window.__game.state.play.takoyaki.trays[id]?.balls === 4, a.guestId);
+  await teleport(b, -0.3, 5.3);
+  await game(b, () => window.__game.game.director.faceAlong(2.75));
+  await settle(b);
+  assert.ok((await state(c)).waiting.includes(c.guestId), "받은 손님은 줄의 제자리에 그대로 있다");
+  await standsAt([a, b, c], [c.guestId], [lineSlot(0).at], "받은 뒤에도 줄의 첫 자리");
+  await shot(b, "54-takoyaki-shared-desktop");
+  await shot(c, "54-takoyaki-shared-phone");
+  pass("하나 나눠 주기: 줄 밖의 손님이 줄에 선 손님에게 청하고, 받으면 한 알이 그 입으로 가고, 받은 손님은 제자리를 지킴");
+
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "타코야키: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "타코야키: 콘솔 오류가 없어야 한다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -1954,13 +2053,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -4157,6 +4256,7 @@ try {
   if (deployed) {
     console.log("SKIP 국자와 깽판: 이미 떠 있는 서버의 국자 시간으로는 확인하지 않음");
     console.log("SKIP 축제, 불꽃놀이, 금붕어 뜨기: 후기, 소원, 불꽃 집계, 반 순위는 골목 전체에 남으므로 떠 있는 서버의 판에는 쓰지 않음");
+    console.log("SKIP 타코야키: 굽는 시간을 줄인 서버에서만 확인함");
   } else {
     for (const page of guests.splice(0)) await page.context().close();
     await ladleAndPranks();
@@ -4172,6 +4272,9 @@ try {
     // 15. 금붕어 뜨기, on a sixth server.
     for (const page of guests.splice(0)) await page.context().close();
     await goldfishRound();
+    // 16. 타코야키, on a seventh server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await takoyakiRound();
   }
 } finally {
   await finish();
