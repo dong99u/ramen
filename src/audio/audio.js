@@ -19,6 +19,11 @@ const FILES = {
   enjoy: { file: "owner-serve.mp3", optional: true },
   goodbye: { file: "owner-thanks.mp3", optional: true },
   clearing: { file: "owner-clear.mp3", optional: true },
+  eatUp: { file: "owner-eat-up.mp3", optional: true },
+  makeRoom: { file: "owner-make-room.mp3", optional: true },
+  handsOff: { file: "owner-hands-off.mp3", optional: true },
+  hush: { file: "owner-hush.mp3", optional: true },
+  seatPlease: { file: "owner-seat-please.mp3", optional: true },
   slurpA: { file: "slurp-a.mp3" },
   slurpB: { file: "slurp-b.mp3" },
   slurpC: { file: "slurp-c.mp3" },
@@ -38,6 +43,9 @@ const FILES = {
   dripC: { file: "drip-c.mp3", optional: true },
   clap: { file: "clap.mp3", optional: true },
   highFive: { file: "high-five.mp3", optional: true },
+  ladleRap: { file: "ladle-rap.mp3", optional: true },
+  dizzy: { file: "dizzy-twinkle.mp3", optional: true },
+  stoolCreak: { file: "stool-creak.mp3", optional: true },
 };
 
 /* global __AUDIO_FILES__ */

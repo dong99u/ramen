@@ -38,7 +38,10 @@ const alleyOf = (extra) => ({
   ...extra,
 });
 
-function cart(rules, room = createRoom({ code: "test", rules })) {
+/** The cart of this file is the one before the owner's ladle, which tests/ladle.test.js describes: here he raps nobody. */
+const noLadle = { slowMs: 600 * minute, slowHurriedMs: 600 * minute, lingerMs: 600 * minute };
+
+function cart(rules, room = createRoom({ code: "test", rules: { ...noLadle, ...rules } })) {
   const log = [];
   let now = 60 * second;
   const feed = (input, wait = 0) => {

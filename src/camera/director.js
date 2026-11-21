@@ -69,6 +69,8 @@ const BOWL = {
 /** Z the neighbour view aims at: between the faces and the bowls on a tall screen. */
 const GLANCE_AIM_Z = { wide: W.stoolZ - 0.24, tall: W.stoolZ - 0.43 };
 const LOOK_SPEED = 0.0052;
+/** How a knock rings: radians a second of its bounce, its sideways share, and radians of roll per metre. */
+const JOLT = { beat: 38, side: 0.5, roll: 0.9 };
 
 const offset = new THREE.Vector3();
 const direction = new THREE.Vector3();
@@ -126,6 +128,8 @@ export function createDirector({ engine, world }) {
   let closeUp = 0;
   const look = { yaw: 0, pitch: 0 };
   let looking = false;
+  /** A knock to the camera that dies away: metres at its start, seconds it lasts, seconds since it began. */
+  const jolt = { size: 0, seconds: 0, age: 0 };
 
   function portrait() {
     return camera.aspect < 0.8;
@@ -384,6 +388,16 @@ export function createDirector({ engine, world }) {
     get tall() {
       return portrait();
     },
+    /**
+     * Knocks the camera `size` metres down and lets it ring out over
+     * `seconds`: the ladle on the guest's own head, a shout in their ear.
+     * A viewer who asked for less motion gets none.
+     */
+    knock(size, seconds = 0.35) {
+      if (reduced || size <= jolt.size * (1 - jolt.age / (jolt.seconds || 1)) ** 2) return false;
+      Object.assign(jolt, { size, seconds, age: 0 });
+      return true;
+    },
     /** Puts the follow camera behind an avatar that faces `yaw`. */
     faceAlong(yaw) {
       orbitYaw = yaw + Math.PI;
@@ -430,6 +444,17 @@ export function createDirector({ engine, world }) {
         camera.position.copy(shot.position);
         camera.quaternion.copy(toQuaternion);
         camera.fov = shot.fov;
+      }
+      if (jolt.size > 0) {
+        jolt.age += dt;
+        const left = 1 - jolt.age / jolt.seconds;
+        if (left <= 0) jolt.size = 0;
+        else {
+          const swing = jolt.size * left * left;
+          camera.position.y -= swing * Math.cos(jolt.age * JOLT.beat);
+          camera.position.x += swing * JOLT.side * Math.sin(jolt.age * JOLT.beat * 1.3);
+          camera.rotateZ(swing * JOLT.roll * Math.sin(jolt.age * JOLT.beat * 0.8));
+        }
       }
       const insets = scene.insets ?? { left: 0, bottom: 0 };
       const ease = insetLeft === 0 && insetBottom === 0 ? 1 : Math.min(1, dt * 4);

@@ -62,13 +62,41 @@ function drawTag(text, dot, scale, badge = null) {
 }
 
 const BUBBLE_PAD_X = 14;
+/** How each tone of bubble is drawn: letter size and weight in CSS pixels, paper, outline and ink. */
+const TONES = {
+  guest: { size: 16, weight: 600, paper: "#fbf7ee", line: "rgba(40,44,60,0.4)", ink: "#23262f", stroke: 1.5 },
+  owner: { size: 17, weight: 600, paper: "#fff3dc", line: "rgba(150,70,30,0.55)", ink: "#4a2412", stroke: 1.5 },
+  // A shout: heavy red letters in a bubble whose edge is all points, `spike` pixels long.
+  shout: { size: 20, weight: 800, paper: "#fff1c9", line: "#c9301c", ink: "#a8200d", stroke: 2.5, spike: 8 },
+};
+
+/** A box whose edge runs in and out in points, `spike` deep, about `step` apart: the outline of a shout. */
+function spikedRect(context, w, h, spike, step) {
+  const across = Math.max(3, Math.round(w / step));
+  const down = Math.max(2, Math.round(h / step));
+  const points = [];
+  const side = (count, at) => {
+    for (let i = 0; i < count; i++) {
+      points.push(at(i / count, 0));
+      points.push(at((i + 0.5) / count, spike));
+    }
+  };
+  side(across, (k, out) => [w * k, -out]);
+  side(down, (k, out) => [w + out, h * k]);
+  side(across, (k, out) => [w * (1 - k), h + out]);
+  side(down, (k, out) => [-out, h * (1 - k)]);
+  context.beginPath();
+  points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
+  context.closePath();
+}
 
 /** `most` is the widest the text may run, in CSS pixels; only a guest's bubble grows toward it. */
 function drawBubble(text, tone, scale, most, tailed = true) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
-  const size = (tone === "owner" ? 17 : 16) * scale;
-  const font = `600 ${size}px ${FONT}`;
+  const look = TONES[tone] ?? TONES.guest;
+  const size = look.size * scale;
+  const font = `${look.weight} ${size}px ${FONT}`;
   context.font = font;
   const measure = (part) => context.measureText(part).width / scale;
   const lines =
@@ -78,26 +106,30 @@ function drawBubble(text, tone, scale, most, tailed = true) {
   const padY = 10 * scale;
   const lineHeight = size * 1.36;
   const tail = 9 * scale;
-  canvas.width = Math.ceil(width + padX * 2) + 4 * scale;
-  canvas.height = Math.ceil(lines.length * lineHeight + padY * 2 + tail) + 4 * scale;
+  const spike = (look.spike ?? 0) * scale;
+  const edge = 2 * scale + spike;
+  canvas.width = Math.ceil(width + padX * 2) + 2 * edge;
+  canvas.height = Math.ceil(lines.length * lineHeight + padY * 2 + tail) + 2 * edge;
   context.font = font;
-  const w = canvas.width - 4 * scale;
-  const h = canvas.height - tail - 4 * scale;
-  context.translate(2 * scale, 2 * scale);
-  roundRect(context, 0, 0, w, h, 14 * scale);
-  if (tailed) {
+  const w = canvas.width - 2 * edge;
+  const h = canvas.height - tail - 2 * edge;
+  context.translate(edge, edge);
+  const outline = () => (spike ? spikedRect(context, w, h, spike, 22 * scale) : roundRect(context, 0, 0, w, h, 14 * scale));
+  outline();
+  if (tailed && !spike) {
     context.moveTo(w / 2 - tail, h - 1);
     context.lineTo(w / 2, h + tail);
     context.lineTo(w / 2 + tail, h - 1);
   }
-  context.fillStyle = tone === "owner" ? "#fff3dc" : "#fbf7ee";
-  context.strokeStyle = tone === "owner" ? "rgba(150,70,30,0.55)" : "rgba(40,44,60,0.4)";
-  context.lineWidth = 1.5 * scale;
+  context.fillStyle = look.paper;
+  context.strokeStyle = look.line;
+  context.lineJoin = "round";
+  context.lineWidth = look.stroke * scale;
   context.fill();
   context.stroke();
-  roundRect(context, 0, 0, w, h, 14 * scale);
+  outline();
   context.fill();
-  context.fillStyle = tone === "owner" ? "#4a2412" : "#23262f";
+  context.fillStyle = look.ink;
   context.textBaseline = "middle";
   lines.forEach((line, i) => {
     const lw = context.measureText(line).width;

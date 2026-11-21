@@ -130,8 +130,12 @@ test("그릇은 고르는 동안엔 내 앞에만, 나올 땐 주인 손에, 나
     dish: "shoyu",
     remaining: 3,
     place: "counter",
+    lost: null,
   });
   assert.equal(bowlFor(seated("finished", { remaining: 0 }), idle, false).remaining, 0);
+  const robbed = { ...seated("served", { remaining: 3 }), lost: 0 };
+  assert.equal(bowlFor(robbed, idle, false).lost, 0, "뺏긴 토핑이 첫 번째 것이어도 그릇은 한 조각이 빈다");
+  assert.equal(bowlFor({ ...robbed, visit: { ...robbed.visit, phase: "finished" } }, idle, false).lost, 0);
 });
 
 test("행동 막대는 지금 할 수 있는 일만 보여 준다", () => {
@@ -939,7 +943,10 @@ test("사장님은 부르고, 자리를 부탁하고, 일으켜 세울 때 그 �
   assert.doesNotMatch(OWNER_LINE.greetedFull(), /앉으세요/);
   const longest = Math.max(
     ...Object.keys(OWNER_TURN).flatMap((kind) =>
-      ["idle", "done"].map((why) => speakingTime(OWNER_LINE[kind]({ name: "열두글자이름의손님이에요", why }))),
+      ["idle", "done", "slow", "thief"]
+        .map((why) => OWNER_LINE[kind]({ name: "열두글자이름의손님이에요", why }))
+        .filter(Boolean)
+        .map((line) => speakingTime(line)),
     ),
   );
   assert.ok(

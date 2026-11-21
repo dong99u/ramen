@@ -98,12 +98,19 @@ export const OWNER_STAGE = {
   set: { spot: "stool", holds: false },
 };
 
-/** When no order is in hand: where the owner stands and where he looks, per owner.mode. */
+/**
+ * When no order is in hand: where the owner stands and where he looks, per
+ * owner.mode. `stool` is in front of the stool of owner.guestId and `stay` is
+ * where he is; with `turn` he turns his body to that guest, and `stern` takes
+ * the smile off his face.
+ */
 export const OWNER_MODE = {
   idle: { spot: "idle", look: "nearest" },
   greeting: { spot: "idle", look: "guest" },
   cooking: { spot: "cook", look: null },
   serving: { spot: "idle", look: "guest" },
+  rap: { spot: "stool", look: "guest", stern: true },
+  scold: { spot: "stay", look: "guest", turn: true, stern: true },
 };
 
 /**
@@ -173,7 +180,7 @@ export function bowlFor(guest, owner, isMe, stage = null) {
     return null;
   }
   if (phase === "served" || phase === "finished")
-    return { dish, remaining, place: "counter" };
+    return { dish, remaining, place: "counter", lost: guest.lost ?? null };
   return null;
 }
 
@@ -224,7 +231,16 @@ const STOOD_UP_LINE = {
   done: "감사합니다! 다음 손님 모실게요.",
 };
 
+/** 사장님의 국자: what he says as he sets off for the stool, by the `why` of the `rap`. */
+const RAP_LINE = {
+  slow: "식기 전에 얼른 드세요!",
+  done: ASK_LINE.done,
+  thief: "남의 그릇에 손대면 안 돼요!",
+};
+
 export const OWNER_LINE = {
+  rap: (event) => RAP_LINE[event.why] ?? null,
+  scold: () => "줄에서 떠들지 마세요!",
   greeted: () => "어서 오세요! 추운데 얼른 앉으세요.",
   greetedFull: () => "어서 오세요! 자리가 다 찼어요. 줄을 서시면 불러 드릴게요.",
   greetedWaiting: () => "어서 오세요! 자리 나면 바로 불러 드릴게요.",
@@ -256,10 +272,19 @@ export const OWNER_SPEECH = {
  * Lines about the line. One of these waits until he has finished saying the
  * line before it, up to `OWNER_TURN_PATIENCE` seconds, so a guest who is
  * stood up and the guests who are called for the stools that came free are
- * each spoken to; and a greeting does not cut into one.
+ * each spoken to; and a greeting does not cut into one. What he says with his
+ * ladle in hand takes its turn with them.
  */
-export const OWNER_TURN = { called: true, asked: true, stoodUp: true };
+export const OWNER_TURN = { called: true, asked: true, stoodUp: true, rap: true, scold: true };
 export const OWNER_TURN_PATIENCE = 9;
+/**
+ * Seconds a line he says with his ladle in hand (a `stern` row of OWNER_MODE)
+ * stands alone: what he has to say to anyone else waits that long, and until
+ * the clip is over. The room starts nothing of his own within its `ownerGapMs`
+ * of a line; this is the same pause for the lines that answer a guest, which
+ * the room does not hold back.
+ */
+export const OWNER_STERN_GAP = 4;
 
 /** Seconds a line takes to say. */
 export function speakingTime(line, seconds = OWNER_SPEECH.bubble) {
@@ -602,14 +627,30 @@ export function confirmMove({ cart, leaving, phase = null }) {
   return `자리에서 일어나 ${where}로 갈까요?${loss}`;
 }
 
-/** The recorded voice for each owner line. */
+/** The recorded voice for a rap, by its `why`. */
+const RAP_VOICE = { slow: "eatUp", done: "makeRoom", thief: "handsOff" };
+
+/**
+ * The recorded voice for each owner line: a key of the audio files, or a
+ * function of the event for a line that depends on it. A line with no
+ * recording is a bubble only.
+ */
 export const OWNER_VOICE = {
   greeted: "welcome",
   ordered: "ordered",
   served: "enjoy",
   goodbye: "goodbye",
   clearing: "clearing",
+  asked: (event) => (event.why === "idle" ? "seatPlease" : event.why === "done" ? "makeRoom" : null),
+  rap: (event) => RAP_VOICE[event.why] ?? null,
+  scold: () => "hush",
 };
+
+/** The audio key of an owner line, or null. `event` is the one the line was said for. */
+export function ownerVoice(kind, event = {}) {
+  const voice = OWNER_VOICE[kind];
+  return (typeof voice === "function" ? voice(event) : voice) ?? null;
+}
 
 /**
  * The guest's own footsteps at a run against a walk: how much louder, and the

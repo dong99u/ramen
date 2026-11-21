@@ -196,6 +196,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
         gone: 0,
         eaten: false,
         held: false,
+        stolen: false,
       });
     }
   };
@@ -361,8 +362,9 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     if (goal.steam === 0 && state.steam < 0.02) state.steam = 0;
     for (const topping of toppings) {
       if (topping.held) continue;
-      if (topping.eaten && topping.gone < 1) topping.gone = Math.min(1, topping.gone + dt / 0.2);
-      else if (!topping.eaten && topping.gone > 0) topping.gone = Math.max(0, topping.gone - dt / 0.25);
+      const away = topping.eaten || topping.stolen;
+      if (away && topping.gone < 1) topping.gone = Math.min(1, topping.gone + dt / 0.2);
+      else if (!away && topping.gone > 0) topping.gone = Math.max(0, topping.gone - dt / 0.25);
     }
     emitter?.setRate(state.steam);
     apply();
@@ -397,10 +399,16 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     if (!primed) {
       primed = true;
       Object.assign(state, goal);
-      for (const topping of toppings) topping.gone = topping.eaten ? 1 : 0;
+      for (const topping of toppings) topping.gone = topping.eaten || topping.stolen ? 1 : 0;
       emitter?.setRate(state.steam);
       apply();
     }
+  }
+
+  /** The piece a theft of place `index` takes: that one while it is in the bowl, else the next in plating order that is. */
+  function pieceAt(index) {
+    const there = toppings.filter((topping) => !topping.eaten && !topping.stolen);
+    return there.find((topping) => topping.order > index) ?? there[0] ?? null;
   }
 
   setRemaining(fullBowl, fullBowl);
@@ -425,9 +433,43 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     /** Jumps to what `setRemaining` last asked for, for a bowl first seen part eaten. */
     settle() {
       Object.assign(state, goal);
-      for (const topping of toppings) if (!topping.held) topping.gone = topping.eaten ? 1 : 0;
+      for (const topping of toppings)
+        if (!topping.held) topping.gone = topping.eaten || topping.stolen ? 1 : 0;
       emitter?.setRate(state.steam);
       apply();
+    },
+    /**
+     * 토핑 뺏어 먹기, as the room keeps it: the place in the dish's toppings of
+     * the piece somebody took from this bowl, or null for a bowl nobody robbed.
+     * A bowl that is first seen robbed loses the piece of that place if it is
+     * still there; one whose theft was shown keeps what `take` took.
+     */
+    setLost(index) {
+      if (index === null || index === undefined) {
+        for (const topping of toppings) topping.stolen = false;
+        return;
+      }
+      if (toppings.some((topping) => topping.stolen)) return;
+      const piece = toppings.find((topping) => topping.order === index + 1 && !topping.eaten);
+      if (piece) piece.stolen = true;
+    },
+    /**
+     * Hands over the piece a theft of place `index` takes, for whoever carries
+     * it off, or null when the bowl has none left. It is gone from the bowl
+     * from now on; `release` ends the carrying.
+     */
+    take(index) {
+      const piece = toppings.find((topping) => topping.stolen && !topping.held) ?? pieceAt(index);
+      if (!piece || piece.held) return null;
+      piece.stolen = true;
+      piece.held = true;
+      piece.node.visible = true;
+      piece.node.scale.copy(piece.scale);
+      return piece.node;
+    },
+    /** The names of the pieces taken from this bowl. */
+    get stolen() {
+      return toppings.filter((topping) => topping.stolen).map((topping) => topping.node.name);
     },
     update(dt) {
       driven = true;
@@ -435,7 +477,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     },
     /** Hands over the pieces of the coming mouthful. They stay where they are until the taker moves them. */
     grab() {
-      const pieces = comingBite().filter((topping) => !topping.held);
+      const pieces = comingBite().filter((topping) => !topping.held && !topping.stolen);
       for (const topping of pieces) topping.held = true;
       return pieces.map((topping) => topping.node);
     },
@@ -448,7 +490,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
         topping.node.position.copy(topping.position);
         topping.node.quaternion.copy(topping.quaternion);
         topping.node.scale.copy(topping.scale);
-        topping.gone = topping.eaten ? 1 : 0;
+        topping.gone = topping.eaten || topping.stolen ? 1 : 0;
       }
       apply();
     },

@@ -296,9 +296,19 @@ test("몸은 한 입과 온몸 동작, 덧입힌 동작, 내 시선, 저절로 �
   for (const [full, layer, own, toward, heard, plays, head, why] of table)
     assert.deepEqual(
       bodyGoal({ full, layer, look: own, glance: toward, listen: heard }),
-      { layer: plays, head },
+      { layer: plays, whole: true, head },
       why,
     );
+
+  const whole = [
+    // full, bite -> may a whole-body clip that is done to the guest take the body
+    [false, false, true, "가만히 앉은 손님은 국자에 움찔한다"],
+    [true, false, true, "앉거나 일어서는 온몸 동작은 움찔이 가져간다"],
+    [true, true, false, "한 입 먹는 중에는 움찔도 흔들림도 시작하지 않는다"],
+  ];
+  for (const [full, bite, may, why] of whole) assert.equal(bodyGoal({ full, bite }).whole, may, why);
+  for (const name of ["flinch_seated", "wobble", "eat"])
+    assert.equal(contract.clips.guest[name].layer, undefined, `${name}: 온몸 동작이다`);
 
   for (const [name, clip] of Object.entries(contract.clips.guest)) {
     if (!clip.layer) continue;

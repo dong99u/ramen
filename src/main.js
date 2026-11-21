@@ -78,8 +78,8 @@ const hud = createHud({
   onGo(choice) {
     game?.go(choice);
   },
-  onPlay(kind, guestId) {
-    game?.play(kind, guestId);
+  onPlay(kind, guestId, pick = null) {
+    game?.play(kind, guestId, pick);
   },
   onAnswer(n, yes) {
     game?.answer(n, yes);

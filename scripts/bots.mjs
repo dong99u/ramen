@@ -50,6 +50,8 @@ export async function joinBot(base, room, name, index = 0) {
   beat.unref();
   Object.assign(bot, {
     act: (action, payload) => send(toServer.act(action, payload)),
+    /** Something from the play table: `detail` is { target?, pick? }. */
+    play: (kind, detail) => send(toServer.play(kind, detail)),
     /** Stands the bot at a spot, facing the counter. */
     stand: (x, z) => send(toServer.move({ x, z, yaw: Math.PI, moving: false })),
     /** Waits until `test(bot)` holds. */

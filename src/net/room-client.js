@@ -17,12 +17,16 @@ import {
   readClientMessage,
   roomCodeFor,
   roomUrl,
+  sendable,
   socketUrl,
   tickHz,
   toServer,
 } from "../../shared/protocol.js";
 
 export { phrases };
+
+/** What the first build of the play round let a guest send. */
+const firstKinds = ["clap", "bow", "laugh", "rub_hands", "highfive"];
 
 export const defaultTuning = Object.freeze({
   delayMs: 120,
@@ -99,7 +103,9 @@ export function connectRoom(options = {}) {
   let state = emptyState();
   let alley = null;
   let ownId = null;
-  let rules = publicRules(createRoom().rules);
+  const unopened = createRoom();
+  let rules = publicRules(unopened.rules);
+  let kinds = sendable(unopened.plays);
   let link = null;
   let local = null;
   let closed = false;
@@ -134,6 +140,12 @@ export function connectRoom(options = {}) {
    * `calm` with an error nobody sees, so those are not sent to it.
    */
   const hasPlay = () => Number.isFinite(rules.askMs);
+  /**
+   * Whether the room knows this kind. A room names the kinds a guest can send
+   * in its welcome; the first build of the play round named none and knew
+   * `firstKinds`. A kind it does not know would come back as that same error.
+   */
+  const knows = (kind) => hasPlay() && (kinds ?? firstKinds).includes(kind);
 
   function emit(type, payload) {
     for (const listener of [...listeners[type]]) {
@@ -277,6 +289,7 @@ export function connectRoom(options = {}) {
 
     ownId ??= profile.id;
     rules = publicRules(room.rules);
+    kinds = sendable(room.plays);
     serverSkew = wallClock() - clock();
     stampGap = createClockGap();
     stampOffset = playOffset = null;
@@ -399,6 +412,7 @@ export function connectRoom(options = {}) {
       if (message.went) pose = null;
       wantedRoom = message.room;
       rules = message.rules;
+      kinds = Array.isArray(message.plays) ? message.plays : null;
       serverSkew = message.serverTime - clock();
       stampGap = createClockGap();
       stampOffset = playOffset = null;
@@ -618,7 +632,7 @@ export function connectRoom(options = {}) {
      * with no room yet, `noPlay` in a room that does not know the play round.
      */
     play(kind, detail) {
-      if (!hasPlay()) return refused("play", "noPlay", { play: kind });
+      if (!knows(kind)) return refused("play", "noPlay", { play: kind });
       flushMove();
       if (!post(toServer.play(kind, detail)))
         refused("play", "connecting", { play: kind });

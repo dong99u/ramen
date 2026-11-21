@@ -227,6 +227,10 @@ export const emptiesHand = (clip, layer) =>
  *
  *   1. a bite or a whole-body one-shot clip (`full`): it has all of the body.
  *      No layered clip plays under it and the head keeps the clip's own pose.
+ *      Of the two the bite comes first (`bite`): a whole-body clip that
+ *      something does to the guest (a flinch under the ladle, a wobble on a
+ *      shaken stool) never starts in a mouthful, and a mouthful that begins
+ *      takes the body from it.
  *   2. a layered clip, `layer` being its contract layer or null: it plays over
  *      the looping clip, and when it holds the head (a bow, a laugh) nothing
  *      turns the head on top of it. A layer of an arm alone leaves the head
@@ -235,12 +239,14 @@ export const emptiesHand = (clip, layer) =>
  *   4. the automatic `glance`, and with no glance whoever the guest listens to.
  *
  * `look`, `glance` and `listen` are each a Turn or null. Answers
- * { layer: whether the layered clip may play, head: the Turn the head goes to }.
+ * { layer: whether the layered clip may play, whole: whether a whole-body clip
+ *   may take the body now, head: the Turn the head goes to }.
  */
-export function bodyGoal({ full, layer = null, look = null, glance = null, listen = null }) {
-  if (full) return { layer: false, head: AHEAD };
+export function bodyGoal({ full, bite = false, layer = null, look = null, glance = null, listen = null }) {
+  if (full) return { layer: false, whole: !bite, head: AHEAD };
   return {
     layer: layer !== null,
+    whole: true,
     head: holdsHead(layer) ? AHEAD : (look ?? glance ?? listen ?? AHEAD),
   };
 }
