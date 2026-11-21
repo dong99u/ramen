@@ -165,6 +165,17 @@ test("행동 막대는 지금 할 수 있는 일만 보여 준다", () => {
   assert.match(waiting.status, /앞 손님 2명/);
 });
 
+test("먹는 순간의 리듬: 아래 막대가 그릇이 뜨거운지, 딱 좋은지, 부는 중인지 말한다", () => {
+  const me = seated("served", { remaining: 3 });
+  assert.equal(actionBar({ me, heat: "hot" }).detail, "남은 3입 · 아직 뜨거워요");
+  assert.equal(actionBar({ me, heat: "sweet" }).detail, "남은 3입 · 지금 딱 좋아요");
+  assert.equal(actionBar({ me, heat: "good" }).detail, "남은 3입");
+  assert.equal(actionBar({ me }).detail, "남은 3입");
+  const blowing = actionBar({ me, heat: "hot", eating: true, blowing: true });
+  assert.equal(blowing.actions[0].label, "후후 부는 중…");
+  assert.equal(blowing.actions[0].disabled, true);
+});
+
 test("처마 밑으로 들어가면 빗소리가 지붕 소리로 바뀐다", () => {
   const out = ambience({ cover: 0, cooking: 0, stoveDistance: 20, kettleDistance: 20, walking: true });
   const under = ambience({ cover: 1, cooking: 1, stoveDistance: 1, kettleDistance: 1, walking: false });
