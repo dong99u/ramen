@@ -75,6 +75,8 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
   /** The shows this guest launched in. */
   const launched = new Set();
   let skyward = false;
+  /** Bursts handed to the speakers so far. */
+  let booms = 0;
   let result = null;
   let unhook = [];
   let seated = false;
@@ -119,7 +121,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
     const pan = toBurst.sub(camera.position).normalize().dot(right);
     const volume = Math.min(1, 26 / distance);
     const until = (burst.at - now) / 1000;
-    audio.voice?.(boom, { delay: until + distance / SOUND_SPEED, volume, size: burst.size / 8, crackle: presetById[burst.preset]?.shape === "crackle", pan });
+    if (audio.voice?.(boom, { delay: until + distance / SOUND_SPEED, volume, size: burst.size / 8, crackle: presetById[burst.preset]?.shape === "crackle", pan })) booms += 1;
     const rise = until - SHOW.riseMs / 1000;
     if (rise >= 0) audio.voice?.(launchSound, { delay: rise + distance / SOUND_SPEED, volume: volume * 0.6 });
   }
@@ -317,6 +319,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
         guests: [...planned],
         rows: show ? (rows.get(show.start) ?? []) : [],
         result: result?.line ?? null,
+        booms,
         ...sky.describe(now),
       };
     },

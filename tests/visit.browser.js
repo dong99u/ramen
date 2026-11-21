@@ -1695,7 +1695,8 @@ async function fireworksRound() {
   const planned = shows.map((one) => one.planned);
   assert.ok(Math.max(...planned) - Math.min(...planned) <= 2, `같은 순간에 같은 불꽃까지 띄운다: ${planned}`);
   await toastSays(b, "불꽃놀이가 시작됐어요");
-  pass("불꽃놀이가 서버 시계로 모든 포장마차에서 같은 순간에 시작하고, 같은 계획의 불꽃이 뜬다");
+  await until(a, () => window.__game.state.fireworks.booms > 0, null, { what: "불꽃 소리" });
+  pass("불꽃놀이가 서버 시계로 모든 포장마차에서 같은 순간에 시작하고, 같은 계획의 불꽃이 뜨고 소리가 난다");
 
   // 하늘 보기 from the stool, then A's firework.
   await a.locator(".fw-sky").click();
