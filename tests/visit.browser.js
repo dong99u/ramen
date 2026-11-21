@@ -367,27 +367,43 @@ async function stand(page, x, z) {
 /**
  * Notes on a page, every few frames, what its guests' bodies do in the play round, so a clip that
  * lasts two seconds is not missed between two looks at the page: per guest and layered clip the
- * looping clip under it and how far the right hand moved from where it rested, and for a 하이파이브
- * how squarely the two faced each other and how near their hands came.
+ * looping clip under it, how far the right hand moved from where it rested, and `ended` once the
+ * clip has left the body; and for a 하이파이브 how squarely the two faced each other and how near
+ * their hands came. The hand rests only when no layered clip but the one of what is carried weighs
+ * on the body: a clip that has ended still fades off it for a moment (the animator's state names no
+ * layer by then), and a clip begun in that moment is measured from where the hand truly rests, not
+ * from halfway out of the one before.
  */
 const watchPlay = (page) =>
-  page.evaluate(() => {
+  page.evaluate((layered) => {
     const live = window.__game.game;
     const Vector = live.world.seats[0].position.constructor;
     const seen = (window.__seen = { layers: {}, faced: Infinity, gap: Infinity, bases: {} });
     const rest = {};
+    const was = {};
     const off = (angle) => Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+    // three.js keeps a mixer's actions in `_actions`; the weight a fading clip still has is not public otherwise.
+    const fading = ({ mixer, state }) =>
+      mixer._actions.some(
+        (action) =>
+          action.isScheduled() &&
+          action.getEffectiveWeight() > 0 &&
+          action.getClip().name !== state.hold &&
+          layered.includes(action.getClip().name),
+      );
     clearInterval(window.__seenTimer);
     window.__seenTimer = setInterval(() => {
       for (const [id, actor] of live.actors) {
         const { layer, base } = actor.animator.state;
         (seen.bases[id] ??= {})[base] = true;
+        if (was[id] && was[id] !== layer) seen.layers[id][was[id]].ended = true;
+        was[id] = layer;
         const hand = actor.handPosition(new Vector()).sub(actor.rig.object.position);
         if (!layer) {
-          rest[id] = hand;
+          if (!fading(actor.animator)) rest[id] = hand;
           continue;
         }
-        const entry = ((seen.layers[id] ??= {})[layer] ??= { base, lift: 0 });
+        const entry = ((seen.layers[id] ??= {})[layer] ??= { base, lift: 0, ended: false });
         if (rest[id]) entry.lift = Math.max(entry.lift, hand.distanceTo(rest[id]));
       }
       const five = live.playing.staged.findLast((item) => item.play === "highfive");
@@ -402,8 +418,19 @@ const watchPlay = (page) =>
       );
       seen.gap = Math.min(seen.gap, one.handPosition(new Vector()).distanceTo(two.handPosition(new Vector())));
     }, 40);
-  });
+  }, Object.keys(contract.clips.guest).filter((name) => contract.clips.guest[name].layer));
 const seenPlay = (page) => page.evaluate(() => window.__seen);
+/**
+ * Until every page has seen guest `id`'s layered clip `play` leave the body again, however slowly
+ * its frames came: the clip runs on the game's clock, which a slow frame holds back (main.js), so a
+ * wait of the clip's length can end with the clip still on and the next one cutting it short.
+ */
+const playedOut = async (pages, play, id) => {
+  for (const page of pages)
+    await until(page, ([clip, who]) => window.__seen.layers[who]?.[clip]?.ended, [play, id], {
+      what: `${play}이(가) 끝까지 돎 (${page.label})`,
+    });
+};
 const heardPlay = (page, kind, play, id) =>
   until(
     page,
@@ -1751,7 +1778,7 @@ try {
   for (const kind of emotes) {
     await emote(a, kind.label);
     for (const page of [a, b, c]) await heardPlay(page, "played", kind.kind, a.guestId);
-    await sleep(Math.round(contract.clips.guest[kind.kind].duration * 1000) + 200);
+    await playedOut([a, b, c], kind.kind, a.guestId);
   }
   for (const page of [a, b, c]) {
     const shown = (await seenPlay(page)).layers[a.guestId] ?? {};
@@ -1988,7 +2015,7 @@ try {
   for (const kind of emotes) {
     await emote(c, kind.label);
     for (const page of [a, b, c]) await heardPlay(page, "played", kind.kind, c.guestId);
-    await sleep(Math.round(contract.clips.guest[kind.kind].duration * 1000) + 200);
+    await playedOut([a, b, c], kind.kind, c.guestId);
   }
   for (const page of [a, b, c]) {
     const shown = (await seenPlay(page)).layers[c.guestId] ?? {};

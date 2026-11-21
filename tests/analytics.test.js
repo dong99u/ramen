@@ -6,9 +6,11 @@ import {
   eventFor,
   isTeam,
   viewOf,
+  receiptEvent,
   wantsTracking,
   whenHuman,
 } from "../src/analytics.js";
+import { receiptOf } from "../src/receipt.js";
 
 const me = "me";
 const view = { guests: 3 };
@@ -120,6 +122,16 @@ test("a browser that refuses storage still honours ?team=1 for this visit", () =
   assert.equal(isTeam({ search: "", store }), false);
 });
 
+test("영수증 카드: 보여 줬을 때와 건넸을 때를 세고, 옆자리 이름은 보내지 않는다", () => {
+  const receipt = receiptOf({ at: new Date(2026, 10, 21, 21), sky: null, bowls: ["miso"], bites: 5, neighbours: ["민지"], stamps: 2 });
+  const shown = receiptEvent("shown", { receipt });
+  assert.deepEqual(shown, ["receipt_shown", { bowls: 1, bites: 5, neighbours: 1, stamps: 2 }]);
+  assert.equal(JSON.stringify(shown).includes("민지"), false);
+  assert.deepEqual(receiptEvent("shared", { via: "share" }), ["receipt_shared", { via: "share" }]);
+  assert.deepEqual(receiptEvent("shared", { via: "download" }), ["receipt_shared", { via: "download" }]);
+  assert.equal(receiptEvent("other"), null);
+});
+
 function memoryStore() {
   const kept = new Map();
   return {
@@ -214,10 +226,10 @@ test("nothing is sent before the visit shows a person, then everything goes in o
   const gate = new Promise((resolve) => (open = resolve));
   const { default: posthog } = await import("posthog-js");
   const sent = [];
-  posthog.init = () => {};
-  posthog.register = (props) => sent.push(["register", props]);
+  let config = null;
+  posthog.init = (_key, options) => (config = options);
   posthog.capture = (name) => sent.push([name]);
-  const analytics = createAnalytics({ enabled: true, human: () => gate });
+  const analytics = createAnalytics({ enabled: true, team: true, human: () => gate });
   const loading = analytics.load();
   analytics.capture("alley_loaded", { load_ms: 5000 });
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -225,5 +237,8 @@ test("nothing is sent before the visit shows a person, then everything goes in o
   assert.deepEqual(sent, []);
   open("input");
   await loading;
-  assert.deepEqual(sent, [["register", { human: "input" }], ["alley_loaded"], ["entered"]]);
+  assert.deepEqual(sent, [["alley_loaded"], ["entered"]]);
+  const stamped = config.before_send({ event: "$pageview", properties: { $host: "bambiramen.com" } });
+  assert.deepEqual(stamped.properties, { $host: "bambiramen.com", human: "input", team: true });
+  assert.equal(config.before_send(null), null);
 });

@@ -20,6 +20,7 @@
     "assets:props": "tools/blender/run.sh tools/blender/props/build.py && npm run -s pack -- public/models/props.glb",
     "assets": "npm run assets:alley && npm run assets:yatai && npm run assets:characters && npm run assets:ramen && npm run assets:props",
     "pack": "sh -c 'for f; do gltfpack -cc -kn -km -ke -kv -vpf -vtf -i \"$f\" -o \"$f\" || exit 1; done' pack",
+    "assets:low": "node tools/make-low.mjs",
     "check:assets": "node tools/check-assets.mjs"
   },
   "dependencies": {
@@ -27,9 +28,13 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@playwright/test": "^1.65.1",
     "gltfpack": "^1.3.0",
     "lucide-static": "^1.76.0",
+    "meshoptimizer": "^1.3.0",
     "posthog-js": "^1.453.0",
     "three": "^0.187.0",
     "vite": "^8.3.8"

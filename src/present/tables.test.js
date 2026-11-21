@@ -32,6 +32,7 @@ import {
   leftBowl,
   leftSteam,
   lineBadge,
+  nameBadge,
   lineOf,
   refusal,
   freeElsewhere,
@@ -163,6 +164,27 @@ test("행동 막대는 지금 할 수 있는 일만 보여 준다", () => {
   assert.equal(last.actions[0].label, "국물까지 마시기");
   const waiting = actionBar({ me: seated("cooking"), queueAhead: 2 });
   assert.match(waiting.status, /앞 손님 2명/);
+});
+
+test("단골 도장: 꽉 찬 카드의 손님 이름표에 ★이 붙고, 줄 번호가 있으면 번호가 먼저다", () => {
+  const state = { waiting: ["w"], held: [] };
+  assert.equal(nameBadge(state, { id: "s", look: { star: true } }), "★");
+  assert.equal(nameBadge(state, { id: "w", look: { star: true } }), "1");
+  assert.equal(nameBadge(state, { id: "p", look: {} }), null);
+  assert.equal(OWNER_LINE.regular({ visits: 1 }), null, "첫 방문에는 사장님이 더 말하지 않는다");
+  assert.equal(OWNER_LINE.regular({ visits: 3, lastDish: "miso" }), "또 오셨네요! 지난번엔 미소 버터 라멘이었죠.");
+  assert.match(OWNER_LINE.stampFull(), /단골/);
+});
+
+test("먹는 순간의 리듬: 아래 막대가 그릇이 뜨거운지, 딱 좋은지, 부는 중인지 말한다", () => {
+  const me = seated("served", { remaining: 3 });
+  assert.equal(actionBar({ me, heat: "hot" }).detail, "남은 3입 · 아직 뜨거워요");
+  assert.equal(actionBar({ me, heat: "sweet" }).detail, "남은 3입 · 지금 딱 좋아요");
+  assert.equal(actionBar({ me, heat: "good" }).detail, "남은 3입");
+  assert.equal(actionBar({ me }).detail, "남은 3입");
+  const blowing = actionBar({ me, heat: "hot", eating: true, blowing: true });
+  assert.equal(blowing.actions[0].label, "후후 부는 중…");
+  assert.equal(blowing.actions[0].disabled, true);
 });
 
 test("처마 밑으로 들어가면 빗소리가 지붕 소리로 바뀐다", () => {

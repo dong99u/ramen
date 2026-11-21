@@ -565,6 +565,7 @@ const guestActs = {
         ...order(guest),
         remaining,
         sip: remaining === 0,
+        ...(input.how ? { how: input.how } : {}),
       });
       if (remaining === 0)
         emit(events, "finished", guest.id, room.now, order(guest));
@@ -1177,6 +1178,14 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.calm === input.on) return;
     guest.calm = input.on;
+    touch(room);
+  },
+
+  /** 단골 도장: the guest's card filled. The ★ is part of the look, so the snapshot and a move to another cart carry it. */
+  star(room, input) {
+    const guest = room.guests.get(input.id);
+    if (!guest || guest.look.star) return;
+    guest.look = { ...guest.look, star: true };
     touch(room);
   },
 

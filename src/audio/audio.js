@@ -403,10 +403,16 @@ export function createAudio({ base = "/", onState } = {}) {
     /**
      * The sound of one bite. `at` null is the listener's own mouthful,
      * otherwise a neighbour's position. `timing` is BITE_TIMING.eat or .sip.
+     * `how` (src/ramen/heat.js): "slurp" is louder and longer, with a second
+     * pull layered just behind the first; "blow" has a soft breath over the
+     * bowl as the chopsticks go in.
      */
-    bite({ at = null, sip = false, timing }) {
+    bite({ at = null, sip = false, timing, how = null }) {
       const own = !at;
       const gain = own ? 1 : 0.9;
+      const slurping = how === "slurp";
+      if (how === "blow")
+        play("sigh", { at, delay: Math.max(0, timing.dip - 0.35), volume: 0.4 * gain, rate: 1.35, priority: 1 });
       if (!sip)
         play(pick("chopsticksA", "chopsticksB"), {
           at,
@@ -422,10 +428,18 @@ export function createAudio({ base = "/", onState } = {}) {
       const length = play(slurp, {
         at,
         delay: timing.slurpSound,
-        volume: (sip ? 0.7 : 0.95) * gain,
-        rate: (sip ? 0.86 : 0.94) + Math.random() * 0.12,
+        volume: (sip ? 0.7 : 0.95) * gain * (slurping ? 1.25 : 1),
+        rate: (sip ? 0.86 : 0.94) * (slurping ? 0.92 : 1) + Math.random() * 0.12,
         priority: own ? 3 : 2,
       });
+      if (slurping && !sip)
+        play(variants[(index + 1) % variants.length], {
+          at,
+          delay: timing.slurpSound + 0.16,
+          volume: 0.6 * gain,
+          rate: 1.04 + Math.random() * 0.08,
+          priority: own ? 2 : 1,
+        });
       play(pick("swallowA", "swallowB"), {
         at,
         delay: Math.max(timing.swallow, timing.slurpSound + length * 0.8),

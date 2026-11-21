@@ -2,7 +2,7 @@
 // room snapshot and its events through the functions in this file. Nothing
 // here keeps state, so the same snapshot always draws the same cart.
 //
-// Guest  { id, name, look:{body,scarf}, x, z, yaw, moving, stool, visit:{phase,dish,remaining} }
+// Guest  { id, name, look:{body,scarf,star?}, x, z, yaw, moving, stool, visit:{phase,dish,remaining} }
 // Owner  { mode, guestId, dish, until }
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
@@ -11,6 +11,7 @@ import { bestCart, cartName, freeSeats } from "../../shared/carts.js";
 import { LINE } from "../../shared/line.js";
 import { playLine } from "../play/index.js";
 import { answerRefusal, playRefusal } from "../play/words.js";
+import { FULL_LINE, regularLine } from "../regular.js";
 
 const clips = contract.clips;
 
@@ -254,6 +255,9 @@ export const OWNER_LINE = {
   goodbye: () => "감사합니다, 또 오세요!",
   clearing: () => "치워 드릴게요.",
   news: ownerNews,
+  // 단골 도장 (src/regular.js): said by this page to its own guest, in turn with his other lines.
+  regular: regularLine,
+  stampFull: () => FULL_LINE,
 };
 
 /**
@@ -624,6 +628,12 @@ export function lineBadge(state, id) {
   return (state?.held ?? []).some((hold) => hold.id === id) ? CALLED_BADGE : null;
 }
 
+/** The plate at the head of a guest's name tag: their place in the line, else the ★ of a full stamp card (단골 도장). */
+export function nameBadge(state, guest) {
+  return lineBadge(state, guest.id) ?? (guest.look?.star ? STAR_BADGE : null);
+}
+export const STAR_BADGE = "★";
+
 /** Said to a guest in the line who tries to walk off: they stay in their place, and how to leave it. */
 export const lineHold = (touch) =>
   touch ? "줄에 서 있어요. 나가려면 줄에서 나가기를 누르세요." : "줄에 서 있어요. 줄에서 나가려면 X를 누르세요.";
@@ -773,10 +783,15 @@ const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0, fu
 /** Metres from the cart beyond which a guest is still out in the alley. */
 const FAR = 7;
 
+/** What the bar says of the bowl's heat band (src/ramen/heat.js `band`), after how many bites are left. */
+const HEAT_WORD = { hot: " · 아직 뜨거워요", sweet: " · 지금 딱 좋아요" };
+
 /**
  * The contextual action bar. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
- *         ownerStage, line, callSeconds, asked, touch }
+ *         ownerStage, line, callSeconds, asked, touch, heat, blowing }
+ * `heat` is the band of the guest's own bowl and `blowing` true while a hot
+ * press blows on the noodles before the bite goes (src/ramen/heat.js).
  * `touch` is true where the guest walks with the on-screen stick.
  * ownerStage is set only while the owner works on this guest's order. `line` is
  * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
@@ -905,13 +920,15 @@ export function actionBar(view) {
   if (phase === "served")
     return {
       status: dish?.name ?? "라멘",
-      detail: `남은 ${me.visit.remaining}입`,
+      detail: `남은 ${me.visit.remaining}입${HEAT_WORD[view.heat] ?? ""}`,
       remaining: me.visit.remaining,
       actions: [
         {
           id: "eat",
           ...key(
-            view.eating
+            view.blowing
+              ? "후후 부는 중…"
+              : view.eating
               ? "맛보는 중…"
               : me.visit.remaining === 1
                 ? "국물까지 마시기"

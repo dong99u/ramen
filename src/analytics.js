@@ -46,6 +46,18 @@ export function eventFor(event, myId, view) {
   return fromRoom[event.kind](event, view);
 }
 
+/**
+ * 영수증 카드 (src/receipt.js): offered when a guest who ate stands up, and
+ * handed on. `via` is "share" (the share sheet) or "download". Only counts
+ * leave, never the names on it.
+ */
+export function receiptEvent(stage, { receipt = null, via = null } = {}) {
+  if (stage === "shown")
+    return ["receipt_shown", { bowls: receipt.items.length, bites: receipt.bites, neighbours: receipt.neighbours.length, stamps: receipt.stamps }];
+  if (stage === "shared") return ["receipt_shared", { via }];
+  return null;
+}
+
 /** Tracking runs on the public site only, unless the address asks with ?track=1 or ?track=0. */
 export function wantsTracking({ search, hostname, prod, webdriver }) {
   const asked = new URLSearchParams(search).get("track");
@@ -225,7 +237,10 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
       return;
     }
     const shown = await human();
+    const stamp = { human: shown, ...(team ? { team: true } : {}) };
     lib.init(KEY, {
+      // Stamped on every event, the first $pageview included, which init can send before register() would run.
+      before_send: (event) => (event ? { ...event, properties: { ...event.properties, ...stamp } } : event),
       api_host: HOST,
       person_profiles: "always",
       capture_exceptions: true,
@@ -234,7 +249,6 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
         captureCanvas: { recordCanvas: canvas, canvasFps: 1, canvasQuality: "0.3" },
       },
     });
-    lib.register({ human: shown, ...(team ? { team: true } : {}) });
     posthog = lib;
     for (const [name, props] of queue.splice(0)) posthog.capture(name, props);
   }
