@@ -49,6 +49,8 @@ function canDraw(slide) {
 
 /**
  * Plays the videos from `<base>ads/` in the given order, then the contact card.
+ * Until `wake()` it shows the card alone and reads nothing, so the videos do
+ * not share the line with the alley while it loads.
  * `update(nowMs)` takes the wall clock so every guest sees the same ad.
  * `dispose` releases the media and restores the mesh's material.
  */
@@ -92,7 +94,8 @@ export function createAdScreen({ screen, files, base = "/" }) {
     dirty = true;
   }
 
-  const releaseMedia = ads.map((slide) => {
+  let releaseMedia = [];
+  const attach = (slide) => {
     const { element, file } = slide;
 
     function release() {
@@ -128,7 +131,12 @@ export function createAdScreen({ screen, files, base = "/" }) {
     element.addEventListener("error", fail);
     element.src = `${base}ads/${encodeURIComponent(file)}`;
     return release;
-  });
+  };
+  /** Starts reading the videos, once. */
+  function wake() {
+    if (disposed || releaseMedia.length || !ads.length) return;
+    releaseMedia = ads.map(attach);
+  }
 
   document.fonts?.ready.then(() => {
     if (!disposed) dirty = true;
@@ -152,8 +160,10 @@ export function createAdScreen({ screen, files, base = "/" }) {
   }
 
   return {
+    wake,
     get state() {
       return {
+        awake: releaseMedia.length > 0,
         ads: slides.length - 1,
         showing: lastSlot?.index ?? null,
         file: showing?.file ?? null,

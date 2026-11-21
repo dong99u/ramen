@@ -106,30 +106,35 @@ export async function loadModels({
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const root = base.replace(/\/$/, "");
-  const buffers = await Promise.all(
-    names.map((name) =>
-      download(root + paths[name], (loaded, total) => {
+  const models = { ...have };
+  const missing = [];
+  // Each file is parsed as soon as it is in, one at a time, while the rest still download.
+  let parsing = Promise.resolve();
+  await Promise.all(
+    names.map(async (name) => {
+      const buffer = await download(root + paths[name], (loaded, total) => {
         bytes[name] = [loaded, total];
         emit("download");
-      }).catch(() => null),
-    ),
+      }).catch(() => null);
+      if (!buffer) {
+        missing.push(name);
+        return;
+      }
+      parsing = parsing.then(async () => {
+        if (missing.length) return;
+        const gltf = await loader.parseAsync(buffer, root + "/models/");
+        models[name] = { scene: gltf.scene, animations: gltf.animations, path: paths[name] };
+        parsed++;
+        emit("parse");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await parsing;
+    }),
   );
-
-  const missing = names.filter((_, i) => !buffers[i]);
   if (missing.length)
     throw new Error(
       "필수 3D 모델을 불러오지 못했습니다: " +
         missing.map((name) => paths[name]).join(", "),
     );
-
-  const models = { ...have };
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i];
-    const gltf = await loader.parseAsync(buffers[i], root + "/models/");
-    models[name] = { scene: gltf.scene, animations: gltf.animations, path: paths[name] };
-    parsed++;
-    emit("parse");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
   return models;
 }

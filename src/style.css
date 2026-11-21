@@ -463,6 +463,21 @@ select {
   cursor: default;
   box-shadow: none;
 }
+/* the start button while the alley loads: it fills as the bytes come in */
+#enter.loading {
+  filter: none;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(
+    90deg,
+    rgba(233, 118, 58, 0.55) var(--loaded, 0%),
+    rgba(255, 255, 255, 0.08) var(--loaded, 0%)
+  );
+}
+#enter.loading .icon {
+  display: none;
+}
 .fine {
   color: var(--ink-soft);
   font-size: 12px;
