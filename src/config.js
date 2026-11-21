@@ -1,4 +1,4 @@
-import contract from "../shared/contract.json";
+import contract from "../shared/contract.json" with { type: "json" };
 import { dishes, dishById, dishIds, fullBowl } from "../shared/dishes.js";
 
 export { contract, dishes, dishById, dishIds, fullBowl };

@@ -7,6 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import contract from "../../../shared/contract.json" with { type: "json" };
 import { TAKOYAKI, servingOf } from "../../../shared/takoyaki.js";
 import { createAnimator } from "../../actors/animator.js";
+import { aimHead, createRig, releaseHead } from "../../actors/rig.js";
 import { bodyModel } from "../../assets/lazy.js";
 import { REST, canPlace } from "../can.js";
 
@@ -229,27 +230,20 @@ export function mountStall(ctx) {
   ctx.scene.add(steamAnchor);
   const steam = ctx.steam.emitter({ parent: steamAnchor, kind: "bowl", rate: 1.2, scale: 1.5 });
 
-  // 굽는 사람. rig.js reads the contract as only the bundle can, so he comes in once the round is mounted,
-  // in a body that is read already, and in his own once that is read too.
+  // 굽는 사람: in a body that is read already, and in his own once that is read too.
   let body = null;
-  let rigs = null;
   let disposed = false;
   let asked = false;
   const dress = () => {
     const model = bodyModel(ctx.models, VENDOR.body);
-    if (disposed || !rigs || !model || body?.model === model) return;
+    if (disposed || !model || body?.model === model) return;
     if (body) {
       body.animator.dispose();
       body.rig.dispose();
     }
-    body = makeVendor(ctx, rigs, model, owned);
+    body = makeVendor(ctx, model, owned);
   };
-  import("../../actors/rig.js")
-    .then((loaded) => {
-      rigs = loaded;
-      dress();
-    })
-    .catch((error) => console.warn("타코야키 가게 사람을 세우지 못했습니다:", error));
+  dress();
   function askForBody() {
     if (asked || !ctx.loadModel || ctx.models["guest_" + VENDOR.body]) return;
     asked = true;
@@ -358,7 +352,7 @@ export function mountStall(ctx) {
     vendor.busy = Boolean(serving);
     steam.setRate(serving ? 2.6 : 1.2);
     if (!body) return;
-    const { rig, animator, look, aimHead, releaseHead } = body;
+    const { rig, animator, look } = body;
     animator.setSpeed(serving ? VENDOR.busyRate : VENDOR.idleRate);
     // A guest who walks up to the stall is greeted, each now and then, while he has nothing else to say.
     const near = new Set();
@@ -416,7 +410,8 @@ export function mountStall(ctx) {
           eating: actor.eating || FEEDS.includes(actor.animator.state.shot),
           own: !actor.rig.model.visible,
           busy: actor.handsBusy,
-          using: USES.includes(actor.animator.state.layer),
+          // Through the guest's own eyes the tray stays on the counter and only the ball comes up.
+          using: USES.includes(actor.animator.state.layer) && actor.rig.model.visible,
         });
       tray.where = where;
       actor.carry(where === "hand" || where === "counter" ? CARRY : null);
@@ -607,12 +602,11 @@ export function mountStall(ctx) {
 
 /**
  * The vendor, from `body`: the model of guest_<body> once it is read,
- * until then a body that is (assets/lazy.js `bodyModel`). `rigs` is
- * actors/rig.js. He moves with the owner's clips, their turns only (the
+ * until then a body that is (assets/lazy.js `bodyModel`). He moves with the owner's clips, their turns only (the
  * bones are named alike; their lengths are his own), and wears a headband
  * on the head bone.
  */
-function makeVendor(ctx, { createRig, aimHead, releaseHead }, model, owned) {
+function makeVendor(ctx, model, owned) {
   const label = "타코야키 가게 사람";
   const rig = createRig(model, label);
   ctx.materials.upgrade(rig.object, { tint: VENDOR.scarf });
@@ -630,7 +624,7 @@ function makeVendor(ctx, { createRig, aimHead, releaseHead }, model, owned) {
     });
   const animator = createAnimator(rig.model, clips, { loops: VENDOR.clips, label });
   animator.setBase("plate");
-  return { rig, animator, band, model, look: { yaw: 0, pitch: 0 }, aimHead, releaseHead };
+  return { rig, animator, band, model, look: { yaw: 0, pitch: 0 } };
 }
 
 /**
