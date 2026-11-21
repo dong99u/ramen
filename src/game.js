@@ -36,6 +36,7 @@ import {
   hushed,
   leftBowl,
   lineBadge,
+  freeElsewhere,
   lineHold,
   lineOf,
   ownerVoice,
@@ -1190,10 +1191,11 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (event.kind === "left") names.delete(event.id);
   }
 
-  function start({ name, look, room, url, calm = false }) {
+  function start({ name, look, room, url, calm = false, onFull = null }) {
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url, calm });
     client.on("status", (next) => {
+      if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
       status = next;
       hud.setGuests(snapshot?.guests.length ?? 1, status);
@@ -1209,6 +1211,26 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     hud.setChips(client.phrases);
     hud.showGame();
     reconcile();
+  }
+
+  /**
+   * The cart was full when the guest reached its door: nothing of the visit was
+   * begun, so the page goes back to the start card and its preview guest.
+   */
+  function turnAway(look, onFull) {
+    client?.close();
+    client = null;
+    snapshot = null;
+    joined = false;
+    newRoom = true;
+    lastOwnStool = null;
+    Object.assign(local, { started: false, linePlace: -1, steppedFor: undefined, elsewhere: null, glance: null, peek: null });
+    play.ring = play.request = play.offer = play.asking = null;
+    loco.stop();
+    labels.hushAll();
+    hud.setAlley(null);
+    setPreview(look);
+    onFull?.();
   }
 
   function bowlSpecs() {
@@ -1561,6 +1583,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         ahead = index >= 0 ? index + (busy ? 1 : 0) : 0;
       }
       const line = myLine();
+      // A guest in the line hears once of another public cart with a stool free right now.
+      const elsewhere = line.place ? freeElsewhere(client?.alley) : null;
+      if (elsewhere && elsewhere !== local.elsewhere) {
+        const hint = `${elsewhere}에 빈 자리가 있어요. 위쪽 서버 버튼으로 옮길 수 있어요.`;
+        hud.toast(hint);
+        hud.announce(hint);
+      }
+      local.elsewhere = elsewhere;
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       hud.setBar(
         actionBar({
@@ -1582,6 +1612,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
             local.glance === "left" && local.sides?.right.length,
           ),
           queueAhead: ahead,
+          elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
         }),
       );

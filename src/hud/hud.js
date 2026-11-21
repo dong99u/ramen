@@ -120,6 +120,56 @@ export function createHud({
     if (event.target.name === "scarf") look.scarf = event.target.value;
     onLook({ ...look });
   });
+  /**
+   * 서버 고르기 on the start card (present/tables.js serverRows). A row the guest
+   * picks stays theirs while the list refreshes; the room goes with the press.
+   */
+  let servers = null;
+  let chosenServer = null;
+  let serverKey = "";
+  /** The row "골목으로 들어가기" goes to: the guest's own pick while it may still be entered, else the one the list offers. */
+  const pickedServer = () =>
+    servers?.rows.find((row) => row.code === chosenServer && !row.full)?.code ?? servers?.picked ?? null;
+  function drawServers() {
+    if (!servers) return;
+    const list = $("servers");
+    const key = servers.rows.map((row) => row.code).join("|");
+    if (key !== serverKey) {
+      serverKey = key;
+      list.replaceChildren(
+        ...servers.rows.map((row) => {
+          const label = document.createElement("label");
+          label.className = "server";
+          const input = document.createElement("input");
+          Object.assign(input, { type: "radio", name: "server", value: row.code });
+          const title = document.createElement("b");
+          const text = document.createElement("span");
+          const note = document.createElement("small");
+          label.append(input, title, text, note);
+          return label;
+        }),
+      );
+    }
+    list.querySelectorAll("label.server").forEach((label, i) => {
+      const row = servers.rows[i];
+      const [input, title, text, note] = label.children;
+      input.disabled = row.full;
+      input.checked = row.code === pickedServer();
+      label.classList.toggle("best", row.best);
+      label.classList.toggle("full", row.full);
+      title.textContent = row.title;
+      text.textContent = row.text;
+      note.textContent = row.note ?? "";
+      input.setAttribute("aria-label", [row.title, row.text, row.note].filter(Boolean).join(" · "));
+    });
+    if (!$("servers-note").dataset.held) $("servers-note").textContent = servers.note ?? "";
+  }
+  $("servers").addEventListener("change", (event) => {
+    if (event.target.name !== "server") return;
+    chosenServer = event.target.value;
+    delete $("servers-note").dataset.held;
+  });
+
   $("start").addEventListener("submit", (event) => {
     event.preventDefault();
     const name = cleanName($("name").value);
@@ -127,7 +177,7 @@ export function createHud({
       localStorage.setItem(STORE, JSON.stringify({ name, ...look }));
     } catch {}
     $("enter").disabled = true;
-    onStart({ name, look: { ...look } });
+    onStart({ name, look: { ...look }, room: pickedServer() });
   });
 
   const narrow = matchMedia("(max-width: 720px)");
@@ -252,7 +302,7 @@ export function createHud({
   };
   game.addEventListener("pointerdown", (event) => {
     if (!event.target.closest("#say, #chat, #log")) setSayOpen(false);
-    if (!event.target.closest("#carts, #guests")) setCartsOpen(false);
+    if (!event.target.closest("#carts, #servers-open")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
     // A tap on the scene is the game's to read: it may pick another guest.
     if (!event.target.closest("#ring, #world")) onRingClose();
@@ -535,12 +585,13 @@ export function createHud({
       button.firstElementChild.textContent = row.text;
       button.lastElementChild.textContent = row.note ?? "";
     });
+    $("carts-title").textContent = sheet.title ?? PICK_CART;
     $("carts-new").hidden = !sheet.open;
     $("carts-new").textContent = NEW_CART;
     $("carts").classList.toggle("asking", Boolean(asking));
     $("carts-confirm").hidden = !asking;
     $("carts-ask").textContent = asking
-      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase })
+      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase, named: sheet.named })
       : "";
     placeToast();
   }
@@ -550,7 +601,7 @@ export function createHud({
     asking = null;
     sheetKey = "";
     $("carts").hidden = !open;
-    $("guests").setAttribute("aria-expanded", String(open));
+    $("servers-open").setAttribute("aria-expanded", String(open));
     drawCarts();
     placeToast();
     if (open && focus) $("carts").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
@@ -568,7 +619,7 @@ export function createHud({
     onGo(choice);
   }
   // `detail` is 0 for a press of Enter or Space: the keyboard is then walked into the sheet.
-  $("guests").onclick = (event) => setCartsOpen($("carts").hidden, { focus: event.detail === 0 });
+  $("servers-open").onclick = (event) => setCartsOpen($("carts").hidden, { focus: event.detail === 0 });
   $("carts-list").addEventListener("click", (event) => {
     const row = event.target.closest("button[data-cart]");
     if (row && !row.disabled) pick({ cart: Number(row.dataset.cart) });
@@ -622,8 +673,8 @@ export function createHud({
     const guests = $("guests");
     guests.dataset.status = pill.status;
     guests.toggleAttribute("data-lamps", model.lamps.length > 0);
-    guests.setAttribute("aria-label", model.pick ? `${model.label} · ${PICK_CART}` : model.label);
-    guests.disabled = !model.pick;
+    guests.setAttribute("aria-label", model.label);
+    $("servers-open").disabled = !model.pick;
     if (!model.pick) setCartsOpen(false);
     $("guests-text").innerHTML = model.parts
       .map((part) => `<span${part.long ? ' class="long"' : ""}>${part.text}</span>`)
@@ -653,10 +704,32 @@ export function createHud({
       $("loading-stage").textContent = stage;
       $("loading-detail").textContent = detail ?? percent + "%";
     },
-    showStart() {
+    /** The start card, first after loading and again when a full cart turned the guest away (`message`). */
+    showStart({ message = null } = {}) {
       $("loading").classList.add("done");
-      $("start").hidden = false;
       setTimeout(() => ($("loading").hidden = true), 800);
+      setCartsOpen(false);
+      setSayOpen(false);
+      setRing(null);
+      setAsk(null);
+      for (const id of ["bar", "say", "tools"]) $(id).hidden = true;
+      $("stick").hidden = true;
+      $("start").hidden = false;
+      $("enter").disabled = false;
+      if (message) {
+        $("servers-note").textContent = message;
+        $("servers-note").dataset.held = "1";
+        toast(message);
+      }
+    },
+    /** The start card's list of servers (present/tables.js serverRows). */
+    setServers(model) {
+      servers = model;
+      drawServers();
+    },
+    /** The server the guest picked on the start card, or null while they have picked none. */
+    get chosenServer() {
+      return chosenServer;
     },
     showGame() {
       $("start").hidden = true;

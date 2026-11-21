@@ -15,8 +15,9 @@ import shake from "lucide-static/icons/vibrate.svg?raw";
 import steal from "lucide-static/icons/hand-grab.svg?raw";
 import tell from "lucide-static/icons/bell-ring.svg?raw";
 import ladle from "lucide-static/icons/chef-hat.svg?raw";
+import server from "lucide-static/icons/store.svg?raw";
 
-export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive, heckle, shake, steal, tell, ladle };
+export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive, heckle, shake, steal, tell, ladle, server };
 
 export const icon = (key) =>
   '<span class="icon" aria-hidden="true">' + icons[key] + "</span>";

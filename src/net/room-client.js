@@ -6,6 +6,7 @@ import {
   snapshot,
 } from "../../shared/room-core.js";
 import {
+  closeCodes,
   createClockGap,
   inputFor,
   limits,
@@ -133,6 +134,7 @@ export function connectRoom(options = {}) {
   let playedAlone = false;
   let carried = null;
   let calm = options.calm === true;
+  let refusedFull = false;
 
   /**
    * Whether the room knows the play round. A server of the build before it
@@ -460,7 +462,11 @@ export function connectRoom(options = {}) {
       if (latency > mine.quickest + tuning.lateMs) return;
       serverSkew = message.serverTime + latency / 2 - clock();
     },
-    error() {},
+    /** The cart is full: the guest is not let in, and nothing is tried again. */
+    error(message) {
+      if (message.code !== "full") return;
+      refusedFull = true;
+    },
   };
 
   function dial() {
@@ -486,9 +492,22 @@ export function connectRoom(options = {}) {
         fromServer[message.type](message, mine);
     };
     socket.onerror = () => {};
-    socket.onclose = () => {
-      if (link === mine) lost();
+    socket.onclose = ({ code } = {}) => {
+      if (link !== mine) return;
+      if (refusedFull || code === closeCodes.full) return turnedAway();
+      lost();
     };
+  }
+
+  /** A full cart refused the guest at the door: no room of their own, no retry, until they pick again. */
+  function turnedAway() {
+    unlink();
+    clearTimeout(offlineTimer);
+    clearTimeout(retryTimer);
+    offlineTimer = retryTimer = null;
+    closed = true;
+    globalThis.removeEventListener?.("pagehide", sayGoodbye);
+    setStatus("full");
   }
 
   function sayGoodbye() {

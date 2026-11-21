@@ -53,19 +53,22 @@
           <div><strong>밤비 라멘</strong><small id="sky">비 오는 겨울밤 · −1°C</small></div>
         </div>
         <div class="top-tools" id="tools" hidden>
+          <div class="pill" id="guests" role="status" aria-label="골목 연결 중">
+            <span class="pill-text" id="guests-text">골목 연결 중</span>
+            <span class="lamps" id="lamps" aria-hidden="true"></span>
+            <small class="alley-open" id="alley-open" hidden></small>
+          </div>
           <button
-            class="pill"
-            id="guests"
+            class="tool"
+            id="servers-open"
             type="button"
-            aria-label="골목 연결 중"
+            aria-label="서버 고르기"
             aria-haspopup="dialog"
             aria-expanded="false"
             aria-controls="carts"
             disabled
           >
-            <span class="pill-text" id="guests-text">골목 연결 중</span>
-            <span class="lamps" id="lamps" aria-hidden="true"></span>
-            <small class="alley-open" id="alley-open" hidden></small>
+            <i data-i="server"></i><span>서버</span>
           </button>
           <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="say">
             <i data-i="message"></i><span>인사</span>
@@ -118,6 +121,11 @@
           <legend>목도리 색</legend>
           <div class="choices swatches" id="scarves"></div>
         </fieldset>
+        <fieldset class="field" id="servers-field">
+          <legend>서버 고르기</legend>
+          <div class="servers" id="servers" role="radiogroup" aria-label="서버"></div>
+          <small class="servers-note" id="servers-note" role="status"></small>
+        </fieldset>
         <button class="primary" id="enter" type="submit">
           골목으로 들어가기 <i data-i="arrow"></i>
         </button>
@@ -152,7 +160,7 @@
       </div>
 
       <section id="carts" role="dialog" aria-labelledby="carts-title" hidden>
-        <h2 id="carts-title">포장마차 고르기</h2>
+        <h2 id="carts-title">서버 고르기</h2>
         <ul id="carts-list"></ul>
         <button class="cart" id="carts-new" type="button" hidden></button>
         <div id="carts-confirm" hidden>

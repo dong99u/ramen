@@ -34,6 +34,9 @@ import {
   lineBadge,
   lineOf,
   refusal,
+  freeElsewhere,
+  serverRows,
+  turnedAway,
   ownerNews,
   ownerRestX,
   ownerStage,
@@ -976,3 +979,74 @@ test("이름표는 줄의 번호를 달고, 불린 손님은 차례라고 단다
   assert.equal(lineBadge(null, "x"), null);
 });
 
+
+test("서버 고르기: 시작 카드는 공개 서버 셋을 늘 보이고, 가장 좋은 곳을 골라 두고, 손님이 고른 곳은 새로 고쳐도 그대로다", () => {
+  const list = [
+    { n: 1, code: "bambi", seated: 6, seats: 6, waiting: 4, lineMax: 15, guests: 12, full: false },
+    { n: 2, code: "bambi-2", seated: 3, seats: 6, waiting: 0, lineMax: 15, guests: 3, full: false },
+    { n: 3, code: "bambi-3", seated: 6, seats: 6, waiting: 15, lineMax: 15, guests: 24, full: true },
+  ];
+  const model = serverRows({ carts: list });
+  assert.deepEqual(
+    model.rows.map((row) => [row.title, row.text, row.note, row.full, row.picked]),
+    [
+      ["1호점", "손님 12명 · 대기 4명", "줄 서기", false, false],
+      ["2호점", "손님 3명 · 대기 0명", "빈 자리 3", false, true],
+      ["3호점", "손님 24명 · 대기 15명", "가득 참", true, false],
+    ],
+  );
+  assert.equal(model.picked, "bambi-2", "빈 자리가 있는 곳을 골라 둔다");
+  assert.equal(model.note, null);
+  assert.equal(serverRows({ carts: list, chosen: "bambi" }).picked, "bambi", "손님이 고른 곳은 그대로다");
+  assert.equal(serverRows({ carts: list, chosen: "bambi-3" }).picked, "bambi-2", "가득 찬 곳은 고를 수 없다");
+  const lines = list.map((cart) => ({ ...cart, seated: 6, waiting: cart.n === 3 ? 15 : cart.n, full: false }));
+  assert.equal(serverRows({ carts: lines }).picked, "bambi", "빈 자리가 없으면 줄이 짧은 곳");
+  assert.equal(serverRows({ carts: lines }).rows[2].note, "줄이 꽉 참");
+  const invited = serverRows({ carts: list, invite: "our-club" });
+  assert.deepEqual(invited.rows.map((row) => row.title), ["초대받은 포장마차", "1호점", "2호점", "3호점"]);
+  assert.equal(invited.picked, "our-club", "초대 링크의 포장마차가 먼저다");
+  const loading = serverRows({ carts: null, chosen: "bambi-3" });
+  assert.deepEqual([loading.rows, loading.picked, loading.note], [[], "bambi-3", "서버 목록을 불러오는 중이에요."]);
+  assert.equal(serverRows({ carts: null }).picked, "bambi");
+  const packed = serverRows({ carts: list.map((cart) => ({ ...cart, full: true })) });
+  assert.equal(packed.note, "모든 서버가 가득 찼어요. 잠시 뒤에 다시 골라 주세요.");
+  assert.equal(turnedAway("bambi-2", 2), "2호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+  assert.equal(turnedAway("our-club", null), "그 포장마차가 가득 찼어요. 다른 곳을 골라 주세요.");
+});
+
+test("서버 안에서: 공개 서버는 호점으로 부르고, 서버 버튼의 칸은 셋을 다 보이고, 줄에 선 손님은 빈 자리가 난 다른 서버를 듣는다", () => {
+  const alley = {
+    cart: 1,
+    public: true,
+    chain: [
+      { cart: 1, guests: 12, seated: 6, waiting: 4 },
+      { cart: 2, guests: 2, seated: 2, waiting: 0 },
+      { cart: 3, guests: 0, seated: 0, waiting: 0 },
+    ],
+    capacity: 6,
+    places: 24,
+    canOpen: false,
+    open: 2,
+  };
+  const line = lineOf(cart({ stools: fullStools, waiting: ["me"] }), "me");
+  const sheet = cartSheet({ alley, me: guest(), line });
+  assert.deepEqual(
+    sheet.rows.map((row) => [row.text, row.note, row.mine]),
+    [
+      ["1호점 · 손님 12명 · 대기 4명", "지금 여기", true],
+      ["2호점 · 손님 2명 · 대기 0명", "빈 자리 4", false],
+      ["3호점 · 손님 0명 · 대기 0명", "빈 자리 6", false],
+    ],
+  );
+  assert.deepEqual([sheet.title, sheet.open, sheet.leaving, sheet.named], ["서버 고르기", false, "line", true]);
+  assert.equal(confirmMove({ cart: 2, leaving: "line", named: true }), "줄에서 나와 2호점으로 갈까요? 지금 순서는 없어져요.");
+  assert.equal(confirmMove({ cart: 2, leaving: "line" }), "줄에서 나와 2번째 포장마차로 갈까요? 지금 순서는 없어져요.");
+  const pill = cartPill({ count: 12, status: "online", alley, waiting: 4 });
+  assert.equal(pill.parts.map((part) => part.text).join(""), "1호점 · 12명 · 대기 4");
+  assert.match(pill.label, /^1호점 · 손님 12명 · 대기 4명/);
+  assert.equal(freeElsewhere(alley), "2호점");
+  assert.equal(freeElsewhere({ ...alley, public: false }), null, "초대 코드의 포장마차는 공개 서버를 권하지 않는다");
+  assert.equal(freeElsewhere({ ...alley, chain: alley.chain.map((entry) => ({ ...entry, seated: 6 })) }), null);
+  const bar = actionBar({ me: guest(), nearStool: null, cartDistance: 2, line, elsewhere: "2호점" });
+  assert.equal(bar.detail, "2호점에 빈 자리가 있어요 · 위쪽 서버 버튼으로 옮길 수 있어요");
+});

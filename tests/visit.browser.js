@@ -235,6 +235,14 @@ async function enter(page, name, body, scarf) {
       .sort(),
     "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 여덟 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
   );
+  // The invite link's cart is picked, above the three public carts.
+  await until(page, () => document.querySelectorAll("#servers label.server").length === 4, null, { what: "서버 목록" });
+  assert.deepEqual(await page.locator("#servers label.server b").allInnerTexts(), ["초대받은 포장마차", "1호점", "2호점", "3호점"]);
+  assert.equal(
+    await page.locator("#servers input:checked").getAttribute("value"),
+    new URL(page.url()).searchParams.get("room"),
+    "초대 링크의 포장마차가 골라져 있다",
+  );
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
   await page.locator("#scarves input").nth(scarf).check({ force: true });
@@ -1070,13 +1078,13 @@ try {
   await pillSays(c, "1번째 · 3명");
   assert.match(
     await c.locator("#guests").getAttribute("aria-label"),
-    /^1번째 포장마차 · 손님 3명 · 오늘 밤 포장마차 \d+곳 · 포장마차 고르기$/,
-    "알림 칸은 화면 낭독기에 포장마차 번호와 손님 수, 골목의 포장마차 수, 누르면 하는 일을 말한다",
+    /^1번째 포장마차 · 손님 3명 · 오늘 밤 포장마차 \d+곳$/,
+    "알림 칸은 화면 낭독기에 포장마차 번호와 손님 수, 골목의 포장마차 수를 말한다",
   );
   assert.deepEqual(
-    await c.locator("#guests").evaluate((pill) => [pill.tagName, pill.disabled, pill.getAttribute("aria-expanded")]),
-    ["BUTTON", false, "false"],
-    "알림 칸은 포장마차를 고르는 버튼이다",
+    await c.locator("#servers-open").evaluate((button) => [button.tagName, button.disabled, button.getAttribute("aria-expanded"), button.getAttribute("aria-label")]),
+    ["BUTTON", false, "false", "서버 고르기"],
+    "알림 칸 옆에 보이는 서버 버튼이 고르는 칸을 연다",
   );
   for (const page of [a, c])
     await until(
@@ -1098,6 +1106,80 @@ try {
   await shot(a, "01-alley-desktop");
   await shot(c, "01-alley-phone");
   pass("세 브라우저가 같은 방에 입장");
+
+  // 1b. 서버 고르기. Without an invite the start card lists the three public carts with live counts, and the
+  // guest goes in where they pick; inside, the 서버 button opens the same list.
+  const bare = software ? "/?quality=low" : "/";
+  const loaded = (page) =>
+    until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, { timeout: 90000, what: "loading" });
+  const serverRows = (page) => page.locator("#servers label.server b").allInnerTexts();
+  const forget = async (page) => {
+    guests.splice(guests.indexOf(page), 1);
+    await page.context().close();
+  };
+  if (deployed) console.log("SKIP 서버 고르기: 떠 있는 서버의 공개 포장마차에는 실제 손님이 있음");
+  else {
+    const e = await openGuest("데스크톱 E", desktop, { address: url + bare });
+    await loaded(e);
+    await until(e, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
+    assert.deepEqual(await serverRows(e), ["1호점", "2호점", "3호점"], "공개 서버 셋이 늘 나온다");
+    assert.equal(await e.locator("#servers input:checked").getAttribute("value"), "bambi", "모두 비었으면 1호점을 골라 둔다");
+    const early = await joinBot(url, "bambi-2", "먼저 온 손님", 3);
+    await until(
+      e,
+      () => document.querySelector('#servers input[value="bambi-2"]')?.closest("label").innerText.includes("손님 1명"),
+      null,
+      { what: "열려 있는 동안 몇 초마다 새로 센다" },
+    );
+    await e.locator("#servers label.server", { hasText: "2호점" }).click();
+    await e.locator("#name").fill("고르는 손님");
+    await e.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await until(e, () => window.__game.state?.me, null, { what: "고른 서버에 입장" });
+    await until(e, () => window.__game.state.alley?.cart === 2, null, { what: "2호점의 골목 소식" });
+    const there = await state(e);
+    assert.deepEqual([there.room, there.alley.public, there.guests.length], ["bambi-2", true, 2], "고른 2호점, 먼저 온 손님이 있는 그곳이다");
+    await pillSays(e, "2호점 · 2명");
+    await e.locator("#servers-open").click();
+    await e.locator("#carts").waitFor();
+    assert.equal(await e.locator("#carts-title").innerText(), "서버 고르기");
+    assert.deepEqual(
+      await e.locator("#carts-list button").evaluateAll((list) => list.map((row) => row.innerText.replace(/\s+/g, " ").trim())),
+      ["1호점 · 손님 0명 · 대기 0명 빈 자리 6", "2호점 · 손님 2명 · 대기 0명 지금 여기", "3호점 · 손님 0명 · 대기 0명 빈 자리 6"],
+      "안에서도 같은 세 서버가 나온다",
+    );
+    assert.ok(await e.locator("#carts-new").isHidden(), "공개 서버는 새로 열지 않는다");
+    const listed = await (await fetch(url + "/carts")).json();
+    assert.deepEqual(listed.carts.map((cart) => [cart.code, cart.guests]), [["bambi", 0], ["bambi-2", 2], ["bambi-3", 0]]);
+    await shot(e, "02-servers-in-game-desktop");
+    early.leave();
+    await forget(e);
+
+    // A cart that fills while the card still shows it free turns the guest away, and the list comes back.
+    const small = startServer({ ...RULES, capacity: 1 });
+    const smallUrl = await small.address();
+    const f = await openGuest("데스크톱 F", desktop, { address: smallUrl + bare });
+    await loaded(f);
+    await until(f, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
+    const stale = { carts: [1, 2, 3].map((n) => ({ n, code: n === 1 ? "bambi" : "bambi-" + n, seated: 0, seats: 6, waiting: 0, lineMax: 15, guests: 0, full: false })) };
+    await f.route("**/carts", (route) => route.fulfill({ json: stale }));
+    const taker = await joinBot(smallUrl, "bambi", "마지막 자리 손님", 1);
+    await f.locator("#servers label.server", { hasText: "1호점" }).click();
+    await shot(f, "02-start-card-servers-desktop");
+    await f.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await toastSays(f, "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    await f.locator("#start").waitFor();
+    assert.equal(await f.locator("#servers-note").innerText(), "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    assert.deepEqual([(await state(f)).started, await f.locator("#bar").isHidden()], [false, true], "시작 카드로 돌아온다");
+    await f.unroute("**/carts");
+    await until(f, () => document.querySelector('#servers input[value="bambi"]')?.disabled, null, { what: "가득 찬 1호점은 고를 수 없음" });
+    assert.equal(await f.locator("#servers input:checked").getAttribute("value"), "bambi-2", "목록이 돌아오면 빈 서버가 골라져 있다");
+    await f.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await until(f, () => window.__game.state?.room === "bambi-2", null, { what: "다시 고른 2호점에 입장" });
+    taker.leave();
+    await forget(f);
+    small.kill();
+    pass("서버 고르기: 시작 카드가 공개 서버 셋을 손님 수와 함께 몇 초마다 새로 보이고, 고른 2호점에 들어가며, 안에서는 서버 버튼이 같은 목록을 열고, 가득 찬 서버는 돌려보내 목록으로 돌아옴");
+  }
 
   // 2. Typing a line: every letter goes into the field and none of them is a game key.
   await a.locator("#world").focus();
@@ -2203,8 +2285,8 @@ try {
     await pillSays(c, "1번째 · 대기 2");
     assert.match(
       await c.locator("#guests").getAttribute("aria-label"),
-      /^1번째 포장마차 · 손님 8명 · 대기 2명 · 오늘 밤 포장마차 \d+곳 · 포장마차 고르기$/,
-      "알림 칸은 화면 낭독기에 대기 수와, 누르면 포장마차를 고른다는 것을 말한다",
+      /^1번째 포장마차 · 손님 8명 · 대기 2명 · 오늘 밤 포장마차 \d+곳$/,
+      "알림 칸은 화면 낭독기에 대기 수를 말한다",
     );
     const crowded = await topRow(c);
     assert.ok(
@@ -2293,14 +2375,14 @@ try {
 
     // A reads the cart sheet while C is being called. The keys are the sheet's own while it is open, so
     // "줄에서 나가기" (X) does nothing; and a guest who would give up a place in the line is asked first.
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.locator("#carts").waitFor();
     await a.keyboard.press("KeyX");
     await a.getByRole("button", { name: NEW_CART }).click();
     await a.getByText("줄에서 나와 새 포장마차로 갈까요? 지금 순서는 없어져요.").waitFor();
     await a.getByRole("button", { name: "그대로 있기" }).click();
     assert.ok(await a.locator("#carts").isHidden());
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.locator("#carts").waitFor();
     const stayed = await state(a);
     assert.deepEqual(
@@ -2428,9 +2510,9 @@ try {
       null,
       { what: "여섯 자리가 차고 줄이 비어 새 포장마차를 열 수 있음" },
     );
-    await c.locator("#guests").tap();
+    await c.locator("#servers-open").tap();
     await c.locator("#carts").waitFor();
-    assert.equal(await c.locator("#guests").getAttribute("aria-expanded"), "true");
+    assert.equal(await c.locator("#servers-open").getAttribute("aria-expanded"), "true");
     const rows = (page) =>
       page.locator("#carts-list button").evaluateAll((list) =>
         list.map((row) => [row.innerText.replace(/\s+/g, " ").trim(), row.getAttribute("aria-current"), row.disabled]),
@@ -2485,7 +2567,7 @@ try {
       null,
       { what: "포장마차 두 곳" },
     );
-    await d.locator("#guests").click();
+    await d.locator("#servers-open").click();
     assert.deepEqual(await rows(d), [
       ["1번째 · 손님 7명 · 대기 0명 지금 여기", "true", true],
       ["2번째 · 손님 1명 · 대기 0명 빈 자리 6", null, false],
@@ -2504,14 +2586,14 @@ try {
     );
 
     await until(a, () => window.__game.state.alley?.chain[1]?.guests === 2, null, { what: "2번째 포장마차에 손님 둘이라는 소식" });
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.getByRole("button", { name: "2번째 포장마차 · 손님 2명" }).click();
     await a.getByText("자리에서 일어나 2번째 포장마차로 갈까요?").waitFor();
     await shot(a, "18-cart-sheet-asks-desktop");
     await a.getByRole("button", { name: "그대로 있기" }).click();
     assert.ok(await a.locator("#carts").isHidden());
     assert.deepEqual([(await state(a)).me.stool, (await state(a)).alley.cart], [stoolB, 1], "그대로 있으면 자리도 그대로다");
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.getByRole("button", { name: "2번째 포장마차 · 손님 2명" }).click();
     await a.getByRole("button", { name: "옮기기" }).click();
     await until(a, () => window.__game.state.alley?.cart === 2 && window.__game.state.camera === "follow", null, {

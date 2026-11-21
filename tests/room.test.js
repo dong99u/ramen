@@ -188,7 +188,7 @@ const kindsOf = (watcher, id) =>
     .filter((event) => event.id === id && event.kind !== "refused")
     .map((event) => event.kind);
 
-test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹는 모습을 보고, 정원이 여섯이면 일곱 번째는 새 포장마차로 간다", async (t) => {
+test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹는 모습을 보고, 정원이 여섯이면 일곱 번째는 돌려보내거나 다음 공개 서버로 간다", async (t) => {
   const cart = await openCart(t, { rules: six() });
   const guests = [];
   for (let n = 0; n < 6; n += 1)
@@ -273,7 +273,7 @@ test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹�
   }
 
   const seventh = await cart.enter({ name: "일곱째" });
-  assert.notEqual(seventh.room, guests[0].room);
+  assert.equal(seventh.room, "bambi-2", "코드 없이 온 손님은 빈 자리가 있는 다음 공개 서버로 간다");
   assert.equal(seventh.welcome.moved, false);
   assert.deepEqual(
     seventh.state.guests.map((entry) => entry.name),
@@ -281,17 +281,19 @@ test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹�
   );
   assert.deepEqual(seventh.state.stools, Array(6).fill(null));
 
-  const invited = await cart.enter({ name: "초대", room: guests[0].room });
-  assert.equal(invited.welcome.moved, true, "꽉 찬 방 초대장은 옆 방으로 안내한다");
-  assert.equal(invited.room, guests[0].room + "-2");
-  assert.equal(invited.state.guests.length, 1);
-
-  await cart.settle(seventh, invited, guests[0]);
-  assert.equal(guests[0].state.guests.length, 6);
-  assert.ok(
-    guests[0].events.every((event) => ![seventh.id, invited.id].includes(event.id)),
+  const invited = cart.dial({ name: "초대", room: guests[0].room });
+  await invited.until(() => invited.closed !== null, "가득 찬 포장마차의 거절");
+  assert.deepEqual(
+    [invited.welcome, invited.errors, invited.closed],
+    [null, ["full"], closeCodes.full],
+    "꽉 찬 방 초대장은 옆 방으로 보내지 않고 돌려보낸다",
   );
-  assert.deepEqual(cart.rooms.stats(), { rooms: 3, guests: 8, sockets: 8 });
+
+  await cart.settle(seventh, guests[0]);
+  assert.equal(guests[0].state.guests.length, 6);
+  assert.ok(guests[0].events.every((event) => event.id !== seventh.id));
+  while (cart.rooms.stats().sockets > 7) await sleep(10);
+  assert.deepEqual(cart.rooms.stats(), { rooms: 2, guests: 7, sockets: 7 });
 
   guests[2].ws.close();
   await guests[0].event("left", guests[2].id);
@@ -655,7 +657,7 @@ test("적은 말은 같은 포장마차의 손님에게만, 다듬고 가린 글
   const cart = await openCart(t, { rules: { ...fast, capacity: 2 } });
   const a = await cart.enter({ name: "가", room: "alpha" });
   const b = await cart.enter({ name: "나", room: "alpha" });
-  const next = await cart.enter({ name: "다", room: "alpha" });
+  const next = await cart.enter({ name: "다", room: "alpha-2" });
   const other = await cart.enter({ name: "라", room: "beta" });
   assert.deepEqual(
     [a.room, b.room, next.room, other.room],
@@ -1089,9 +1091,9 @@ test("등불 줄: 같은 줄의 포장마차는 서로의 번호와 손님 수�
     night: lane[0].welcome.alley.night,
   });
 
-  const seventh = await cart.enter({ name: "일곱째", room: "lane" });
+  const seventh = await cart.enter({ name: "일곱째", room: "lane-2" });
   assert.equal(seventh.room, "lane-2");
-  assert.equal(seventh.welcome.moved, true);
+  assert.equal(seventh.welcome.moved, false);
   assert.deepEqual(pick(seventh.welcome.alley, "cart", "chain", "open"), {
     cart: 2,
     chain: [at(1, 6), at(2, 1)],
@@ -1162,7 +1164,7 @@ test("포장마차 번호: 앞 포장마차가 비어도 번호는 그대로고,
   const view = (g) => pick(g.alley, "cart", "chain");
   const row = [];
   for (let n = 0; n < 6; n += 1) row.push(await cart.enter({ room: "row" }));
-  const second = await cart.enter({ room: "row" });
+  const second = await cart.enter({ room: "row-2" });
   assert.equal(second.room, "row-2");
 
   for (const g of row) g.send({ type: "bye" });
@@ -1189,7 +1191,7 @@ test("포장마차 번호: 앞 포장마차가 비어도 번호는 그대로고,
     "이름이 숫자로 끝날 뿐인 방은 그 줄의 첫 포장마차다",
   );
   for (let n = 0; n < 6; n += 1) await cart.enter({ room: "team" });
-  const spilled = await cart.enter({ room: "team" });
+  const spilled = await cart.enter({ room: "team-2" });
   assert.equal(spilled.room, "team-2");
   const joinedChain = { cart: 2, chain: [at(1, 6), at(2, 2)] };
   assert.deepEqual(view(spilled), joinedChain);
@@ -1198,10 +1200,12 @@ test("포장마차 번호: 앞 포장마차가 비어도 번호는 그대로고,
 
   const full = [];
   for (let n = 0; n < 4; n += 1) full.push(await cart.enter({ room: "team-2" }));
-  const third = await cart.enter({ room: "team-2" });
-  assert.equal(third.room, "team-3", "꽉 찬 둘째 포장마차의 초대장은 같은 줄의 다음 포장마차로 간다");
-  assert.equal(third.welcome.moved, true);
-  assert.equal(third.alley.cart, 3);
+  const refused = cart.dial({ room: "team-2" });
+  await refused.until(() => refused.closed !== null, "꽉 찬 둘째 포장마차의 거절");
+  assert.deepEqual([refused.welcome, refused.closed], [null, closeCodes.full], "꽉 찬 둘째 포장마차의 초대장은 다른 포장마차로 보내지 않는다");
+  const third = await cart.enter({ room: "team-3" });
+  assert.equal(third.welcome.moved, false);
+  assert.equal(third.alley.cart, 3, "같은 줄의 다음 이름으로 열면 셋째 포장마차다");
 });
 
 test("포장마차 번호: 서버가 다시 뜬 뒤 뒤쪽 포장마차 손님이 먼저 돌아와도 줄은 다시 이어진다", async (t) => {
@@ -1228,8 +1232,9 @@ test("포장마차 번호: 서버가 다시 뜬 뒤 뒤쪽 포장마차 손님�
     "이어진 줄에서는 옆 포장마차가 만석이라는 소식도 다시 들린다",
   );
   await cart.enter({ room: "split-2" });
-  const invited = await cart.enter({ room: "split-2" });
-  assert.equal(invited.room, "split-3", "꽉 찬 둘째 포장마차의 초대장은 새 줄을 만들지 않고 같은 줄의 빈 포장마차로 간다");
+  const invited = cart.dial({ room: "split-2" });
+  await invited.until(() => invited.closed !== null, "꽉 찬 둘째 포장마차의 거절");
+  assert.equal(invited.closed, closeCodes.full, "꽉 찬 둘째 포장마차의 초대장은 돌려보낸다");
   assert.equal(cart.rooms.stats().rooms, 3);
 });
 
@@ -1455,7 +1460,7 @@ const lineSeen = (g) => ({
 const refusedGo = (g, count = 1) =>
   g.until(() => g.events.filter((event) => event.action === "go")[count - 1], "go 거절 ×" + count);
 
-test("열두 손님이 한 포장마차에 서로 떨어져 서고, 열세 번째는 다음 포장마차로 안내된다", async (t) => {
+test("열두 손님이 한 포장마차에 서로 떨어져 서고, 정원이 열둘이면 열세 번째는 옆 포장마차로 가지 않고 돌려보내진다", async (t) => {
   const cart = await openCart(t, { ...lively, rules: { ...fast, capacity: 12 } });
   const dozen = [];
   for (let n = 0; n < 12; n += 1)
@@ -1479,9 +1484,13 @@ test("열두 손님이 한 포장마차에 서로 떨어져 서고, 열세 번�
     holdMs: 25000,
   });
 
-  const next = await cart.enter({ room: "dozen", name: "열셋째" });
-  assert.equal(next.room, "dozen-2");
-  assert.equal(next.welcome.moved, true);
+  const turned = cart.dial({ room: "dozen", name: "열셋째" });
+  await turned.until(() => turned.closed !== null, "가득 찬 포장마차의 거절");
+  assert.deepEqual([turned.welcome, turned.errors, turned.closed], [null, ["full"], closeCodes.full]);
+  while (cart.rooms.stats().sockets > 12) await sleep(10);
+  assert.deepEqual(cart.rooms.stats(), { rooms: 1, guests: 12, sockets: 12 });
+  const next = await cart.enter({ room: "dozen-2", name: "열셋째" });
+  assert.equal(next.welcome.moved, false);
   assert.deepEqual(pick(next.welcome.alley, "cart", "chain"), {
     cart: 2,
     chain: [at(1, 12), at(2, 1)],
@@ -1817,7 +1826,7 @@ const goRows = [
 test("포장마차 고르기: 꽉 찼거나 없는 포장마차, 지금 있는 포장마차, 의자가 남았는데 새로 열기는 거절되고 손님은 제자리에 있다", async (t) => {
   const cart = await openCart(t, { ...lively, rules: { ...patient, capacity: 2 }, goMs: 400 });
   const pair = [await cart.enter({ room: "few" }), await cart.enter({ room: "few" })];
-  const lone = await cart.enter({ room: "few", name: "혼자" });
+  const lone = await cart.enter({ room: "few-2", name: "혼자" });
   assert.equal(lone.room, "few-2");
   const welcomed = lone.welcome;
 
@@ -1963,7 +1972,7 @@ test("놀이: 박수와 하이파이브는 같은 포장마차의 손님에게�
   const a = await cart.enter({ room: "hand", name: "하나" });
   const b = await cart.enter({ room: "hand", name: "둘" });
   const c = await cart.enter({ room: "hand", name: "셋" });
-  const next = await cart.enter({ room: "hand", name: "옆 포장마차" });
+  const next = await cart.enter({ room: "hand-2", name: "옆 포장마차" });
   const other = await cart.enter({ room: "else", name: "다른 방" });
   assert.deepEqual([a.room, b.room, c.room, next.room, other.room], ["hand", "hand", "hand", "hand-2", "else"]);
   a.walk(0, 10);
@@ -2068,7 +2077,7 @@ test("장난 받지 않기: 다른 손님의 스냅숏에 실리고, 들어올 �
   const cart = await openCart(t, { ...lively, graceMs: 3000, rules: { ...fast, capacity: 2 } });
   const a = await cart.enter({ room: "calm", name: "조용한 손님" });
   const b = await cart.enter({ room: "calm", name: "둘" });
-  const c = await cart.enter({ room: "calm", name: "옆 포장마차", extra: { calm: true } });
+  const c = await cart.enter({ room: "calm-2", name: "옆 포장마차", extra: { calm: true } });
   assert.equal(c.room, "calm-2");
   assert.equal(c.seen().calm, true, "입장 인사에 실어 처음부터 켠다");
   assert.equal("calm" in a.seen(), false);
@@ -2132,7 +2141,7 @@ test("국자와 장난: 재촉하고, 흔들고, 뺏고, 이르고, 맞고, 꾸�
   const sitters = await seatSix(cart, "ladle");
   const heckler = await cart.enter({ room: "ladle", name: "줄 선 손님" });
   const shaker = await cart.enter({ room: "ladle", name: "선 손님" });
-  const next = await cart.enter({ room: "ladle", name: "옆 포장마차" });
+  const next = await cart.enter({ room: "ladle-2", name: "옆 포장마차" });
   const other = await cart.enter({ room: "else", name: "다른 방" });
   assert.deepEqual([heckler.room, shaker.room, next.room, other.room], ["ladle", "ladle", "ladle-2", "else"]);
   assert.deepEqual(
