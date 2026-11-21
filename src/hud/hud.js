@@ -220,6 +220,50 @@ export function createHud({
     toastTimer = setTimeout(() => $("toast").classList.remove("show", "pick"), pick ? 12000 : 2800);
   }
 
+  /**
+   * A little word that pops up over the bowl and floats off: 먹는 순간의 리듬
+   * (src/ramen/heat.js `FEEL`). `tone` "slurp" sparkles. It is felt, not read:
+   * the live region does not say it.
+   */
+  function pop(text, tone = "") {
+    const node = $("pop");
+    node.textContent = text;
+    node.className = "";
+    void node.offsetWidth;
+    node.className = `show ${tone}`.trim();
+  }
+
+  let stampTimer;
+  /**
+   * 단골 도장: the card slides in with a slot per dish (src/regular.js
+   * `stampCard`), the stamp that just landed thuds down, and it slides out
+   * again by itself or at a tap.
+   */
+  function showStamps(card) {
+    const node = $("stamps");
+    $("stamp-slots").innerHTML = card.slots
+      .map(
+        (slot) =>
+          `<li class="${slot.stamped ? "stamped" : ""}${slot.fresh ? " fresh" : ""}"><span class="seal" aria-hidden="true">${slot.stamped ? "밤비" : ""}</span><span class="dish">${slot.label}</span></li>`,
+      )
+      .join("");
+    $("stamp-caption").textContent = card.caption;
+    node.classList.toggle("full", card.full);
+    node.hidden = false;
+    node.classList.remove("in");
+    void node.offsetWidth;
+    node.classList.add("in");
+    clearTimeout(stampTimer);
+    stampTimer = setTimeout(hideStamps, 7000);
+  }
+  function hideStamps() {
+    clearTimeout(stampTimer);
+    const node = $("stamps");
+    node.classList.remove("in");
+    stampTimer = setTimeout(() => (node.hidden = true), 450);
+  }
+  $("stamps").addEventListener("click", hideStamps);
+
   game.addEventListener("click", (event) => {
     if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
   });
@@ -414,6 +458,8 @@ export function createHud({
     if ($("picture").contains(document.activeElement) && !model) focusWorld();
     if (!model) return $("picture-image").removeAttribute("src");
     $("picture-image").src = model.url;
+    $("picture-image").alt = model.alt ?? "방금 찍은 사진";
+    $("picture").setAttribute("aria-label", model.alt ?? "방금 찍은 사진");
     $("picture-keep").textContent = model.label;
     pictureLeft = 12000;
     pictureSince = null;
@@ -823,6 +869,9 @@ export function createHud({
       return calm;
     },
     toast,
+    pop,
+    showStamps,
+    hideStamps,
     setBar,
     setEmotes,
     setRing,

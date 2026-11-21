@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
 // Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival]
-// A name with _low (owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
+// A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,15 @@ const budgets = {
   props: { triangles: 60_000, megabytes: 2, texture: 1024 },
   festival: { triangles: 60_000, megabytes: 2, texture: 1024 },
 };
-const lowBudget = { triangles: 16_000, megabytes: 2, texture: 1024 };
+// The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
+const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
+const lowBudgets = {
+  alley: { triangles: 220_000, megabytes: 3, texture: 512 },
+  yatai: { triangles: 120_000, megabytes: 2, texture: 512 },
+  ramen: { triangles: 200_000, megabytes: 1.5, texture: 512 },
+  owner: lowCharacter,
+  guest: lowCharacter,
+};
 const LOW = "_low";
 
 function readGlb(path) {
@@ -219,7 +227,7 @@ function check(given) {
 
   const size = statSync(path).size / 1e6;
   const count = triangles(gltf);
-  const budget = low ? lowBudget : budgets[role];
+  const budget = low ? lowBudgets[role] : budgets[role];
   if (count > budget.triangles)
     problems.push(count + " triangles, budget " + budget.triangles);
   if (size > budget.megabytes)

@@ -65,6 +65,9 @@ function watchMarks() {
     if (!seen.enter && seen.form && enter && !enter.disabled && visible(enter)) {
       seen.enter = performance.now();
       // When each file of the first screen was in, and when each loading step began.
+      window.__measures = Object.fromEntries(
+        performance.getEntriesByType("measure").map((entry) => [entry.name, [Math.round(entry.startTime), Math.round(entry.duration)]]),
+      );
       window.__files = Object.fromEntries(
         performance
           .getEntriesByType("resource")
@@ -147,7 +150,7 @@ async function profileOnce(browser, url, n) {
   await page.waitForFunction(() => window.__marked?.walk, null, { timeout: 60000, polling: 100 });
   step("walking");
   const tier = await page.evaluate(() => window.__game.quality);
-  const steps = await page.evaluate(() => ({ files: window.__files, stages: window.__stages }));
+  const steps = await page.evaluate(() => ({ files: window.__files, stages: window.__stages, measures: window.__measures }));
   // What the next minute brings in, once the guest is walking.
   await page.waitForTimeout(Number(process.env.LINGER_MS ?? 10000));
   const run = {
@@ -158,6 +161,7 @@ async function profileOnce(browser, url, n) {
     walk: marks.walk,
     modelsInMs: steps.files,
     stagesMs: steps.stages,
+    stepsMs: steps.measures,
     afterWalkMb: Math.round(received() / 1e4) / 100,
     afterWalkFiles: byFile(),
   };

@@ -3,6 +3,12 @@
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const raised = (rect, by) => ({ left: rect.left, right: rect.right, top: rect.top - by, bottom: rect.bottom - by });
 
+/** The word a name tag carries after the name of a guest the server seats itself (regulars.js), or null. */
+export const regularMark = (guest) => (guest?.regular ? "단골" : null);
+
+/** How many people a list of guests holds: the regulars are not counted where a cart says how many guests it has. */
+export const peopleIn = (guests = []) => guests.filter((guest) => !guest.regular).length;
+
 /** Pixels between a name and the one it stepped over. */
 export const TAG_GAP = 4;
 

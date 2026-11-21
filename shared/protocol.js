@@ -9,6 +9,9 @@ import { readVisit } from "./visit.js";
 
 export { phrases, guestActions };
 
+/** How a bite was taken, besides a plain one: blown on first, or a big slurp in the sweet spot (src/ramen/heat.js). */
+export const biteHows = Object.freeze(["blow", "slurp"]);
+
 export const protocolVersion = 1;
 export const tickHz = 12;
 export const roomPath = "/room";
@@ -103,6 +106,8 @@ export function cleanLook(value, seed) {
     scarf: scarves.includes(value?.scarf)
       ? value.scarf
       : scarves[(h >>> 8) % scarves.length],
+    // 단골 도장: a guest whose stamp card is full wears a ★ on the name tag.
+    ...(value?.star === true ? { star: true } : {}),
   };
 }
 
@@ -193,6 +198,8 @@ const parsers = {
       if (!dishIds.includes(raw.dish)) return bad("dish");
       msg.dish = raw.dish;
     }
+    // Only a known word: anything else is a plain bite, never a refusal.
+    if (raw.action === "eat" && biteHows.includes(raw.how)) msg.how = raw.how;
     return ok(msg);
   },
 
@@ -243,6 +250,11 @@ const parsers = {
     return typeof raw.on === "boolean"
       ? ok({ type: "calm", on: raw.on })
       : bad("calm");
+  },
+
+  /** 단골 도장: the stamp card has just filled. It only ever turns the ★ on. */
+  star() {
+    return ok({ type: "star" });
   },
 
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
@@ -358,6 +370,7 @@ export const inputFor = {
   }),
   answer: (msg, id) => ({ type: "answer", id, n: msg.n, yes: msg.yes, pick: msg.pick }),
   calm: (msg, id) => ({ type: "calm", id, on: msg.on }),
+  star: (msg, id) => ({ type: "star", id }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -365,6 +378,7 @@ export const inputFor = {
     action: msg.action,
     stool: msg.stool,
     dish: msg.dish,
+    ...(msg.how ? { how: msg.how } : {}),
   }),
   say: (msg, id) =>
     msg.text === undefined
@@ -503,6 +517,7 @@ export const toServer = {
       ? { type: "answer", n, yes: reply }
       : { type: "answer", n, pick: reply },
   calm: (on) => ({ type: "calm", on }),
+  star: () => ({ type: "star" }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */

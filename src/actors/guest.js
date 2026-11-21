@@ -13,6 +13,7 @@ import {
   steering,
 } from "../present/gaze.js";
 import { speechSeconds } from "../present/speech.js";
+import { regularMark } from "../present/tags.js";
 import { BITE_TIMING, GUEST_EVENT_CLIP, SEATED, guestBaseClip } from "../present/tables.js";
 import { createAnimator } from "./animator.js";
 import { createRig, headBearing, releaseHead, turnHead } from "./rig.js";
@@ -65,7 +66,7 @@ export function createGuestActor({ guest, model, ctx }) {
     loops: contract.clips.guest,
     label,
   });
-  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, affiliationLabel(guest.aff));
+  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, affiliationLabel(guest.aff), regularMark(guest));
   const breath = ctx.steam.emitter({
     parent: rig.sockets.socket_mouth,
     kind: "breath",
@@ -538,7 +539,9 @@ export function createGuestActor({ guest, model, ctx }) {
       const content =
         animator.state.shot === "satisfied" ||
         (animator.state.shot === null && guestNow.visit.phase === "finished");
-      const happy = Math.max(content ? 1 : 0, face?.smile ?? 0);
+      // A big slurp in the sweet spot smiles from the mouthful to a moment after the swallow.
+      const slurped = bite?.how === "slurp" && bite.time > bite.timing.mouth ? 1 : 0;
+      const happy = Math.max(content ? 1 : 0, face?.smile ?? 0, slurped);
       smile += (happy - smile) * Math.min(1, dt * 4);
       rig.setMorph("smile", smile);
 
@@ -588,7 +591,9 @@ export function createGuestActor({ guest, model, ctx }) {
       }
       if (event.kind === "bite") {
         const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;
-        bite = { time: 0, timing, remaining: event.remaining, sip: Boolean(event.sip) };
+        bite = { time: 0, timing, remaining: event.remaining, sip: Boolean(event.sip), how: event.how ?? null };
+        // 먹는 순간의 리듬 (src/ramen/heat.js): a blown bite puffs the steam off the bowl as it begins.
+        if (bite.how === "blow") env.bowl?.puff?.(1.2);
         if (lift && env.bowl) {
           Promise.resolve(
             lift.play({
