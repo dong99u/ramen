@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAnalytics, eventsFor, hiddenProps, isTeam, mealAfter, wantsTracking } from "../src/analytics.js";
+import {
+  HUMAN_VISIBLE_MS,
+  createAnalytics,
+  eventsFor,
+  hiddenProps,
+  isTeam,
+  mealAfter,
+  wantsTracking,
+  whenHuman,
+} from "../src/analytics.js";
 
 const me = "me";
 const view = { guests: 3, meal: null };
@@ -226,4 +235,155 @@ test("a page left during loading says how far the bar was, and one left at the c
     ms: 90000,
     seen: true,
   });
+});
+
+function memoryStore() {
+  const kept = new Map();
+  return {
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
+}
+
+test("a check room or a forced ?track marks the browser as ours, unless ?team=0 says not", () => {
+  const store = memoryStore();
+  assert.equal(isTeam({ search: "?room=phlive2", store: () => store }), true);
+  assert.equal(isTeam({ search: "", store: () => store }), true);
+  const other = memoryStore();
+  assert.equal(isTeam({ search: "?track=1", store: () => other }), true);
+  const tv = memoryStore();
+  assert.equal(isTeam({ search: "?room=tv-restore&team=0", store: () => tv }), false);
+  assert.equal(isTeam({ search: "?room=A1B2", store: () => memoryStore() }), false);
+});
+
+/** A window and document that only hold listeners, for whenHuman. */
+function fakePage({ hidden = false } = {}) {
+  const on = new Map();
+  const target = {
+    addEventListener: (type, fn) => on.set(type, fn),
+    removeEventListener: (type) => on.delete(type),
+  };
+  const doc = { ...target, hidden };
+  let clock = 0;
+  const timers = [];
+  return {
+    win: target,
+    doc,
+    on,
+    now: () => clock,
+    after(ms, fn) {
+      const timer = { at: clock + ms, fn };
+      timers.push(timer);
+      return () => timers.splice(timers.indexOf(timer), 1);
+    },
+    tick(ms) {
+      clock += ms;
+      for (const timer of timers.filter((t) => t.at <= clock)) timer.fn();
+    },
+    show(isHidden) {
+      doc.hidden = isHidden;
+      on.get("visibilitychange")?.();
+    },
+  };
+}
+
+test("a real tap shows a person at once, and the browser remembers it", async () => {
+  const page = fakePage();
+  const store = memoryStore();
+  const shown = whenHuman({ ...page, store: () => store });
+  page.on.get("pointerdown")({ isTrusted: false });
+  page.on.get("pointerdown")({ isTrusted: true });
+  assert.equal(await shown, "input");
+  assert.equal(page.on.size, 0);
+  assert.equal(await whenHuman({ ...fakePage(), store: () => store }), "before");
+});
+
+test("ten seconds in view counts as a person, and time in the background does not", async () => {
+  const page = fakePage();
+  let how = null;
+  whenHuman({ ...page, store: () => memoryStore() }).then((h) => (how = h));
+  page.tick(6000);
+  page.show(true);
+  page.tick(60000);
+  await Promise.resolve();
+  assert.equal(how, null);
+  page.show(false);
+  page.tick(3999);
+  await Promise.resolve();
+  assert.equal(how, null);
+  page.tick(1);
+  await Promise.resolve();
+  assert.equal(how, "time");
+});
+
+test("a page that closes within seconds, untouched, never shows a person", async () => {
+  const page = fakePage();
+  let how = null;
+  whenHuman({ ...page, store: () => memoryStore() }).then((h) => (how = h));
+  page.tick(HUMAN_VISIBLE_MS - 1);
+  await Promise.resolve();
+  assert.equal(how, null);
+});
+
+test("nothing is sent before the visit shows a person, then everything goes in order", async () => {
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const { default: posthog } = await import("posthog-js");
+  const sent = [];
+  let config = null;
+  posthog.init = (_key, options) => (config = options);
+  posthog.capture = (name) => sent.push([name]);
+  const analytics = createAnalytics({ enabled: true, team: true, human: () => gate });
+  const loading = analytics.load();
+  analytics.capture("alley_loaded", { load_ms: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  analytics.capture("entered", {});
+  assert.deepEqual(sent, []);
+  open("input");
+  await loading;
+  assert.deepEqual(sent, [["alley_loaded"], ["entered"]]);
+  const stamped = config.before_send({ event: "$pageview", properties: { $host: "bambiramen.com" } });
+  assert.deepEqual(stamped.properties, { $host: "bambiramen.com", human: "input", team: true });
+  assert.equal(config.before_send(null), null);
+});
+
+test("a page that goes out of view waits for a person like every event, and still goes by beacon", async () => {
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const { default: posthog } = await import("posthog-js");
+  const sent = [];
+  posthog.init = () => {};
+  posthog.capture = (name, props, options) => sent.push([name, props, options]);
+  const listeners = new Map();
+  const doc = {
+    hidden: false,
+    getElementById: () => ({ getAttribute: () => "40" }),
+    addEventListener: (type, fn) => listeners.set(type, fn),
+  };
+  const was = { document: globalThis.document, addEventListener: globalThis.addEventListener };
+  globalThis.document = doc;
+  globalThis.addEventListener = (type, fn) => listeners.set(`window:${type}`, fn);
+  try {
+    const analytics = createAnalytics({ enabled: true, human: () => gate });
+    const loading = analytics.load();
+    doc.hidden = true;
+    listeners.get("visibilitychange")();
+    listeners.get("window:pagehide")();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(sent, []);
+    open("time");
+    await loading;
+    assert.equal(sent.length, 1, "hidden then closed is one page_hidden");
+    const [name, props, options] = sent[0];
+    assert.equal(name, "page_hidden");
+    assert.equal(props.stage, "loading");
+    assert.equal(props.progress, 40);
+    assert.deepEqual(options, { transport: "sendBeacon", send_instantly: true });
+  } finally {
+    for (const [key, value] of Object.entries(was)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
 });
