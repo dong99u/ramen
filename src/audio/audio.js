@@ -251,6 +251,16 @@ export function createAudio({ base = "/", onState } = {}) {
    * Two notes of a small bell, for the guest whose stool has come free. It is
    * made here instead of recorded, so it never waits for a download.
    */
+  /**
+   * A sound made on the spot (src/audio/fireworks-sound.js): `build(context,
+   * output, when, options)` schedules it `delay` seconds from now. False when nothing can sound.
+   */
+  function voice(build, { delay = 0, ...options } = {}) {
+    if (!unlocked || muted || disposed || context.state !== "running") return false;
+    build(context, master, context.currentTime + Math.max(0, delay), options);
+    return true;
+  }
+
   function chime() {
     if (!unlocked || muted || disposed || context.state !== "running") return;
     const start = context.currentTime + 0.02;
@@ -316,6 +326,7 @@ export function createAudio({ base = "/", onState } = {}) {
     unlock,
     play,
     chime,
+    voice,
     duck,
     get muted() {
       return muted;
