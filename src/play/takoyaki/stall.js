@@ -393,8 +393,8 @@ export function mountStall(ctx) {
       if (!trays.has(id)) trays.set(id, makeTray());
       const tray = trays.get(id);
       tray.pending = tray.pending.filter((ball) => ball.until > vendor.clock);
-      const owned = guest?.hold === "tako" && guest.tako > 0 ? guest.tako : 0;
-      const shown = tray.pending.length ? Math.min(...tray.pending.map((ball) => ball.left)) + 1 : owned;
+      const inTray = guest?.hold === "tako" && guest.tako > 0 ? guest.tako : 0;
+      const shown = tray.pending.length ? Math.min(...tray.pending.map((ball) => ball.left)) + 1 : inTray;
       tray.shown = Math.min(SLOTS.length, shown);
       tray.balls.count = tray.shown;
       const handing = tray.handed === null ? Infinity : vendor.clock - tray.handed;
@@ -601,10 +601,10 @@ export function mountStall(ctx) {
 }
 
 /**
- * The vendor, from `body`: the model of guest_<body> once it is read,
- * until then a body that is (assets/lazy.js `bodyModel`). He moves with the owner's clips, their turns only (the
- * bones are named alike; their lengths are his own), and wears a headband
- * on the head bone.
+ * The vendor in `model`: guest_b's once it is read, until then a body that
+ * is (assets/lazy.js `bodyModel`). He moves with the owner's clips, their
+ * turns only (the bones are named alike; their lengths are his own), and
+ * wears a headband on the head bone.
  */
 function makeVendor(ctx, model, owned) {
   const label = "타코야키 가게 사람";
