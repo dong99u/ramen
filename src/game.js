@@ -56,6 +56,7 @@ import {
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
+import { peopleIn } from "./present/tags.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -821,7 +822,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
     reconcile();
-    hud.setGuests(state.guests.length, status);
+    hud.setGuests(peopleIn(state.guests), status);
     hud.setLine(lineOf(state, client?.id).count);
   }
 
@@ -1346,7 +1347,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
       status = next;
-      hud.setGuests(snapshot?.guests.length ?? 1, status);
+      hud.setGuests(snapshot ? peopleIn(snapshot.guests) : 1, status);
     });
     client.on("state", onState);
     client.on("event", onEvent);

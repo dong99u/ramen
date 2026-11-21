@@ -19,10 +19,26 @@ const fromRoom = {
   finished: (event) => ["ate", { dish: event.dish }],
   waited: (event) => ["queued", { place: event.place }],
   unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
-  played: (event) => ["played", { play: event.play, with_other: Boolean(event.to) }],
+  played: (event, view) => [
+    "played",
+    {
+      play: event.play,
+      with_other: Boolean(event.to),
+      ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
+    },
+  ],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
 };
+
+/**
+ * What a page counts of the cart: the people in it, never the regulars the
+ * server seats itself (regulars.js), and which guests those regulars are.
+ */
+export function viewOf(guests = []) {
+  const regulars = new Set(guests.filter((guest) => guest.regular).map((guest) => guest.id));
+  return { guests: guests.length - regulars.size || 1, regulars };
+}
 
 /** The analytics event a room event makes for the guest `myId`, or null. */
 export function eventFor(event, myId, view) {
@@ -273,7 +289,7 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
     /** Follows one room connection: this guest's own events, and the moments it drops. */
     watch(client) {
       client.on("event", (event) => {
-        const made = eventFor(event, client.id, { guests: client.state?.guests.length ?? 1 });
+        const made = eventFor(event, client.id, viewOf(client.state?.guests));
         if (made) capture(...made);
       });
       client.on("status", (status) => {

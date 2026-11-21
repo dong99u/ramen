@@ -5,6 +5,7 @@ import {
   createAnalytics,
   eventFor,
   isTeam,
+  viewOf,
   wantsTracking,
   whenHuman,
 } from "../src/analytics.js";
@@ -28,8 +29,27 @@ test("a guest's own visit becomes the funnel's steps", () => {
   ]);
   assert.deepEqual(eventFor({ kind: "played", id: me, play: "highfive", to: "you" }, me, view), [
     "played",
-    { play: "highfive", with_other: true },
+    { play: "highfive", with_other: true, with_regular: false },
   ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "clap" }, me, view), [
+    "played",
+    { play: "clap", with_other: false },
+  ]);
+});
+
+test("단골은 손님 수에 들지 않고, 단골과 논 것은 그렇게 적힌다", () => {
+  const guests = [{ id: me }, { id: "you" }, { id: "taxi", regular: true }, { id: "nurse", regular: true }];
+  const cart = viewOf(guests);
+  assert.equal(cart.guests, 2);
+  assert.deepEqual(eventFor({ kind: "joined", id: me, carried: false }, me, cart), [
+    "joined_cart",
+    { others: 1, carried: false },
+  ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "steal", to: "taxi" }, me, cart), [
+    "played",
+    { play: "steal", with_other: true, with_regular: true },
+  ]);
+  assert.equal(viewOf(undefined).guests, 1);
 });
 
 test("someone else's events are not this guest's to report", () => {
