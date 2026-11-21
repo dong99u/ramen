@@ -556,6 +556,7 @@ const guestActs = {
         ...order(guest),
         remaining,
         sip: remaining === 0,
+        ...(input.how ? { how: input.how } : {}),
       });
       if (remaining === 0)
         emit(events, "finished", guest.id, room.now, order(guest));

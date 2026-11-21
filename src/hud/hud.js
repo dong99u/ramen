@@ -149,6 +149,19 @@ export function createHud({
     toastTimer = setTimeout(() => $("toast").classList.remove("show", "pick"), pick ? 12000 : 2800);
   }
 
+  /**
+   * A little word that pops up over the bowl and floats off: 먹는 순간의 리듬
+   * (src/ramen/heat.js `FEEL`). `tone` "slurp" sparkles. It is felt, not read:
+   * the live region does not say it.
+   */
+  function pop(text, tone = "") {
+    const node = $("pop");
+    node.textContent = text;
+    node.className = "";
+    void node.offsetWidth;
+    node.className = `show ${tone}`.trim();
+  }
+
   game.addEventListener("click", (event) => {
     if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
   });
@@ -709,6 +722,7 @@ export function createHud({
       return calm;
     },
     toast,
+    pop,
     setBar,
     setEmotes,
     setRing,

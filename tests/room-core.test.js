@@ -393,6 +393,19 @@ test("한 입은 2.4초에 한 번만, 마지막 한 입은 국물 마시기다"
   assert.equal(bites.at(-1).kind, "finished");
 });
 
+test("먹는 순간의 리듬: 분 한입과 후루룩은 한입 소식에 실려 모두에게 가고, 한입은 똑같이 센다", () => {
+  const c = cart();
+  c.serve("ha");
+  const [blown] = c.act("ha", "eat", { how: "blow" });
+  assert.equal(blown.how, "blow");
+  const [slurp] = c.act("ha", "eat", { how: "slurp" }, 2400);
+  assert.equal(slurp.how, "slurp");
+  const [plain] = c.act("ha", "eat", {}, 2400);
+  assert.equal("how" in plain, false, "그냥 한입에는 아무것도 붙지 않는다");
+  assert.deepEqual([blown, slurp, plain].map((event) => event.remaining), [4, 3, 2]);
+  assert.equal(c.act("ha", "eat", { how: "slurp" }, 100)[0].reason, "tooSoon", "후루룩도 2.4초를 기다린다");
+});
+
 const standingCases = {
   menu(c) {
     c.arrive("ha", 2);

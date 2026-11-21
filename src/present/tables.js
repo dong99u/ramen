@@ -710,10 +710,15 @@ const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0 };
 /** Metres from the cart beyond which a guest is still out in the alley. */
 const FAR = 7;
 
+/** What the bar says of the bowl's heat band (src/ramen/heat.js `band`), after how many bites are left. */
+const HEAT_WORD = { hot: " · 아직 뜨거워요", sweet: " · 지금 딱 좋아요" };
+
 /**
  * The contextual action bar. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
- *         ownerStage, line, callSeconds, asked, touch }
+ *         ownerStage, line, callSeconds, asked, touch, heat, blowing }
+ * `heat` is the band of the guest's own bowl and `blowing` true while a hot
+ * press blows on the noodles before the bite goes (src/ramen/heat.js).
  * `touch` is true where the guest walks with the on-screen stick.
  * ownerStage is set only while the owner works on this guest's order. `line` is
  * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
@@ -832,13 +837,15 @@ export function actionBar(view) {
   if (phase === "served")
     return {
       status: dish?.name ?? "라멘",
-      detail: `남은 ${me.visit.remaining}입`,
+      detail: `남은 ${me.visit.remaining}입${HEAT_WORD[view.heat] ?? ""}`,
       remaining: me.visit.remaining,
       actions: [
         {
           id: "eat",
           ...key(
-            view.eating
+            view.blowing
+              ? "후후 부는 중…"
+              : view.eating
               ? "맛보는 중…"
               : me.visit.remaining === 1
                 ? "국물까지 마시기"
