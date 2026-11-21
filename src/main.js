@@ -1,10 +1,12 @@
 import "./style.css";
 import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
+import { publicNumber } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
+import { firstModels } from "./assets/lazy.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
 import { createAudio } from "./audio/audio.js";
-import { DEFAULT_ROOM } from "./config.js";
+import { DEFAULT_ROOM, contract } from "./config.js";
 import { installDebug } from "./debug.js";
 import { createEngine } from "./engine/renderer.js";
 import {
@@ -18,6 +20,7 @@ import {
 } from "./engine/quality.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud/hud.js";
+import { serverRows, turnedAway } from "./present/tables.js";
 
 const bootAt = performance.now();
 const params = new URLSearchParams(location.search);
@@ -32,6 +35,7 @@ const analytics = createAnalytics({
   }),
 });
 analytics.load();
+const bootNote = analytics.trackBoot({ store: () => localStorage, phone: isPhone() });
 const base = import.meta.env.BASE_URL ?? "/";
 const audio = createAudio({ base, onState: () => renderSound() });
 let game = null;
@@ -51,7 +55,40 @@ function roomFor(typed) {
 }
 
 const room = roomFor(params.get("room"));
+/** A link to a private cart is the cart it invites to; a link to a public one only picks that one in the list. */
+const invite = params.has("room") && !publicNumber(room) ? room : null;
+const linked = params.has("room") && publicNumber(room) ? room : null;
 const boot = { stage: "loading", error: null };
+
+/** GET /carts of the room server: the page's own, or the one `?server=` points at. */
+function cartsAddress() {
+  const server = params.get("server");
+  const url = new URL(server ?? "/carts", location.href);
+  if (!server) return url.href;
+  url.protocol = { "wss:": "https:", "ws:": "http:" }[url.protocol] ?? url.protocol;
+  url.pathname = "/carts";
+  url.search = "";
+  return url.href;
+}
+
+/** 서버 고르기: the start card's list, fetched every few seconds while the card is up. */
+const CARTS_EVERY_MS = 3000;
+let cartsTimer = null;
+async function refreshCarts() {
+  let carts = null;
+  try {
+    const response = await fetch(cartsAddress(), { cache: "no-store" });
+    if (response.ok) carts = (await response.json()).carts ?? null;
+  } catch {}
+  hud.setServers(serverRows({ carts, invite, chosen: hud.chosenServer ?? linked, fallback: DEFAULT_ROOM }));
+}
+function watchCarts(on) {
+  clearInterval(cartsTimer);
+  cartsTimer = null;
+  if (!on) return;
+  refreshCarts();
+  cartsTimer = setInterval(refreshCarts, CARTS_EVERY_MS);
+}
 
 function copyByHand(text) {
   const field = document.createElement("textarea");
@@ -73,11 +110,25 @@ const hud = createHud({
   onLook(look) {
     game?.setPreview(look);
   },
-  async onStart({ name, look }) {
+  async onStart({ name, look, room: picked }) {
     if (!muted) audio.unlock().then(renderSound);
-    game.start({ name, look, room, url: params.get("server") ?? undefined, calm: hud.calm });
+    const code = picked ?? room;
+    watchCarts(false);
+    game.start({
+      name,
+      look,
+      room: code,
+      url: params.get("server") ?? undefined,
+      calm: hud.calm,
+      // The cart filled up before the guest got to its door: back to the list, which says so.
+      onFull() {
+        boot.stage = "start";
+        hud.showStart({ message: turnedAway(code, publicNumber(code)) });
+        watchCarts(true);
+      },
+    });
     analytics.watch(game.client);
-    analytics.capture("entered", { invited: params.has("room"), calm: hud.calm });
+    analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm });
     boot.stage = "play";
     renderSound();
   },
@@ -213,6 +264,32 @@ function megabytes(bytes) {
 const loadProps = () =>
   loadModels({ base, tier: engine.tier, only: ["props"] }).then((loaded) => loaded.props);
 
+/**
+ * A model the first screen did not wait for, read when something first needs
+ * it (a guest's body as they come into the room or are picked on the card)
+ * and kept in `models`. Each is in flight once.
+ */
+const reading = new Map();
+function loadModel(name) {
+  if (models[name]) return Promise.resolve(models[name]);
+  if (!reading.has(name))
+    reading.set(
+      name,
+      loadModels({ base, tier: filesFor(engine.tier), only: [name] }).then(
+        (loaded) => {
+          reading.delete(name);
+          models[name] = loaded[name];
+          return loaded[name];
+        },
+        (error) => {
+          reading.delete(name);
+          throw error;
+        },
+      ),
+    );
+  return reading.get(name);
+}
+
 /** Builds the whole presentation for one tier and puts its shaders and textures on the GPU. */
 async function build(tier) {
   engine.setTier(tier);
@@ -225,6 +302,7 @@ async function build(tier) {
     modules,
     quality: tier,
     loadProps,
+    loadModel,
     track: (name, props) => analytics.capture(name, props),
   });
   built.setPreview(hud.look);
@@ -243,12 +321,18 @@ function filesFor(tier) {
 }
 
 async function main() {
+  // The card is up at once: the guest names themselves and picks a look while the alley loads behind it.
+  hud.showStart();
+  watchCarts(true);
+  const formAt = performance.now();
   hud.setLoading(0, "골목을 짓는 중…");
   const start = quality.choice === "auto" ? guessTier(engine.renderer) : quality.choice;
   models = await loadModels({
     base,
     tier: filesFor(start),
+    only: firstModels(Object.keys(contract.models), hud.look.body),
     onProgress({ fraction, loadedBytes, totalBytes, stage }) {
+      bootNote.progress(fraction);
       hud.setLoading(
         fraction * 0.92,
         stage === "parse" ? "포장마차를 세우는 중…" : "골목을 짓는 중…",
@@ -276,17 +360,24 @@ async function main() {
       hud.setLoading(0.97, "화면을 기기에 맞추는 중…");
       game.dispose();
       const loaded = models;
-      models = await loadModels({ base, tier: filesFor(result.tier), have: loaded });
+      models = await loadModels({
+        base,
+        tier: filesFor(result.tier),
+        have: loaded,
+        only: Object.keys(loaded),
+      });
       for (const name of Object.keys(loaded))
         if (models[name] !== loaded[name]) disposeModel(loaded[name]);
       game = await build(result.tier);
     }
   }
   hud.setLoading(1, "어서 오세요.");
-  hud.showStart();
+  hud.setReady();
   boot.stage = "start";
+  bootNote.finish();
   analytics.loaded({
     startedAt: bootAt,
+    formAt,
     tier: engine.tier,
     firstTier: start,
     phone: isPhone(),
@@ -327,6 +418,7 @@ main().catch((error) => {
   console.error(error);
   boot.stage = "error";
   boot.error = String(error?.message ?? error);
+  bootNote.finish();
   analytics.failed(error);
   hud.showError(
     "골목을 불러오지 못했어요.\n" + boot.error + "\n\n새로고침해 다시 시도해 주세요.",

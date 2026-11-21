@@ -33,6 +33,7 @@ export const closeCodes = Object.freeze({
   helloTimeout: 4000,
   replaced: 4001,
   bye: 4002,
+  full: 4003,
 });
 
 const { body: bodies, scarf: scarves } = contract.guestLooks;
@@ -399,6 +400,7 @@ export const publicRules = ({
   biteMs,
   sayMs,
   capacity,
+  lineMax,
   callMs,
   holdMs,
   askMs,
@@ -415,6 +417,7 @@ export const publicRules = ({
   biteMs,
   sayMs,
   capacity,
+  lineMax,
   callMs,
   holdMs,
   askMs,

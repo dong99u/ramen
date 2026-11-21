@@ -15,6 +15,8 @@ import shake from "lucide-static/icons/vibrate.svg?raw";
 import steal from "lucide-static/icons/hand-grab.svg?raw";
 import tell from "lucide-static/icons/bell-ring.svg?raw";
 import ladle from "lucide-static/icons/chef-hat.svg?raw";
+import server from "lucide-static/icons/store.svg?raw";
+import tap from "lucide-static/icons/pointer.svg?raw";
 import can from "lucide-static/icons/cup-soda.svg?raw";
 import drink from "lucide-static/icons/coffee.svg?raw";
 import cheers from "lucide-static/icons/beer.svg?raw";
@@ -40,6 +42,8 @@ export const icons = {
   steal,
   tell,
   ladle,
+  server,
+  tap,
   can,
   drink,
   cheers,

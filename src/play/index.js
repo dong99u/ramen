@@ -62,6 +62,7 @@ import rubHands from "./rub_hands.js";
 import scold from "./scold.js";
 import shake from "./shake.js";
 import steal from "./steal.js";
+import tap from "./tap.js";
 import tell from "./tell.js";
 import alley from "./alley.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
@@ -69,7 +70,7 @@ import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
 export const kinds = Object.freeze(
   Object.fromEntries(
-    [clap, bow, laugh, rubHands, highfive, heckle, shake, steal, tell, rap, scold, ...alley].map((kind) => [
+    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley].map((kind) => [
       kind.kind,
       kind,
     ]),

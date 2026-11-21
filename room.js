@@ -1,14 +1,19 @@
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
+import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, publicNumber } from "./shared/carts.js";
 import {
   createRoom,
+  defaultRules,
   keepsake,
+  lineLength,
   openStools,
   reduce,
   snapshot,
+  stoolSpots,
   trace,
 } from "./shared/room-core.js";
+import { LINE } from "./shared/line.js";
 import {
   closeCodes,
   createClockGap,
@@ -31,9 +36,9 @@ export const defaultOptions = Object.freeze({
   helloMs: 8000,
   heartbeatMs: 15000,
   maxSockets: 300,
-  maxSocketsPerAddress: 24,
-  joinBurst: undefined,
-  joinsPerSecond: 1,
+  maxSocketsPerAddress: 200,
+  joinBurst: 60,
+  joinsPerSecond: 2,
   missedEvents: 120,
   replayMs: 2500,
   messagesPerSecond: 40,
@@ -75,6 +80,16 @@ function take(bucket, burst, perSecond) {
   if (bucket.tokens < 1) return false;
   bucket.tokens -= 1;
   return true;
+}
+
+/** GET /carts: the public carts and how full each is, for the start card and anyone who asks. */
+export function answerCarts(rooms, response) {
+  response.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": "*",
+  });
+  response.end(JSON.stringify({ carts: rooms.carts() }));
 }
 
 function refuseUpgrade(socket, status, reason) {
@@ -172,13 +187,6 @@ export function attachRoom(server, options = {}) {
 
   const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
 
-  function freshCode() {
-    for (;;) {
-      const code = "yatai-" + randomText(4);
-      if (!halls.has(code)) return code;
-    }
-  }
-
   function overflowCode(code, n) {
     const suffix = "-" + n;
     return code.slice(0, limits.roomCodeLength - suffix.length) + suffix;
@@ -210,26 +218,50 @@ export function attachRoom(server, options = {}) {
     }
   }
 
+  /**
+   * The cart a guest who asks for `code` comes into, opened if nobody is in it,
+   * or null when it is full: nobody is sent on to another cart behind their back.
+   * A guest who names no cart gets the public cart `bestCart` would offer.
+   */
   function pickHall(code) {
     if (code === null) {
-      for (const hall of halls.values()) if (hall.open && hasRoom(hall)) return hall;
-      return openHall(freshCode(), true);
+      const best = bestCart(cartList());
+      return best ? pickHall(best.code) : null;
     }
-    const home = halls.get(code);
-    if (home && hasRoom(home)) return home;
-    const [root, place] = home ? [home.root, home.n] : placeOf(code);
-    const open = (home ?? halls.get(root))?.open ?? false;
-    if (!home && place > 1) return openHall(code, open, root, place);
-    for (let n = 1; ; n += 1) {
-      const name = n === 1 ? root : overflowCode(root, n);
-      const hall = halls.get(name) ?? openHall(name, open, root, n);
-      if (hall.root !== root && standsAlone(hall)) {
-        unlink(hall);
-        link(hall, root, n);
-      }
-      if (hasRoom(hall)) return hall;
-    }
+    const home = halls.get(code) ?? openCart(code);
+    return hasRoom(home) ? home : null;
   }
+
+  /** Opens the cart of a code: a public one in its place of the public chain, a private one in the chain its name says. */
+  function openCart(code) {
+    const n = publicNumber(code);
+    if (n) return openHall(code, true, PUBLIC_ROOT, n);
+    const [root, place] = placeOf(code);
+    if (root === PUBLIC_ROOT || place === 1) return openHall(code, false, code, 1);
+    return openHall(code, false, root, place);
+  }
+
+  /** The numbers of a cart that GET /carts and the start card show, for a cart nobody is in as well. */
+  function cartNumbers(code, n) {
+    const core = halls.get(code)?.core;
+    const rules = core?.rules ?? { ...defaultRules, ...config.rules };
+    const seats = core?.stools.length ?? stoolSpots.length;
+    const kept = core ? core.held.filter(Boolean).length : 0;
+    const guests = core?.guests.size ?? 0;
+    return {
+      n,
+      code,
+      seated: core ? core.stools.filter((holder) => holder !== null).length + kept : 0,
+      seats,
+      waiting: core?.waiting.length ?? 0,
+      lineMax: core ? lineLength(core) : Math.min(rules.lineMax, LINE.places),
+      guests,
+      full: guests >= rules.capacity,
+    };
+  }
+
+  /** 서버: the three public carts, in their order, whether anyone is in them or not. */
+  const cartList = () => PUBLIC_CARTS.map((code, i) => cartNumbers(code, i + 1));
 
   /** A guest of `home` could sit down in this cart at once: it has an open stool, and room for them if they are not in it yet. */
   const hasStool = (hall, home) =>
@@ -237,6 +269,8 @@ export function attachRoom(server, options = {}) {
 
   const cartsOf = (root) =>
     [...chains.get(root).values()].sort((a, b) => a.n - b.n);
+
+  const isPublic = (hall) => hall.root === PUBLIC_ROOT && publicNumber(hall.code) === hall.n;
 
   /**
    * What a cart is told about its own chain and the alley. `capacity` is what a
@@ -247,17 +281,23 @@ export function attachRoom(server, options = {}) {
     const carts = cartsOf(hall.root);
     const { night, bowls, yesterday, top } = alley.facts();
     const { stools, rules } = hall.core;
+    const entry = (n, core) => ({
+      cart: n,
+      guests: core?.guests.size ?? 0,
+      seated: core ? core.stools.filter((holder) => holder !== null).length : 0,
+      waiting: core ? core.waiting.length + core.held.filter(Boolean).length : 0,
+    });
+    // The public carts are always the same three, open or not, and a guest moves between them and opens none.
+    const open = isPublic(hall);
     return {
       cart: hall.n,
-      chain: carts.map(({ n, core }) => ({
-        cart: n,
-        guests: core.guests.size,
-        seated: core.stools.filter((holder) => holder !== null).length,
-        waiting: core.waiting.length + core.held.filter(Boolean).length,
-      })),
+      chain: open
+        ? PUBLIC_CARTS.map((code, i) => entry(i + 1, halls.get(code)?.core))
+        : carts.map(({ n, core }) => entry(n, core)),
       capacity: Math.min(stools.length, rules.capacity),
       places: rules.capacity,
-      canOpen: !carts.some((cart) => hasStool(cart, hall)),
+      ...(open ? { public: true } : null),
+      canOpen: !open && !carts.some((cart) => hasStool(cart, hall)),
       open: halls.size,
       bowls,
       yesterday,
@@ -414,6 +454,10 @@ export function attachRoom(server, options = {}) {
     )
       return resume(conn, known);
     const hall = known?.hall ?? pickHall(conn.code);
+    if (!hall) {
+      tell(conn, toClient.error("full"));
+      return conn.socket.close(closeCodes.full, "full");
+    }
     // The guest goes out and comes in again with the visit their page has; what else the room knew of them goes with them.
     const kept = known ? keepsake(hall.core, known.id) : null;
     if (known) retire(known);
@@ -483,10 +527,14 @@ export function attachRoom(server, options = {}) {
     if (wait > 0) return refuse("tooSoon", { wait });
     const here = seat.hall;
     const carts = cartsOf(here.root);
-    const there = msg.open
-      ? (carts.find((cart) => cart !== here && hasStool(cart, here)) ??
-        (hasStool(here, here) ? null : openNext(here.root, here.open)))
-      : carts.find((cart) => cart.n === msg.cart);
+    const named = isPublic(here) ? PUBLIC_CARTS[msg.cart - 1] : null;
+    if (isPublic(here) && msg.open) return refuse("full");
+    const there = named
+      ? (halls.get(named) ?? openCart(named))
+      : msg.open
+        ? (carts.find((cart) => cart !== here && hasStool(cart, here)) ??
+          (hasStool(here, here) ? null : openNext(here.root, here.open)))
+        : carts.find((cart) => cart.n === msg.cart);
     if (msg.open && !there) return refuse("free");
     if (!there) return refuse("gone", { cart: msg.cart });
     if (there === here) return refuse("here", { cart: msg.cart });
@@ -503,11 +551,7 @@ export function attachRoom(server, options = {}) {
     );
   }
 
-  const relay = (conn, msg) =>
-    feed(conn.seat.hall, {
-      ...inputFor[msg.type](msg, conn.seat.id),
-      from: conn.address,
-    });
+  const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
     hello: (conn) => tell(conn, toClient.error("already-here")),
@@ -717,6 +761,7 @@ export function attachRoom(server, options = {}) {
   server[attached] = wss;
   return Object.assign(wss, {
     shutdown,
+    carts: cartList,
     stats: () => ({
       rooms: halls.size,
       guests: seats.size,

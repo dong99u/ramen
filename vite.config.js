@@ -27,17 +27,18 @@ function requireRealAssets() {
 
 function room() {
   const attach = async (server) => {
-    if (!server) return;
-    const { attachRoom } = await import("./room.js");
-    attachRoom(server);
+    if (!server.httpServer) return;
+    const { answerCarts, attachRoom } = await import("./room.js");
+    const rooms = attachRoom(server.httpServer);
+    server.middlewares.use("/carts", (request, response) => answerCarts(rooms, response));
   };
   return {
     name: "ramen-room",
     configureServer(server) {
-      return attach(server.httpServer);
+      return attach(server);
     },
     configurePreviewServer(server) {
-      return attach(server.httpServer);
+      return attach(server);
     },
   };
 }
