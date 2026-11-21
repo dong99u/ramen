@@ -1167,6 +1167,13 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (line) hud.toast(line);
   }
 
+  const refusals = new Set();
+  /** Tells who listens (`onRefused`) what the page turned down before sending it, as the room's `refused` would. */
+  function refusedHere(action, reason, kind = null) {
+    const event = { kind: "refused", id: client?.id, action, reason, ...(kind ? { play: kind } : null), page: true };
+    for (const listener of refusals) listener(event);
+  }
+
   /** True for a play event done by a guest this viewer chose not to hear. */
   const hiddenDoer = (event) => !event.by && hidden.has(event.id);
   /** True for a `played` whose kind says its line itself, when what it tells of has happened (`report` of its stage). */
@@ -1183,6 +1190,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const target = targetId ? (snapshot?.guests.find((guest) => guest.id === targetId) ?? null) : null;
     const off = entry.available(playView(), target, pick ?? undefined);
     if (off) {
+      refusedHere("play", off.reason, kind);
       const line = playRefusal({ ...off, play: kind });
       hud.toast(line);
       hud.announce(line);
@@ -1759,6 +1767,11 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     },
     /** 놀이: a kind from the play table, at a guest's id when it has a target, with its choice when it has one. False when it was not sent. */
     play: doPlay,
+    /** Hears each `refused` the page made itself, without asking the room. Answers how to stop. */
+    onRefused(listener) {
+      refusals.add(listener);
+      return () => refusals.delete(listener);
+    },
     /** Opens the ring of actions for a guest, or closes it when it is theirs that is open. */
     pick,
     closeRing() {
@@ -1776,6 +1789,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         return;
       }
       if (yes && chewing(me())) {
+        refusedHere("answer", "bite");
         const line = playRefusal({ reason: "bite" });
         hud.toast(line);
         hud.announce(line);

@@ -76,7 +76,7 @@ const hud = createHud({
   async onStart({ name, look }) {
     if (!muted) audio.unlock().then(renderSound);
     game.start({ name, look, room, url: params.get("server") ?? undefined, calm: hud.calm });
-    analytics.watch(game.client);
+    analytics.watch(game.client, game);
     analytics.capture("entered", { invited: params.has("room"), calm: hud.calm });
     boot.stage = "play";
     renderSound();
