@@ -1,6 +1,7 @@
 import contract from "./contract.json" with { type: "json" };
 import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
+import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -104,6 +105,8 @@ export function cleanLook(value, seed) {
     scarf: scarves.includes(value?.scarf)
       ? value.scarf
       : scarves[(h >>> 8) % scarves.length],
+    // 단골 도장: a guest whose stamp card is full wears a ★ on the name tag.
+    ...(value?.star === true ? { star: true } : {}),
   };
 }
 
@@ -141,6 +144,8 @@ const parsers = {
     if (raw.adopt !== undefined && typeof raw.adopt !== "boolean")
       return bad("adopt");
     if (raw.calm !== undefined && typeof raw.calm !== "boolean") return bad("calm");
+    // 소속 is optional: anything that is not one of the campuses and classes is no 소속 at all.
+    const aff = readAffiliation(raw.aff);
     return ok({
       type: "hello",
       token: raw.token,
@@ -151,6 +156,7 @@ const parsers = {
       carry,
       adopt: raw.adopt === true,
       ...(raw.calm ? { calm: true } : {}),
+      ...(aff ? { aff } : {}),
     });
   },
 
@@ -245,6 +251,11 @@ const parsers = {
       : bad("calm");
   },
 
+  /** 단골 도장: the stamp card has just filled. It only ever turns the ★ on. */
+  star() {
+    return ok({ type: "star" });
+  },
+
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
   go(raw) {
     if (raw.open === true && raw.cart === undefined)
@@ -255,6 +266,17 @@ const parsers = {
       raw.cart >= 1 &&
       raw.cart <= limits.cartNumber;
     return known ? ok({ type: "go", open: false, cart: raw.cart }) : bad("cart");
+  },
+
+  /** 후기 판과 소원 판: a note for one board, its text cleaned as the alley keeps it, on paper of colour `tint`. */
+  note(raw) {
+    if (!NOTE.boards.includes(raw.board)) return bad("board");
+    if (typeof raw.text !== "string") return bad("text");
+    const text = cleanNote(raw.text);
+    if (!text) return bad("empty");
+    if (raw.tint !== undefined && !(Number.isInteger(raw.tint) && raw.tint >= 0 && raw.tint < NOTE.tints))
+      return bad("tint");
+    return ok({ type: "note", board: raw.board, text, tint: raw.tint ?? 0 });
   },
 
   ping(raw) {
@@ -318,6 +340,7 @@ export const inputFor = {
     at: msg.at,
     carry: msg.carry,
     ...(msg.calm ? { calm: true } : {}),
+    ...(msg.aff ? { aff: msg.aff } : {}),
   }),
   move: (msg, id, at) => ({
     type: "move",
@@ -338,6 +361,7 @@ export const inputFor = {
   }),
   answer: (msg, id) => ({ type: "answer", id, n: msg.n, yes: msg.yes, pick: msg.pick }),
   calm: (msg, id) => ({ type: "calm", id, on: msg.on }),
+  star: (msg, id) => ({ type: "star", id }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -440,11 +464,14 @@ export const toClient = {
   alley: (alley) => ({ type: "alley", alley }),
   event: (event) => ({ type: "event", event }),
   pong: (t, serverTime) => ({ type: "pong", t, serverTime }),
+  /** A note was put up on a board of the alley, or taken down: told to every cart, since the boards are the alley's. */
+  note: (note) => ({ type: "note", note }),
+  unnote: (id) => ({ type: "unnote", id }),
   error: (code) => ({ type: "error", code }),
 };
 
 export const toServer = {
-  hello: ({ name, look, token, id, at, carry, adopt, calm }) => ({
+  hello: ({ name, look, token, id, at, carry, adopt, calm, aff }) => ({
     type: "hello",
     v: protocolVersion,
     name,
@@ -455,6 +482,7 @@ export const toServer = {
     ...(carry ? { carry } : {}),
     ...(adopt ? { adopt } : {}),
     ...(calm ? { calm: true } : {}),
+    ...(aff ? { aff } : {}),
   }),
   move: ({ x, z, yaw, moving, running, t }) => ({
     type: "move",
@@ -478,6 +506,7 @@ export const toServer = {
       ? { type: "answer", n, yes: reply }
       : { type: "answer", n, pick: reply },
   calm: (on) => ({ type: "calm", on }),
+  star: () => ({ type: "star" }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */
@@ -485,6 +514,7 @@ export const toServer = {
     typeof said === "string" ? { type: "say", text: said } : { type: "say", phrase: said },
   /** `{ cart: 2 }` for that cart of the chain, `{ open: true }` for one with a stool to sit on. */
   go: ({ cart, open }) => (open ? { type: "go", open: true } : { type: "go", cart }),
+  note: (board, text, tint = 0) => ({ type: "note", board, text, tint }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

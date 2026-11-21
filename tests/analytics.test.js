@@ -7,9 +7,12 @@ import {
   hiddenProps,
   isTeam,
   mealAfter,
+  viewOf,
+  receiptEvent,
   wantsTracking,
   whenHuman,
 } from "../src/analytics.js";
+import { receiptOf } from "../src/receipt.js";
 
 const me = "me";
 const view = { guests: 3, meal: null };
@@ -36,7 +39,7 @@ test("a guest's own visit becomes the funnel's steps", () => {
   ]);
   assert.deepEqual(eventFor({ kind: "played", id: me, play: "shake", to: "you" }, me, view), [
     "played",
-    { play: "shake", with_other: true },
+    { play: "shake", with_other: true, with_regular: false },
   ]);
   assert.deepEqual(eventFor({ kind: "played", id: me, play: "clap" }, me, view), [
     "played",
@@ -46,7 +49,7 @@ test("a guest's own visit becomes the funnel's steps", () => {
 
 test("a request this guest made ends in a yes when it is played, or in why not", () => {
   assert.deepEqual(eventsFor({ kind: "played", id: me, play: "highfive", to: "you" }, me, view), [
-    ["played", { play: "highfive", with_other: true }],
+    ["played", { play: "highfive", with_other: true, with_regular: false }],
     ["request_ended", { play: "highfive", role: "asker", answer: "yes" }],
   ]);
   for (const why of ["no", "expired", "left", "far"])
@@ -131,6 +134,28 @@ test("standing up says how far the meal had come and who made them", () => {
     ["stood_up", { meal: "eaten", by: "owner", why: "done" }],
   ]);
   assert.equal(meal, null);
+});
+
+test("단골은 손님 수에 들지 않고, 단골과 논 것은 그렇게 적힌다", () => {
+  const guests = [{ id: me }, { id: "you" }, { id: "taxi", regular: true }, { id: "nurse", regular: true }];
+  const cart = viewOf(guests);
+  assert.equal(cart.guests, 2);
+  assert.deepEqual(eventFor({ kind: "joined", id: me, carried: false }, me, cart), [
+    "joined_cart",
+    { others: 1, carried: false },
+  ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "steal", to: "taxi" }, me, cart), [
+    "played",
+    { play: "steal", with_other: true, with_regular: true },
+  ]);
+  assert.equal(viewOf(undefined).guests, 1);
+});
+
+test("a note put up is counted by board and bowls, never by what it says", () => {
+  const made = eventFor({ kind: "noted", id: me, board: "review", bowls: 3, note: "abcdefgh", text: "너무 맛있어요" }, me, view);
+  assert.deepEqual(made, ["note_written", { board: "review", bowls: 3 }]);
+  assert.deepEqual(eventFor({ kind: "noted", id: me, board: "ema", bowls: 0 }, me, view), ["note_written", { board: "ema", bowls: 0 }]);
+  assert.equal(eventFor({ kind: "noted", id: "you", board: "ema" }, me, view), null);
 });
 
 test("someone else's events are not this guest's to report", () => {
@@ -235,6 +260,16 @@ test("a page left during loading says how far the bar was, and one left at the c
     ms: 90000,
     seen: true,
   });
+});
+
+test("영수증 카드: 보여 줬을 때와 건넸을 때를 세고, 옆자리 이름은 보내지 않는다", () => {
+  const receipt = receiptOf({ at: new Date(2026, 10, 21, 21), sky: null, bowls: ["miso"], bites: 5, neighbours: ["민지"], stamps: 2 });
+  const shown = receiptEvent("shown", { receipt });
+  assert.deepEqual(shown, ["receipt_shown", { bowls: 1, bites: 5, neighbours: 1, stamps: 2 }]);
+  assert.equal(JSON.stringify(shown).includes("민지"), false);
+  assert.deepEqual(receiptEvent("shared", { via: "share" }), ["receipt_shared", { via: "share" }]);
+  assert.deepEqual(receiptEvent("shared", { via: "download" }), ["receipt_shared", { via: "download" }]);
+  assert.equal(receiptEvent("other"), null);
 });
 
 function memoryStore() {

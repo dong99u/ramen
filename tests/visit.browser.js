@@ -32,6 +32,7 @@
 //   RAMEN_URL=https://host   test a server that is already running, in its own room
 //   RAMEN_ONLY=ladle         only 국자와 깽판, for a quick look at that part
 //   RAMEN_ONLY=join          only the cart where 국자와 깽판 meets 골목
+//   RAMEN_ONLY=festival      only 축제: the review wall, the ema board and the omikuji
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -97,7 +98,7 @@ const servers = [];
 /** A game server of our own with these rules, on a port it picks. `address()` resolves to where it listens. */
 function startServer(rules) {
   const child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules), ROOM_REGULARS: "0" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   servers.push(child);
@@ -226,7 +227,7 @@ async function openGuest(label, options, { stallAudio = false, meterAudio = fals
   return page;
 }
 
-async function enter(page, name, body, scarf) {
+async function enter(page, name, body, scarf, { aff = null, shoot = null } = {}) {
   await until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, {
     timeout: 90000,
     what: "loading",
@@ -254,7 +255,7 @@ async function enter(page, name, body, scarf) {
     firstModels(Object.keys(contract.models), ownBody[0].slice("/models/guest_".length, -".glb".length))
       .map((name) => contract.models[name])
       .sort(),
-    "첫 화면에는 골목, 포장마차, 사장님, 라멘과 내 몸만 받고(낮은 화질은 가벼운 판), 다른 몸과 소품은 아직 받지 않아야 한다",
+    "첫 화면에는 골목, 포장마차, 축제 자리, 사장님, 라멘과 내 몸만 받고(낮은 화질은 가벼운 판), 다른 몸과 소품은 아직 받지 않아야 한다",
   );
   // The invite link's cart is picked, above the three public carts.
   await until(page, () => document.querySelectorAll("#servers label.server").length === 4, null, { what: "서버 목록" });
@@ -267,6 +268,11 @@ async function enter(page, name, body, scarf) {
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
   await page.locator("#scarves input").nth(scarf).check({ force: true });
+  if (aff) {
+    await page.locator("#aff-campus").selectOption(aff[0]);
+    await page.locator("#aff-class").selectOption(aff[1]);
+  }
+  if (shoot) await page.screenshot({ path: `${out}${shoot}-${page.viewportSize().width > 720 ? "desktop" : "phone"}.jpg`, type: "jpeg", quality: 85 });
   await page.getByRole("button", { name: "골목으로 들어가기" }).click();
   await until(page, () => window.__game.state?.me, null, { what: "입장" });
   await page.locator("#bar").waitFor();
@@ -1455,6 +1461,196 @@ const phone = {
   hasTouch: true,
 };
 
+
+/**
+ * 축제: the boards and the shrine, on a server of their own. A guest with a 소속 eats a bowl and puts
+ * a review up from the bar; another browser sees the post-it on the cork and in the sheet. The
+ * second bowl makes the bar's 후기 남기기 say so. The phone draws an omikuji, gets the same card
+ * again, copies it, and the others see the bow; the phone hangs a wish the others see on the rack.
+ */
+async function festivalRound() {
+  const base = await startServer({ ...RULES, cookMs: 2500 }).address();
+  assert.ok(base, "축제 서버 주소를 읽지 못했다");
+  const cart = "fest-" + Math.random().toString(36).slice(2, 8);
+  const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (축제)", desktop, { address });
+  const b = await openGuest("데스크톱 B (축제)", desktop, { address });
+  const c = await openGuest("휴대폰 C (축제)", phone, { address });
+  await c.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const { stoolX, stoolZ, festival: F } = contract.world;
+  const fest = (page) => page.evaluate(() => window.__game.state.festival);
+  const sheetOf = (page) =>
+    page.evaluate(() => {
+      const sheet = document.getElementById("sheet");
+      return sheet.hidden ? null : { kind: sheet.dataset.kind, title: document.getElementById("sheet-title").textContent };
+    });
+  const atPlace = async (page, use) => {
+    await teleport(page, use.at[0], use.at[2]);
+    await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), use.yaw);
+    await settle(page);
+  };
+  /**
+   * A few steps back from a place, looking `aside` radians off its thing `at`, so the thing stands
+   * beside the guest's own body in the frame and not behind it.
+   */
+  const lookingAt = async (page, [x, , z], from, aside) => {
+    await teleport(page, from[0], from[1]);
+    await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(x - from[0], z - from[1]) + aside);
+    await settle(page);
+  };
+
+  await enter(a, "하루", "a", 1, { aff: ["서울", "3"], shoot: "40-start-affiliation" });
+  await enter(b, "동규", "c", 2);
+  await enter(c, "민지", "d", 3, { shoot: "40-start-affiliation" });
+  await everyoneSees("하루의 소속", (id) => {
+    const guest = window.__game.state.guests.find((one) => one.id === id);
+    return guest?.aff?.campus === "서울" && guest.aff.cls === 3;
+  }, a.guestId);
+  assert.equal((await state(b)).guests.find((guest) => guest.id === c.guestId).aff, undefined, "고르지 않은 손님은 소속이 없다");
+  pass("시작 카드에서 고른 소속이 같은 포장마차의 모두에게 보인다");
+
+  // A review: a bowl first, then the bar offers it.
+  const stool = 2;
+  await teleport(a, stoolX[stool], stoolZ + 0.7);
+  await game(a, (index) => window.__game.act("sit", { stool: index }), stool);
+  await until(a, (index) => window.__game.state.me.stool === index, stool, { what: "A 앉기" });
+  await game(a, () => window.__game.game.festival.open("review"));
+  await until(a, () => document.querySelector("#sheet .fest-locked:not([hidden])"), null, { what: "그릇 전의 후기 판" });
+  assert.match(await a.locator("#sheet .fest-locked").innerText(), /한 그릇을 다 비우면/);
+  await a.keyboard.press("Escape");
+  const eatUp = async (page) => {
+    await game(page, () => window.__game.act("order"));
+    await until(page, () => window.__game.state.me.visit.phase === "served", null, { what: "라멘이 나옴", timeout: 40000 });
+    await until(
+      page,
+      () => {
+        if (window.__game.state.me.visit.phase === "finished" && !window.__game.state.actors.find((x) => x.id === window.__game.state.id)?.eating) return true;
+        window.__game.act("eat");
+        return false;
+      },
+      null,
+      { what: "다 먹기", timeout: 60000 },
+    );
+  };
+  await eatUp(a);
+  await until(a, () => window.__game.state.me.bowls === 1, null, { what: "서버가 센 한 그릇" });
+  await act(a, "후기 남기기").waitFor();
+  await act(a, "후기 남기기").click();
+  await until(a, () => document.getElementById("sheet").dataset.kind === "review" && !document.getElementById("sheet").hidden, null, { what: "후기 판 열림" });
+  assert.match(await a.locator("#sheet .fest-badge").innerText(), /오늘 1그릇 비움/);
+  await a.locator("#sheet .fest-write input[type=text]").fill("너무 맛있어서 두 그릇 먹었어요");
+  await a.locator("#sheet .fest-write button[type=submit]").click();
+  await toastSays(a, "후기를 붙였어요");
+  const written = await until(a, () => window.__game.state.festival.notes.review[0], null, { what: "A의 후기" });
+  assert.deepEqual([written.text, written.bowls, written.tag], ["너무 맛있어서 두 그릇 먹었어요", 1, "서울 3반"]);
+  await a.keyboard.press("Escape");
+  await until(a, () => ![...document.querySelectorAll("#bar-actions button")].some((button) => button.dataset.act === "review"), null, {
+    what: "남긴 그릇에는 더 권하지 않는다",
+    timeout: 3000,
+  });
+  pass("한 그릇을 비운 손님이 행동 막대의 후기 남기기로 후기를 붙이고, 후기에 서버가 센 그릇과 소속이 붙는다");
+
+  // Another guest sees it on the cork and in the sheet, and can only read.
+  await lookingAt(b, F.reviewBoard.rect.centre, [-1.6, 3.2], -0.5);
+  await until(b, (id) => window.__game.state.festival.boards.review[0] === id, written.id, { what: "B의 후기 판에 붙은 쪽지" });
+  await shot(b, "41-review-board-desktop");
+  await atPlace(b, F.reviewBoard.use);
+  await act(b, "맛집 후기").waitFor();
+  await b.locator("#world").focus();
+  await b.keyboard.press("KeyE");
+  await until(b, () => document.getElementById("sheet").dataset.kind === "review" && !document.getElementById("sheet").hidden, null, { what: "B의 후기 판 열림" });
+  await b.locator("#sheet .fest-note", { hasText: "너무 맛있어서 두 그릇 먹었어요" }).waitFor();
+  assert.match(await b.locator("#sheet .fest-note").first().innerText(), /하루[\s\S]*서울 3반[\s\S]*1그릇/);
+  assert.ok(await b.locator("#sheet .fest-write").isHidden(), "그릇을 비우지 않은 손님에게는 쓰는 칸이 없다");
+  await shot(b, "42-review-sheet-desktop");
+  await b.keyboard.press("Escape");
+  await teleport(b, 1.6, 4.4);
+  await lookingAt(c, F.reviewBoard.rect.centre, [-2.0, 3.3], -0.38);
+  await until(c, (id) => window.__game.state.festival.boards.review[0] === id, written.id, { what: "C의 후기 판" });
+  await shot(c, "41-review-board-phone");
+  const tap = await game(c, () => window.__game.locate("place", { kind: "fest_review" }));
+  assert.ok(tap?.onScreen, "후기 판이 화면에 보인다");
+  await c.touchscreen.tap(tap.x, tap.y);
+  await until(c, () => document.getElementById("sheet").dataset.kind === "review" && !document.getElementById("sheet").hidden, null, { what: "판을 눌러 연 후기 판" });
+  await shot(c, "42-review-sheet-phone");
+  await c.locator("#sheet-close").click();
+  pass("다른 두 브라우저가 판의 포스트잇과 후기 판에서 같은 후기를 읽고, 판을 누르거나 E로 연다");
+
+  // The second bowl: the bar says how many.
+  await game(a, () => window.__game.act("again"));
+  await until(a, () => window.__game.state.me.visit.phase === "menu", null, { what: "한 그릇 더" });
+  await eatUp(a);
+  await until(a, () => window.__game.state.me.bowls === 2, null, { what: "두 그릇째" });
+  const second = act(a, "후기 남기기");
+  await second.waitFor();
+  assert.match(await second.innerText(), /오늘 2그릇째/);
+  assert.ok(await second.evaluate((button) => button.classList.contains("festive")), "두 그릇째부터 눈에 띈다");
+  await settle(a);
+  await shot(a, "43-second-bowl-desktop");
+  pass("두 그릇째에는 행동 막대가 오늘 2그릇째 · 후기 남기기로 권한다");
+
+  // 오미쿠지 on the phone: the box, a card, the same card again, the copy, the bow the others see.
+  await atPlace(c, F.shrine.pray);
+  await act(c, "오미쿠지 뽑기").waitFor();
+  await act(c, "오미쿠지 뽑기").click();
+  await until(c, () => document.getElementById("sheet").dataset.kind === "omikuji" && !document.getElementById("sheet").hidden, null, { what: "오미쿠지 열림" });
+  await c.getByRole("button", { name: "흔들어 뽑기" }).click();
+  await c.locator(".omikuji-card:not([hidden])").waitFor();
+  const card = await c.locator(".omikuji-card").innerText();
+  assert.match(card, /(대길|중길|소길|말길|길|흉)/);
+  assert.match(card, /행운의 메뉴[\s\S]*행운의 자리[\s\S]*번/);
+  await shot(c, "44-omikuji-phone");
+  await until(a, (id) => window.__game.events.some((e) => e.kind === "played" && e.play === "bow" && e.id === id), c.guestId, { what: "A가 C의 절을 봄" });
+  await c.getByRole("button", { name: "다시 흔들기" }).click();
+  await sleep(1400);
+  assert.equal(await c.locator(".omikuji-card").innerText(), card, "다시 흔들어도 같은 카드");
+  await c.locator(".omikuji-copy").click();
+  await toastSays(c, "운세를 복사했어요");
+  const copied = await c.evaluate(() => navigator.clipboard.readText());
+  assert.ok(copied.startsWith("[밤비 라멘 오미쿠지]") && copied.includes(card.split("\n").find((line) => /길|흉/.test(line)).trim()), copied);
+  await c.locator("#sheet-close").click();
+  await c.reload();
+  await enter(c, "민지", "d", 3);
+  await atPlace(c, F.shrine.pray);
+  await act(c, "오미쿠지 뽑기").click();
+  await c.locator(".omikuji-card:not([hidden])").waitFor();
+  assert.equal(await c.locator(".omikuji-card").innerText(), card, "다시 들어와도 오늘의 카드는 같다");
+  await c.locator("#sheet-close").click();
+  await atPlace(a, F.shrine.pray).catch(() => {});
+  pass("오미쿠지: 흔들면 카드가 나오고, 다시 흔들어도 다시 들어와도 같은 카드, 결과 복사, 다른 손님은 절하는 모습을 봄");
+
+  // 소원 판: the phone hangs a wish, the desktop sees the plaque and the list.
+  await atPlace(c, F.ema.use);
+  await act(c, "소원 걸기").click();
+  await until(c, () => document.getElementById("sheet").dataset.kind === "ema" && !document.getElementById("sheet").hidden, null, { what: "소원 판 열림" });
+  await c.locator("#sheet .fest-write input[type=text]").fill("싸피 수료하고 취업하게 해 주세요");
+  await c.locator("#sheet .fest-write button[type=submit]").click();
+  await toastSays(c, "소원을 걸었어요");
+  await c.locator("#sheet .fest-note", { hasText: "싸피 수료하고" }).waitFor();
+  await shot(c, "45-ema-sheet-phone");
+  await c.locator("#sheet-close").click();
+  const wish = await until(c, () => window.__game.state.festival.notes.ema[0], null, { what: "C의 소원" });
+  await teleport(c, 1.6, 4.4);
+  await lookingAt(b, [3.6, 0, 2.9], [3.9, 3.7], -0.6);
+  await until(b, (id) => window.__game.state.festival.boards.ema[0] === id, wish.id, { what: "B의 에마 걸이에 걸린 소원" });
+  await shot(b, "45-ema-rack-desktop");
+  await atPlace(b, F.ema.use);
+  await act(b, "소원 걸기").click();
+  await b.locator("#sheet .fest-note", { hasText: "싸피 수료하고 취업하게 해 주세요" }).waitFor();
+  await shot(b, "45-ema-sheet-desktop");
+  await b.locator("#sheet-close").click();
+  const listed = await (await fetch(base + "/festival")).json();
+  assert.deepEqual(
+    [listed.boards.review.map((note) => note.text), listed.boards.ema.map((note) => note.text)],
+    [["너무 맛있어서 두 그릇 먹었어요"], ["싸피 수료하고 취업하게 해 주세요"]],
+    "GET /festival이 두 판을 돌려준다",
+  );
+  pass("소원 판: 휴대폰이 건 소원이 데스크톱의 에마 걸이와 소원 판에 보이고, GET /festival에도 있다");
+
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "축제: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "축제: 콘솔 오류가 없어야 한다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -1463,13 +1659,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle이나 join이어야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -3666,6 +3862,9 @@ try {
     // 12. 국자와 골목 in one cart, with the pages of the part before it closed for the same reason.
     for (const page of guests.splice(0)) await page.context().close();
     await ladleInTheAlley();
+    // 13. 축제, on a fourth server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await festivalRound();
   }
 } finally {
   await finish();

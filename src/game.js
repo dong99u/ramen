@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
@@ -15,6 +16,8 @@ import { createDirector } from "./camera/director.js";
 import { createEnvironment } from "./engine/environment.js";
 import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
+import { createFestival } from "./festival/index.js";
+import { readFestAct } from "./festival/places.js";
 import { barWith, readPlayAct } from "./play/bar.js";
 import { createFx } from "./play/fx.js";
 import {
@@ -48,15 +51,19 @@ import {
   greetingFor,
   hushed,
   leftBowl,
-  lineBadge,
   freeElsewhere,
   lineHold,
   lineOf,
+  nameBadge,
   ownerVoice,
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
+import { peopleIn } from "./present/tags.js";
 import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
+import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
+import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
+import { receiptEvent } from "./analytics.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -92,6 +99,8 @@ const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  */
 const OWN_BODY = { hideWithin: 0.85, showBeyond: 0.5 };
 const BITE_ANSWER_MS = 700;
+/** Seconds from a bowl's last bite to its stamp card: the sip is down and the sigh is out. */
+const STAMP_AFTER = 3.6;
 /** A free stool within this many metres of the tap's line is the stool tapped. */
 const STOOL_REACH = 0.34;
 /** Metres beyond which a picked guest is too far to do anything with, so the ring closes. */
@@ -113,7 +122,7 @@ const SOUND_AT = {
 /** 장난 받지 않기, said to the guest who switched it. */
 const CALM_LINE = { true: "이제 장난을 받지 않아요.", false: "다시 장난을 받아요." };
 /** Events whose sentence is shown to the guest they are about, over the scene, as well as read out. */
-const TOLD = ["refused", "moved", "cleared", "unwaited", "went"];
+const TOLD = ["refused", "moved", "cleared", "unwaited", "went", "noted"];
 /** The fields of the play table that keep a guest where a kind put them (a seat of the bench): absent from a snapshot unless set. */
 const SPOT_FIELDS = fieldsOf(plays)
   .filter((field) => field.life === "spot")
@@ -139,7 +148,18 @@ const onLine = new THREE.Vector3();
  * local input that is not game state (predicted street pose, camera glance,
  * menu hover). `snapshot` is whatever the room last sent; nothing here edits it.
  */
-export function createGame({ engine, hud, audio, models, modules, quality, loadProps, loadModel = null }) {
+export function createGame({
+  engine,
+  hud,
+  audio,
+  models,
+  modules,
+  quality,
+  loadProps,
+  loadModel = null,
+  festivalAddress = null,
+  track = () => {},
+}) {
   const { scene, camera } = engine;
   const environment = createEnvironment({ renderer: engine.renderer, scene });
   const materials = modules.materials.createMaterialLibrary({
@@ -198,6 +218,27 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
    * `pressed`: the pointer whose long press was already taken as a press.
    */
   const meal = { servedAt: new Map(), blown: 0, blow: null, space: false, pressed: null };
+  /**
+   * 단골 도장 (src/regular.js): this browser's record, and what it remembered
+   * when the visit began (`memory`: visits with this one counted and the dish
+   * of an earlier visit), which the owner's line on sitting down reads once a
+   * visit (`greeted`).
+   */
+  const regular = { record: null, before: null, memory: null, greeted: false };
+  /**
+   * 영수증 카드 (src/receipt.js): what this guest did on the stool they sit
+   * on, from their own `sat`: the dishes served, the bites taken and the names
+   * of the guests seated alongside meanwhile. `open` is true while the receipt
+   * is the picture card.
+   */
+  const sitting = { bowls: [], bites: 0, neighbours: new Set(), open: false };
+  const storage = () => {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -338,6 +379,17 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (line !== skyLine) hud.setSky((skyLine = line));
   }
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
+  /** 축제: the boards of the alley and the sheets its places open (festival/index.js). */
+  const festival = createFestival({
+    scene,
+    hud,
+    address: festivalAddress,
+    track,
+    me,
+    client: () => client,
+    play: (kind) => doPlay(kind),
+    serverNow,
+  });
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
 
@@ -364,7 +416,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     for (const guest of list) {
       const model = bodyModel(models, guest.look.body);
       if (!models["guest_" + guest.look.body]) askForBody(guest.look.body);
-      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}|${model.path}`;
+      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}|${affiliationLabel(guest.aff) ?? ""}|${model.path}`;
       seen.add(guest.id);
       names.set(guest.id, guest.name);
       if (actors.has(guest.id) && actorKeys.get(guest.id) === key) continue;
@@ -568,6 +620,9 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const mine = me();
     if (!client || !mine) return false;
     local.peek = null;
+    const place = readFestAct(id);
+    if (place) return festival.open(place);
+    if (id === "review") return festival.open("review", { write: true });
     const offered = readPlayAct(id);
     if (offered) return doPlay(offered.kind, null, offered.pick);
     if (id === "walk") {
@@ -738,11 +793,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     return best;
   }
 
-  /** Uses a thing of the alley: at once from where it is used, after walking up to it from anywhere else. */
+  /**
+   * Uses a thing of the alley: at once from where it is used, after walking up
+   * to it from anywhere else. A place of the festival opens its sheet.
+   */
   function usePlace(spot) {
-    if (spot.off?.reason === "far" && spot.stand)
-      loco.walkTo([spot.stand], () => doPlay(spot.kind, null, spot.pick));
-    else doPlay(spot.kind, null, spot.pick);
+    const use = () => (spot.place ? festival.open(spot.place) : doPlay(spot.kind, null, spot.pick));
+    if (spot.off?.reason === "far" && spot.stand) loco.walkTo([spot.stand], use);
+    else use();
   }
 
   /**
@@ -892,7 +950,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
     reconcile();
-    hud.setGuests(state.guests.length, status);
+    hud.setGuests(peopleIn(state.guests), status);
     hud.setLine(lineOf(state, client?.id).count);
   }
 
@@ -1406,6 +1464,12 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       meal.blown = 0;
       meal.blow = null;
     }
+    if (event.kind === "sat" && mine && !regular.greeted && regular.memory) {
+      regular.greeted = true;
+      owner.speak("regular", { id: event.id, ...regular.memory });
+    }
+    if (event.kind === "finished" && mine && regular.record) stamp(event);
+    noteSitting(event, mine);
     if ((event.kind === "sat" || event.kind === "stood") && actor)
       audio.play("stool", {
         at: mine ? null : actor.rig.object.position.clone().setY(0.4),
@@ -1425,14 +1489,104 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (event.kind === "left") names.delete(event.id);
   }
 
-  function start({ name, look, room, url, calm = false, onFull = null }) {
+  /** 영수증 카드: keeps the sitting up to date, and hands its receipt to a guest who ate as they stand up. */
+  function noteSitting(event, mine) {
+    const own = me();
+    const nameOf = (id) => (id !== client?.id && !hidden.has(id) ? names.get(id) : null);
+    if (event.kind === "sat" && mine) {
+      Object.assign(sitting, { bowls: [], bites: 0, neighbours: new Set() });
+      for (const guest of snapshot?.guests ?? []) if (SEATED(guest) && nameOf(guest.id)) sitting.neighbours.add(nameOf(guest.id));
+    } else if (event.kind === "sat" && own && SEATED(own) && nameOf(event.id)) sitting.neighbours.add(nameOf(event.id));
+    if (!mine) return;
+    if (event.kind === "served") sitting.bowls.push(event.dish);
+    if (event.kind === "bite") sitting.bites += 1;
+    if (event.kind === "stood" && sitting.bites > 0) offerReceipt();
+  }
+
+  function offerReceipt() {
+    const at = new Date();
+    const receipt = receiptOf({
+      at,
+      sky: weatherAt(serverNow(), skyPin),
+      bowls: sitting.bowls,
+      bites: sitting.bites,
+      neighbours: [...sitting.neighbours],
+      stamps: regular.record?.stamps.length ?? 0,
+    });
+    Object.assign(sitting, { bowls: [], bites: 0 });
+    drawReceipt(receiptRows(receipt), undefined, receipt.seed).toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], receiptName(at), { type: "image/png" });
+      const url = URL.createObjectURL(blob);
+      // The share sheet where the browser shares files, else a download.
+      const press = () => {
+        if (navigator.canShare?.({ files: [file] })) {
+          navigator
+            .share({ files: [file], title: `${RECEIPT.shop} 영수증`, text: RECEIPT.url })
+            .then(() => track(...receiptEvent("shared", { via: "share" })))
+            .catch(() => {});
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        hud.toast("영수증을 저장했어요.");
+        track(...receiptEvent("shared", { via: "download" }));
+      };
+      hud.hideStamps();
+      hud.showPicture({
+        url,
+        label: "공유",
+        alt: "오늘의 영수증",
+        press,
+        close: () => {
+          sitting.open = false;
+          URL.revokeObjectURL(url);
+        },
+      });
+      sitting.open = true;
+      track(...receiptEvent("shown", { receipt }));
+    }, "image/png");
+  }
+
+  /** 단골 도장: a bowl finished. The card slides in once the last sip is down, with its stamp; a full card earns the ★. */
+  function stamp(event) {
+    const result = ate(regular.record, event.dish, Date.now());
+    regular.record = result.record;
+    saveRegular(storage(), result.record);
+    const card = stampCard(result.record, result.stamped, event.dish);
+    timeline.push({
+      at: frameTime + STAMP_AFTER,
+      run: () => {
+        hud.showStamps(card);
+        hud.announce(card.caption);
+        if (!result.filled) return;
+        owner.speak("stampFull", { id: event.id });
+        client?.star?.();
+      },
+    });
+  }
+
+  function start({ name, look, room, url, calm = false, aff = null, onFull = null }) {
+    const before = loadRegular(storage());
+    const begun = visit(before, Date.now());
+    regular.before = before;
+    regular.record = begun.record;
+    regular.memory = { visits: begun.record.visits, lastDish: begun.record.lastDish };
+    regular.greeted = false;
+    saveRegular(storage(), regular.record);
+    if (isFull(regular.record)) look = { ...look, star: true };
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room, url, calm });
+    client = connect({ name, look, room, url, calm, aff });
+    festival.connect(client);
     client.on("status", (next) => {
       if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
       status = next;
-      hud.setGuests(snapshot?.guests.length ?? 1, status);
+      hud.setGuests(snapshot ? peopleIn(snapshot.guests) : 1, status);
     });
     client.on("state", onState);
     client.on("event", onEvent);
@@ -1466,6 +1620,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     labels.hushAll();
     hud.setAlley(null);
     setPreview(look);
+    // 단골 도장: a guest turned away at the door did not visit.
+    if (regular.before) saveRegular(storage(), (regular.record = regular.before));
     onFull?.();
   }
 
@@ -1580,6 +1736,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const seated = mine ? SEATED(mine) : false;
     controls.setArrowsMove(!seated);
 
+    // 영수증 카드: it never holds a guest up. Setting off on foot puts it away.
+    if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       keepPlace(myLine());
       loco.update(dt, holdStill(intent), director.heading);
@@ -1629,7 +1787,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         lookTarget,
         hideTag: Boolean(guest.preview),
         hideLift: own && mode !== "bowl",
-        badge: lineBadge(snapshot, guest.id),
+        badge: nameBadge(snapshot, guest),
       });
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
@@ -1872,8 +2030,10 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
           queueAhead: ahead,
           elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
+          reviewed: festival.reviewed,
         }), mine && !seated ? barOffers(view) : {}),
       );
+      festival.update();
       hud.setStick(Boolean(mine && !seated) && touch);
     }
 
@@ -2001,6 +2161,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     get parts() {
       return mounted?.describe() ?? {};
     },
+    festival,
     splashes,
     props,
     fx,
@@ -2036,6 +2197,10 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     get local() {
       return local;
     },
+    /** 단골 도장: this browser's record as it stands. */
+    get regular() {
+      return regular.record;
+    },
     /** 먹는 순간의 리듬 of this guest's own bowl: its heat, band and whether a blow is on. */
     get meal() {
       const mine = me();
@@ -2061,6 +2226,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       window.removeEventListener("keyup", onSpace);
       window.removeEventListener("blur", offSpace);
       mounted?.dispose();
+      festival.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();
       bowls.dispose();

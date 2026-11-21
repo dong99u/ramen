@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
-// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props]
+// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival]
 // A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ const budgets = {
   guest: { triangles: 36_000, megabytes: 4, texture: 2048 },
   ramen: { triangles: 280_000, megabytes: 9 },
   props: { triangles: 60_000, megabytes: 2, texture: 1024 },
+  festival: { triangles: 60_000, megabytes: 2, texture: 1024 },
 };
 // The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
 const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
@@ -190,7 +191,7 @@ function check(given) {
         );
     }
   }
-  if (kind === "alley" || kind === "yatai") {
+  if (kind === "alley" || kind === "yatai" || kind === "festival") {
     for (const prefix of ["col_", "light_"])
       if (![...nodes].some((node) => node?.startsWith(prefix)))
         problems.push("no nodes with prefix " + prefix);

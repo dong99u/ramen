@@ -1,7 +1,9 @@
+import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
 import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, publicNumber } from "./shared/carts.js";
+import { createRegulars } from "./regulars.js";
 import {
   createRoom,
   defaultRules,
@@ -13,6 +15,7 @@ import {
   stoolSpots,
   trace,
 } from "./shared/room-core.js";
+import { affiliationLabel } from "./shared/festival.js";
 import { LINE } from "./shared/line.js";
 import {
   closeCodes,
@@ -52,6 +55,7 @@ export const defaultOptions = Object.freeze({
   alleyMs: 1000,
   awayGapMs: 180000,
   goMs: 1500,
+  regulars: false,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -90,6 +94,36 @@ export function answerCarts(rooms, response) {
     "Access-Control-Allow-Origin": "*",
   });
   response.end(JSON.stringify({ carts: rooms.carts() }));
+}
+
+const sameSecret = (given, secret) => {
+  const a = Buffer.from(String(given));
+  const b = Buffer.from(String(secret));
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+/**
+ * /festival: `GET /festival` answers the alley's boards, newest note first,
+ * and the leaderboards of the festival games (none yet). With `adminToken`
+ * set, `DELETE /festival/notes/<id>` and `Authorization: Bearer <token>` takes
+ * a note down. Without it there is no way to delete through the server.
+ */
+export function answerFestival(rooms, request, response, { path, adminToken = null } = {}) {
+  const json = (status, body) => {
+    response.writeHead(status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": "*",
+    });
+    response.end(body === undefined ? "" : JSON.stringify(body));
+  };
+  if (path === "/festival" && (request.method === "GET" || request.method === "HEAD"))
+    return json(200, rooms.festival());
+  const removal = /^\/festival\/notes\/([A-Za-z0-9_-]{4,24})$/.exec(path);
+  if (!removal || request.method !== "DELETE" || !adminToken) return json(404, { error: "not-found" });
+  const given = /^Bearer (.+)$/.exec(String(request.headers.authorization ?? ""))?.[1];
+  if (!given || !sameSecret(given, adminToken)) return json(403, { error: "forbidden" });
+  return rooms.unnote(removal[1]) ? json(200, { removed: removal[1] }) : json(404, { error: "no-note" });
 }
 
 function refuseUpgrade(socket, status, reason) {
@@ -185,7 +219,25 @@ export function attachRoom(server, options = {}) {
     unlink(hall);
   }
 
-  const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
+  /** 단골: the server's own guests at a cart where few people are (regulars.js), when the server keeps them. */
+  const crew = config.regulars
+    ? createRegulars({
+        newId() {
+          let id;
+          do id = randomText(10);
+          while (guestIds.has(id));
+          guestIds.add(id);
+          return id;
+        },
+        freeId: (id) => guestIds.delete(id),
+      })
+    : null;
+
+  /** The people at a cart: its guests but the regulars. */
+  const peopleIn = (core) => [...core.guests.values()].filter((guest) => !guest.regular).length;
+
+  /** A regular never keeps a person out: one gives up its place to them as they come in (`settleIn`). */
+  const hasRoom = (hall) => peopleIn(hall.core) < hall.core.rules.capacity;
 
   function overflowCode(code, n) {
     const suffix = "-" + n;
@@ -247,7 +299,7 @@ export function attachRoom(server, options = {}) {
     const rules = core?.rules ?? { ...defaultRules, ...config.rules };
     const seats = core?.stools.length ?? stoolSpots.length;
     const kept = core ? core.held.filter(Boolean).length : 0;
-    const guests = core?.guests.size ?? 0;
+    const guests = core ? peopleIn(core) : 0;
     return {
       n,
       code,
@@ -280,10 +332,11 @@ export function attachRoom(server, options = {}) {
   function viewOf(hall) {
     const carts = cartsOf(hall.root);
     const { night, bowls, yesterday, top } = alley.facts();
+    const quote = alley.quote();
     const { stools, rules } = hall.core;
     const entry = (n, core) => ({
       cart: n,
-      guests: core?.guests.size ?? 0,
+      guests: core ? peopleIn(core) : 0,
       seated: core ? core.stools.filter((holder) => holder !== null).length : 0,
       waiting: core ? core.waiting.length + core.held.filter(Boolean).length : 0,
     });
@@ -303,6 +356,7 @@ export function attachRoom(server, options = {}) {
       yesterday,
       top,
       night,
+      ...(quote ? { quote } : null),
     };
   }
 
@@ -361,6 +415,7 @@ export function attachRoom(server, options = {}) {
       if (event.only) deliver(hall.seats.get(event.only), event, text);
       else for (const seat of hall.seats.values()) deliver(seat, event, text);
     }
+    crew?.hear(hall.core, events, config.now());
   }
 
   function feed(hall, input) {
@@ -402,9 +457,16 @@ export function attachRoom(server, options = {}) {
     feed(seat.hall, { type: "leave", id: seat.id });
   }
 
+  /** A cart closes when its last person is gone. Its regulars go with them. */
+  function closeIfEmpty(hall) {
+    if (hall.seats.size > 0) return;
+    crew?.dismiss(hall.core, (input) => feed(hall, input));
+    closeHall(hall);
+  }
+
   function drop(seat) {
     retire(seat);
-    if (seat.hall.core.guests.size === 0) closeHall(seat.hall);
+    closeIfEmpty(seat.hall);
   }
 
   function resume(conn, seat) {
@@ -483,6 +545,8 @@ export function attachRoom(server, options = {}) {
   /** The guest joins the cart their seat names: the others see the cart with them in it, then they are welcomed. */
   function settleIn(seat, input, detail) {
     const { hall } = seat;
+    if (crew && hall.core.guests.size >= hall.core.rules.capacity)
+      crew.makeRoom(hall.core, (regular) => feed(hall, regular));
     const events = reduce(hall.core, input, config.now());
     offerBowl(hall);
     brief(hall);
@@ -539,16 +603,58 @@ export function attachRoom(server, options = {}) {
     if (!there) return refuse("gone", { cart: msg.cart });
     if (there === here) return refuse("here", { cart: msg.cart });
     if (!hasRoom(there)) return refuse("full", { cart: msg.cart });
-    const { name, look, calm } = here.core.guests.get(seat.id);
+    const { name, look, calm, aff } = here.core.guests.get(seat.id);
     here.seats.delete(seat.id);
     feed(here, { type: "leave", id: seat.id });
-    if (here.core.guests.size === 0) closeHall(here);
+    closeIfEmpty(here);
     Object.assign(seat, { hall: there, missed: [], wentAt: now });
     settleIn(
       seat,
-      { type: "join", id: seat.id, name, look, mouth: true, calm },
+      { type: "join", id: seat.id, name, look, mouth: true, calm, ...(aff ? { aff } : null) },
       { resumed: false, moved: false, went: true },
     );
+  }
+
+  /** Something every cart hears at once: the alley's boards changed. */
+  function broadcast(message) {
+    const text = JSON.stringify(message);
+    for (const conn of conns) if (conn.seat) send(conn, text);
+  }
+
+  /**
+   * 후기 판과 소원 판: a guest puts up a note. The name, the 소속 and, on a
+   * review, the bowls and the dish come from what the room knows of them, never
+   * from the page. The writer hears `noted` or `refused`; every cart gets the note.
+   */
+  function note(conn, msg) {
+    const { seat } = conn;
+    const guest = seat.hall.core.guests.get(seat.id);
+    const now = config.now();
+    const told = { id: seat.id, t: now, only: seat.id, board: msg.board };
+    const result = alley.write({
+      board: msg.board,
+      text: msg.text,
+      tint: msg.tint,
+      name: guest.name,
+      tag: affiliationLabel(guest.aff),
+      bowls: guest.bowls,
+      dish: guest.ate,
+      writer: seat.token,
+    });
+    if (!result.note)
+      return tell(
+        conn,
+        toClient.event({
+          kind: "refused",
+          ...told,
+          action: "note",
+          reason: result.reason,
+          ...(result.wait ? { wait: result.wait } : null),
+        }),
+      );
+    tell(conn, toClient.event({ kind: "noted", ...told, note: result.note.id, bowls: result.note.bowls ?? 0 }));
+    broadcast(toClient.note(result.note));
+    if (msg.board === "review") alleyStale = true;
   }
 
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
@@ -565,6 +671,8 @@ export function attachRoom(server, options = {}) {
     play: relay,
     answer: relay,
     calm: relay,
+    note,
+    star: relay,
     go,
     bye(conn) {
       const { seat } = conn;
@@ -701,7 +809,10 @@ export function attachRoom(server, options = {}) {
 
   const ticker = setInterval(() => {
     for (const hall of halls.values()) {
-      const events = reduce(hall.core, { type: "tick" }, config.now());
+      // What the regulars do in a turn goes out with the turn: one snapshot, not one for each step they take.
+      const events = [];
+      crew?.tick(hall.core, (input) => events.push(...reduce(hall.core, input, config.now())), config.now());
+      events.push(...reduce(hall.core, { type: "tick" }, config.now()));
       publishState(hall);
       publishEvents(hall, events);
     }
@@ -761,9 +872,24 @@ export function attachRoom(server, options = {}) {
   return Object.assign(wss, {
     shutdown,
     carts: cartList,
+    festival: () => ({ boards: alley.boards(), leaderboards: {} }),
+    unnote(id) {
+      if (!alley.unnote(id)) return false;
+      broadcast(toClient.unnote(id));
+      alleyStale = true;
+      return true;
+    },
     stats: () => ({
       rooms: halls.size,
       guests: seats.size,
+      ...(crew
+        ? {
+            regulars: [...halls.values()].reduce(
+              (sum, hall) => sum + hall.core.guests.size - peopleIn(hall.core),
+              0,
+            ),
+          }
+        : null),
       sockets: conns.size,
     }),
   });

@@ -94,6 +94,7 @@ export function connectRoom(options = {}) {
       options.look && typeof options.look === "object" ? options.look : undefined,
     token: randomText(24),
     id: randomText(10),
+    aff: options.aff ?? undefined,
   };
 
   const listeners = {
@@ -101,6 +102,8 @@ export function connectRoom(options = {}) {
     event: new Set(),
     status: new Set(),
     alley: new Set(),
+    note: new Set(),
+    unnote: new Set(),
   };
   const tracks = new Map();
 
@@ -247,6 +250,7 @@ export function connectRoom(options = {}) {
       id: ownId ?? profile.id,
       adopt: playedAlone,
       calm,
+      aff: profile.aff,
       ...mine,
     });
   }
@@ -454,6 +458,9 @@ export function connectRoom(options = {}) {
     state: (message) => applyState(message.state),
     alley: (message) => applyAlley(message.alley ?? null),
     event: (message) => announce(message.event),
+    /** 후기 판과 소원 판: a note put up anywhere in the alley, or taken down. */
+    note: (message) => emit("note", message.note),
+    unnote: (message) => emit("unnote", message.id),
     /**
      * The clock is set from the answers that came back about as fast as this link
      * can. One that sat in a stalled link or a busy page for `lateMs` longer says
@@ -677,6 +684,24 @@ export function connectRoom(options = {}) {
     calm(on) {
       calm = Boolean(on);
       if (hasPlay()) post(toServer.calm(calm));
+    },
+    /**
+     * 후기와 소원: a note for the alley's `board` ("review" or "ema"). The room
+     * answers this guest with `noted` or `refused` (action "note"); the note
+     * itself comes to everyone as a `note`. Playing alone there is no board.
+     */
+    note(board, text, tint = 0) {
+      if (local) return refused("note", "offline", { board });
+      if (!post(toServer.note(board, text, tint))) refused("note", "connecting", { board });
+    },
+    /**
+     * 단골 도장: the stamp card filled. The look keeps the ★ for a reconnect and
+     * the next hello; the room is told now. A room of an older build answers
+     * with an error nobody sees.
+     */
+    star() {
+      profile.look = { ...(profile.look ?? {}), star: true };
+      post(toServer.star());
     },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {

@@ -52,9 +52,16 @@ const fromRoom = {
   waited: (event) => ["queued", { place: event.place }],
   unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
   // What the owner does is about the guest it is done to: the event carries their id.
-  played: (event) => {
+  played: (event, view) => {
     if (event.by) return onMe(event);
-    const did = ["played", { play: event.play, with_other: Boolean(event.to) }];
+    const did = [
+      "played",
+      {
+        play: event.play,
+        with_other: Boolean(event.to),
+        ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
+      },
+    ];
     return asksFirst(event.play) ? [did, ended(event, "asker", "yes")] : did;
   },
   declined: (event) => ended(event, "asker", event.why),
@@ -73,7 +80,18 @@ const fromRoom = {
   ],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
+  // 축제: which board and how many bowls, never what was written.
+  noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
 };
+
+/**
+ * What a page counts of the cart: the people in it, never the regulars the
+ * server seats itself (regulars.js), and which guests those regulars are.
+ */
+export function viewOf(guests = []) {
+  const regulars = new Set(guests.filter((guest) => guest.regular).map((guest) => guest.id));
+  return { guests: guests.length - regulars.size || 1, regulars };
+}
 
 /** What another guest's event makes when it is aimed at this guest. */
 const atMe = {
@@ -106,6 +124,18 @@ export function mealAfter(meal, event, myId) {
   if (event.id !== myId) return meal;
   const next = { sat: "menu", ordered: "ordered", finished: "eaten", stood: null };
   return Object.hasOwn(next, event.kind) ? next[event.kind] : meal;
+}
+
+/**
+ * 영수증 카드 (src/receipt.js): offered when a guest who ate stands up, and
+ * handed on. `via` is "share" (the share sheet) or "download". Only counts
+ * leave, never the names on it.
+ */
+export function receiptEvent(stage, { receipt = null, via = null } = {}) {
+  if (stage === "shown")
+    return ["receipt_shown", { bowls: receipt.items.length, bites: receipt.bites, neighbours: receipt.neighbours.length, stamps: receipt.stamps }];
+  if (stage === "shared") return ["receipt_shared", { via }];
+  return null;
 }
 
 /** Tracking runs on the public site only, unless the address asks with ?track=1 or ?track=0. */
@@ -389,7 +419,7 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
     watch(client, page = null) {
       stage = "alley";
       const follow = (event) => {
-        const view = { guests: client.state?.guests.length ?? 1, meal };
+        const view = { ...viewOf(client.state?.guests), meal };
         for (const made of eventsFor(event, client.id, view)) capture(...made);
         meal = mealAfter(meal, event, client.id);
       };

@@ -394,6 +394,17 @@ test("한 입은 2.4초에 한 번만, 마지막 한 입은 국물 마시기다"
   assert.equal(bites.at(-1).kind, "finished");
 });
 
+test("단골 도장: 별 소식을 들은 손님의 모습에 ★이 붙고, 처음부터 ★을 달고 온 손님은 그대로다", () => {
+  const c = cart();
+  c.join("ha");
+  assert.equal(c.guest("ha").look.star, undefined);
+  assert.equal(c.feed({ type: "star", id: "ha" }).length, 0, "상태일 뿐 소식은 없다");
+  assert.deepEqual(c.guest("ha").look, { ...look, star: true });
+  c.feed({ type: "star", id: "nobody" });
+  c.join("ho", { look: { ...look, star: true } });
+  assert.equal(c.guest("ho").look.star, true);
+});
+
 test("먹는 순간의 리듬: 분 한입과 후루룩은 한입 소식에 실려 모두에게 가고, 한입은 똑같이 센다", () => {
   const c = cart();
   c.serve("ha");
@@ -1021,7 +1032,7 @@ for (const [name, { last = null, ...alley }, before, expected] of newsRows) {
   });
 }
 
-test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을 차례로 돈다", () => {
+test("사장님의 전언: 모두 참이면 포장마차는 일곱 가지 말을 차례로 돈다", () => {
   const facts = {
     alley: alleyOf({
       cart: 1,
@@ -1033,6 +1044,7 @@ test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을
       bowls: 8,
       yesterday: 30,
       top: { dish: "shoyu", count: 5 },
+      quote: { text: "너무 맛있어서 세 그릇 먹었어요", bowls: 3 },
     }),
     last: gone(minute),
     now: 60 * minute,
@@ -1040,9 +1052,10 @@ test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을
     rules: defaultRules,
   };
   const heard = [];
-  for (let n = 0; n < 7; n += 1) heard.push(newsFor(facts, heard.at(-1) ?? null).topic);
+  for (let n = 0; n < 8; n += 1) heard.push(newsFor(facts, heard.at(-1) ?? null).topic);
   assert.deepEqual(heard, [...newsTopics, newsTopics[0]]);
   assert.deepEqual(newsTopics, [
+    "review",
     "lastGuest",
     "topDish",
     "nextFull",

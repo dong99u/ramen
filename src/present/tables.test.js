@@ -32,6 +32,7 @@ import {
   leftBowl,
   leftSteam,
   lineBadge,
+  nameBadge,
   lineOf,
   refusal,
   freeElsewhere,
@@ -96,6 +97,28 @@ test("마지막 국물을 마시는 동안은 그릇 화면에 머문다", () =>
   assert.deepEqual(bar.actions, []);
   assert.match(bar.detail, /마시는 중/);
   assert.ok(actionBar({ me, eating: false }).actions.some((action) => action.id === "again"));
+});
+
+test("후기 남기기: 그릇을 비우면 행동 막대에 뜨고, 두 그릇째부터는 몇 그릇째인지 말하며 눈에 띄고, 남기면 들어간다", () => {
+  const done = (bowls, view = {}) =>
+    actionBar({ me: guest({ stool: 2, ...(bowls ? { bowls } : null) }, { phase: "finished", remaining: 0 }), ...view }).actions;
+  const review = (bowls, view) => done(bowls, view).find((action) => action.id === "review") ?? null;
+  assert.equal(review(0), null, "비운 그릇이 없으면 없다");
+  assert.deepEqual(review(1), { id: "review", label: "후기 남기기", hint: "R" });
+  assert.deepEqual(review(3), { id: "review", label: "후기 남기기", hint: "R", lead: "오늘 3그릇째 · ", festive: true });
+  assert.equal(review(3, { reviewed: 3 }), null, "이 그릇의 후기를 남기면 들어간다");
+  assert.ok(review(3, { reviewed: 2 }), "다음 그릇을 비우면 다시 뜬다");
+  assert.deepEqual(
+    done(2).map((action) => action.id),
+    ["again", "review", "stand"],
+    "한 그릇 더가 여전히 Enter의 큰 버튼이다",
+  );
+  assert.ok(review(2, { line: { waiting: 2 } }), "줄이 있어도 후기는 남긴다");
+  assert.equal(
+    actionBar({ me: guest({ stool: 2, bowls: 2 }, { phase: "served", remaining: 3 }) }).actions.some((action) => action.id === "review"),
+    false,
+    "먹는 중에는 없다",
+  );
 });
 
 test("주인은 조리 끝에 맞춰 담고, 들고 가서, 내려놓는다", () => {
@@ -163,6 +186,16 @@ test("행동 막대는 지금 할 수 있는 일만 보여 준다", () => {
   assert.equal(last.actions[0].label, "국물까지 마시기");
   const waiting = actionBar({ me: seated("cooking"), queueAhead: 2 });
   assert.match(waiting.status, /앞 손님 2명/);
+});
+
+test("단골 도장: 꽉 찬 카드의 손님 이름표에 ★이 붙고, 줄 번호가 있으면 번호가 먼저다", () => {
+  const state = { waiting: ["w"], held: [] };
+  assert.equal(nameBadge(state, { id: "s", look: { star: true } }), "★");
+  assert.equal(nameBadge(state, { id: "w", look: { star: true } }), "1");
+  assert.equal(nameBadge(state, { id: "p", look: {} }), null);
+  assert.equal(OWNER_LINE.regular({ visits: 1 }), null, "첫 방문에는 사장님이 더 말하지 않는다");
+  assert.equal(OWNER_LINE.regular({ visits: 3, lastDish: "miso" }), "또 오셨네요! 지난번엔 미소 버터 라멘이었죠.");
+  assert.match(OWNER_LINE.stampFull(), /단골/);
 });
 
 test("먹는 순간의 리듬: 아래 막대가 그릇이 뜨거운지, 딱 좋은지, 부는 중인지 말한다", () => {
@@ -290,6 +323,8 @@ test("사장님의 전언은 소식마다 자연스러운 한 문장이 된다",
     [{ topic: "carts", count: 10 }, "오늘 밤 골목에 포장마차가 열 곳 열렸어요."],
     [{ topic: "carts", count: 14 }, "오늘 밤 골목에 포장마차가 14곳 열렸어요."],
     [{ topic: "yesterday", count: 212 }, "어제는 212그릇 나갔어요."],
+    [{ topic: "review", text: "너무 맛있어서 세 그릇 먹었어요", bowls: 3 }, "‘너무 맛있어서 세 그릇 먹었어요’ 하셨대요."],
+    [{ topic: "review", text: "국물이 미쳤다 또 올게요 사장님 최고예요", bowls: 1 }, "‘국물이 미쳤다 또 올게요 사장님 최고예요’ 하셨대요."],
   ];
   for (const [facts, sentence] of table) {
     const event = { kind: "news", id: "you", stool: 3, t: 0, ...facts };

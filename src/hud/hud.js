@@ -1,4 +1,5 @@
 import { cleanLine, graphemes, lineLimits } from "../../shared/chat.js";
+import { CAMPUSES, CLASSES, readAffiliation } from "../../shared/festival.js";
 import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
@@ -117,6 +118,23 @@ export function createHud({
         `<label><input type="radio" name="scarf" value="${color}" aria-label="목도리 색 ${i + 1}" ${color === look.scarf ? "checked" : ""}><span class="swatch" style="background:${color}"></span></label>`,
     )
     .join("");
+  /** 소속 on the start card: a campus and a class, or none. The class waits for a campus. */
+  let affiliation = readAffiliation(stored.aff);
+  $("aff-campus").innerHTML =
+    `<option value="">선택 안 함</option>` + CAMPUSES.map((campus) => `<option value="${campus}">${campus}</option>`).join("");
+  $("aff-class").innerHTML =
+    `<option value="">반</option>` +
+    Array.from({ length: CLASSES }, (_, i) => `<option value="${i + 1}">${i + 1}반</option>`).join("");
+  $("aff-campus").value = affiliation?.campus ?? "";
+  $("aff-class").value = affiliation ? String(affiliation.cls) : "";
+  function readPicked() {
+    if (!$("aff-campus").value) $("aff-class").value = "";
+    $("aff-class").disabled = !$("aff-campus").value;
+    affiliation = readAffiliation({ campus: $("aff-campus").value, cls: Number($("aff-class").value) });
+  }
+  readPicked();
+  for (const id of ["aff-campus", "aff-class"]) $(id).addEventListener("change", readPicked);
+
   $("start").addEventListener("change", (event) => {
     if (event.target.name === "body") look.body = event.target.value;
     if (event.target.name === "scarf") look.scarf = event.target.value;
@@ -179,10 +197,10 @@ export function createHud({
     if (!ready) return;
     const name = cleanName($("name").value);
     try {
-      localStorage.setItem(STORE, JSON.stringify({ name, ...look }));
+      localStorage.setItem(STORE, JSON.stringify({ name, ...look, aff: affiliation }));
     } catch {}
     $("enter").disabled = true;
-    onStart({ name, look: { ...look }, room: pickedServer() });
+    onStart({ name, look: { ...look }, room: pickedServer(), aff: affiliation, affBefore: readAffiliation(stored.aff) });
   });
 
   const narrow = matchMedia("(max-width: 720px)");
@@ -214,6 +232,37 @@ export function createHud({
     void node.offsetWidth;
     node.className = `show ${tone}`.trim();
   }
+
+  let stampTimer;
+  /**
+   * 단골 도장: the card slides in with a slot per dish (src/regular.js
+   * `stampCard`), the stamp that just landed thuds down, and it slides out
+   * again by itself or at a tap.
+   */
+  function showStamps(card) {
+    const node = $("stamps");
+    $("stamp-slots").innerHTML = card.slots
+      .map(
+        (slot) =>
+          `<li class="${slot.stamped ? "stamped" : ""}${slot.fresh ? " fresh" : ""}"><span class="seal" aria-hidden="true">${slot.stamped ? "밤비" : ""}</span><span class="dish">${slot.label}</span></li>`,
+      )
+      .join("");
+    $("stamp-caption").textContent = card.caption;
+    node.classList.toggle("full", card.full);
+    node.hidden = false;
+    node.classList.remove("in");
+    void node.offsetWidth;
+    node.classList.add("in");
+    clearTimeout(stampTimer);
+    stampTimer = setTimeout(hideStamps, 7000);
+  }
+  function hideStamps() {
+    clearTimeout(stampTimer);
+    const node = $("stamps");
+    node.classList.remove("in");
+    stampTimer = setTimeout(() => (node.hidden = true), 450);
+  }
+  $("stamps").addEventListener("click", hideStamps);
 
   game.addEventListener("click", (event) => {
     if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
@@ -253,12 +302,13 @@ export function createHud({
     const focused = document.activeElement?.dataset?.act;
     $("bar-actions").innerHTML = model.actions
       .map((action) => {
-        const classes = ["act", action.primary ? "main" : "", action.glyph ? "glyph" : ""].join(" ");
+        const classes = ["act", action.primary ? "main" : "", action.glyph ? "glyph" : "", action.festive ? "festive" : ""].join(" ");
         const pressed = action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`;
         const label = action.glyph ? ` aria-label="${action.label}" title="${action.label}"` : "";
         const hint = action.glyph ? "" : `<kbd>${action.hint}</kbd>`;
         const count = action.seconds === undefined ? "" : `<span class="count">${counted(action.seconds)}</span>`;
-        return `<button class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}>${action.glyph ?? action.label}${count}${hint}</button>`;
+        const lead = action.lead ? `<span class="lead">${action.lead}</span>` : "";
+        return `<button class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}>${lead}${action.glyph ?? action.label}${count}${hint}</button>`;
       })
       .join("");
     if (focused)
@@ -268,7 +318,7 @@ export function createHud({
   window.addEventListener("keydown", (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
-    if (typing || $("bar").hidden || !$("carts").hidden) return;
+    if (typing || $("bar").hidden || !$("carts").hidden || !$("sheet").hidden) return;
     if (event.code === "KeyM") {
       $("audio").click();
       return;
@@ -327,6 +377,7 @@ export function createHud({
   });
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || event.isComposing) return;
+    if (!$("sheet").hidden) return closeSheet();
     setSayOpen(false);
     setCartsOpen(false);
     closeOffer();
@@ -386,7 +437,7 @@ export function createHud({
   window.addEventListener("keydown", (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
-    if (typing || $("bar").hidden || $("side").hidden || game.classList.contains("closeup")) return;
+    if (typing || $("bar").hidden || $("side").hidden || !$("sheet").hidden || game.classList.contains("closeup")) return;
     const tool = tools.find((offer) => offer.key && event.code === `Key${offer.key}`);
     if (!tool) return;
     event.preventDefault();
@@ -407,6 +458,8 @@ export function createHud({
     if ($("picture").contains(document.activeElement) && !model) focusWorld();
     if (!model) return $("picture-image").removeAttribute("src");
     $("picture-image").src = model.url;
+    $("picture-image").alt = model.alt ?? "방금 찍은 사진";
+    $("picture").setAttribute("aria-label", model.alt ?? "방금 찍은 사진");
     $("picture-keep").textContent = model.label;
     pictureLeft = 12000;
     pictureSince = null;
@@ -769,14 +822,56 @@ export function createHud({
 
   narrow.addEventListener("change", drawPill);
 
+  /**
+   * The festival sheet: one panel for whatever a place of the festival opens
+   * (festival/index.js). It lies over the scene, at the bottom on a phone and
+   * at the right on a wide screen, and closes with its button, Escape or
+   * `closeSheet`. `body` is a node the caller builds and keeps.
+   */
+  let sheetClose = null;
+  function openSheet({ title, body, onClose = null, kind = "" }) {
+    sheetClose?.();
+    sheetClose = onClose;
+    setSayOpen(false);
+    setCartsOpen(false);
+    onRingClose();
+    $("sheet").dataset.kind = kind;
+    $("sheet-title").textContent = title;
+    $("sheet-body").replaceChildren(body);
+    $("sheet").hidden = false;
+    game.classList.add("sheeted");
+  }
+  function closeSheet() {
+    if ($("sheet").hidden) return;
+    const was = sheetClose;
+    sheetClose = null;
+    $("sheet").hidden = true;
+    game.classList.remove("sheeted");
+    $("sheet-body").replaceChildren();
+    if ($("sheet").contains(document.activeElement) || document.activeElement === document.body) focusWorld();
+    was?.();
+  }
+  $("sheet-close").onclick = () => closeSheet();
+
   return {
     look,
+    /** 소속 as the start card has it: { campus, cls } or null. */
+    get affiliation() {
+      return affiliation;
+    },
+    openSheet,
+    closeSheet,
+    get sheetOpen() {
+      return !$("sheet").hidden;
+    },
     /** 장난 받지 않기 as this browser last left it. */
     get calm() {
       return calm;
     },
     toast,
     pop,
+    showStamps,
+    hideStamps,
     setBar,
     setEmotes,
     setRing,
