@@ -7,7 +7,7 @@ import { WebSocketServer } from "ws";
 import { attachRoom } from "../room.js";
 import { connectRoom, phrases } from "../src/net/room-client.js";
 import { fullBowl } from "../shared/dishes.js";
-import { publicRules, toClient } from "../shared/protocol.js";
+import { playKinds, publicRules, toClient } from "../shared/protocol.js";
 import { createRoom, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
 
 const quiet = { newsMs: 600000, mealNewsMs: 600000 };
@@ -1164,6 +1164,97 @@ test("혼자 도는 방: 감정 표현과 달리기와 장난 받지 않기는 �
   const watcher = player(t, { url, room: "alone" });
   await watcher.status("online");
   await watcher.until(() => watcher.seen(p.client.id)?.calm === true, "다른 손님에게도 보임");
+});
+
+test("혼자 도는 방의 골목: 캔을 뽑아 마시다 식고, 벤치에 앉았다 걸어 나오고, 고양이를 쓰다듬고, 사진을 알린다", async (t) => {
+  const p = player(t, { rules: { ...fast, canMs: 400, cat: "crate" } });
+  await p.until(() => p.me(), "내 손님");
+  const { canMs, catMs, cat, kinds } = p.client.rules;
+  assert.deepEqual({ canMs, catMs, cat }, { canMs: 400, catMs: 150000, cat: "crate" });
+  assert.deepEqual(kinds, playKinds);
+  const heard = () => p.of("played").map((event) => event.play);
+  const still = (x, z) => p.client.move({ x, z, yaw: 0, moving: false });
+
+  still(-1.84, 11.25);
+  p.client.play("can");
+  await p.until(() => p.me().hold === "can", "캔");
+  assert.equal(p.of("played")[0].until, p.of("played")[0].t + 400);
+  p.client.play("drink");
+  await p.event("played", 2);
+  p.client.play("cheers", { target: "k3j2h1g0f9" });
+  assert.deepEqual(
+    (({ play, reason }) => ({ play, reason }))(await p.event("refused")),
+    { play: "cheers", reason: "target" },
+    "혼자서는 건배할 손님이 없다",
+  );
+  await p.until(() => !("hold" in p.me()), "식은 캔");
+  assert.deepEqual(heard(), ["can", "drink", "can_cold"]);
+
+  still(4.18, -1.12);
+  p.client.play("bench", { pick: 1 });
+  await p.until(() => p.me().bench === 1, "벤치");
+  await p.until(() => {
+    const at = p.client.sample(p.client.id);
+    return at.x === 4.18 && at.z === -1.12 && at.yaw === -1.571 && !at.moving;
+  }, "앉은 동안에는 방이 적은 자리와 방향이 내 자세다");
+  still(4.3, -1);
+  await sleep(150);
+  assert.equal(p.me().bench, 1, "가만히 있는 자세로는 일어서지 않는다");
+  p.client.move({ x: 3.9, z: -1.1, yaw: 0, moving: true });
+  await p.until(() => !("bench" in p.me()), "걸어 나오면 일어선다");
+  assert.deepEqual([p.me().x, p.me().z], [3.9, -1.1]);
+
+  still(-4.165, 1.646);
+  p.client.play("pet");
+  p.client.play("photo");
+  await p.event("played", 6);
+  assert.deepEqual(heard(), ["can", "drink", "can_cold", "bench", "pet", "photo"]);
+  assert.deepEqual(p.of("refused").length, 1);
+});
+
+test("골목을 모르는 지난 서버: 감정 표현은 보내고, 캔과 건배와 벤치와 고양이와 사진은 보내지 않고 까닭을 알려 준다", async (t) => {
+  // The server of the first play round: its welcome has `askMs` and names no kinds, and a kind it does not know is an error.
+  const port = await freePort();
+  const got = [];
+  const old = new WebSocketServer({ port, host: "127.0.0.1" });
+  await once(old, "listening");
+  t.after(() => {
+    for (const socket of old.clients) socket.terminate();
+    old.close();
+  });
+  old.on("connection", (socket) => {
+    const room = createRoom({ code: "first" });
+    const send = (message) => socket.send(JSON.stringify(message));
+    socket.on("message", (data) => {
+      const message = JSON.parse(data);
+      got.push(message);
+      if (message.type === "ping") return send(toClient.pong(message.t, Date.now()));
+      if (message.type !== "hello") return;
+      reduce(room, { type: "join", id: "oldguest01", name: message.name, look: message.look }, Date.now());
+      const welcome = toClient.welcome({ id: "oldguest01", room: "first", rules: room.rules, state: snapshot(room) });
+      for (const later of ["canMs", "catMs", "cat", "kinds"]) delete welcome.rules[later];
+      send(welcome);
+    });
+  });
+
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "first" });
+  await p.status("online");
+  assert.deepEqual([p.client.rules.askMs, p.client.rules.kinds], [8000, undefined]);
+  p.client.play("clap");
+  const later = ["can", "drink", "cheers", "bench", "pet", "photo"];
+  for (const kind of later) p.client.play(kind, { target: "k3j2h1g0f9", pick: 0 });
+  assert.deepEqual(
+    p.of("refused").map(({ action, play, reason }) => ({ action, play, reason })),
+    later.map((play) => ({ action: "play", play, reason: "noPlay" })),
+    "그 방이 모르는 종류는 그렇다고 바로 알려 준다",
+  );
+  await p.until(() => got.some((message) => message.type === "play"), "박수는 간다");
+  await sleep(80);
+  assert.deepEqual(
+    got.filter((message) => message.type === "play").map((message) => message.kind),
+    ["clap"],
+    "지난 서버가 오류로 답할 종류는 하나도 보내지 않는다",
+  );
 });
 
 test("놀이를 모르는 예전 서버: 놀이와 장난 받지 않기를 보내지 않고 까닭을 알려 주며, 켜 둔 것은 놀이를 아는 방에 가서 전한다", async (t) => {

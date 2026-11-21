@@ -431,6 +431,32 @@ export function createEngine(canvas, { onContext } = {}) {
       render(time);
       return canvas.toDataURL(type, quality);
     },
+    /**
+     * The scene as a picture of its own: one frame drawn at `scale` device
+     * pixels per CSS pixel (never under what is on screen, and no more than
+     * `most` pixels on the long side), without the name tags and bubbles of
+     * the overlay, copied to a 2D canvas. The screen keeps its own resolution.
+     */
+    capture(time = 0, { scale = 2, most = 2560 } = {}) {
+      const long = Math.max(width, height);
+      const wanted = Math.max(ratio, Math.min(scale, most / long));
+      const resized = wanted !== ratio;
+      if (resized) {
+        renderer.setPixelRatio(wanted);
+        renderer.setSize(width, height, false);
+        composer.setPixelRatio(wanted);
+        composer.setSize(width, height);
+      }
+      begin();
+      final.uniforms.time.value = time;
+      composer.render();
+      const picture = document.createElement("canvas");
+      picture.width = canvas.width;
+      picture.height = canvas.height;
+      picture.getContext("2d").drawImage(canvas, 0, 0);
+      if (resized) resize(true);
+      return picture;
+    },
     stats() {
       return {
         tier: tierName,

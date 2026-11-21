@@ -33,6 +33,12 @@ const FILES = {
   strainer: { file: "strainer-shake.mp3", optional: true },
   stool: { file: "stool.mp3", optional: true },
   noren: { file: "noren.mp3", optional: true },
+  vendingClunk: { file: "vending-clunk.mp3", optional: true },
+  canOpen: { file: "can-open.mp3", optional: true },
+  canClink: { file: "can-clink.mp3", optional: true },
+  catPurr: { file: "cat-purr.mp3", optional: true },
+  catMeow: { file: "cat-meow.mp3", optional: true },
+  shutter: { file: "camera-shutter.mp3", optional: true },
   dripA: { file: "drip.mp3", optional: true },
   dripB: { file: "drip-b.mp3", optional: true },
   dripC: { file: "drip-c.mp3", optional: true },
@@ -179,9 +185,10 @@ export function createAudio({ base = "/", onState } = {}) {
   /**
    * Plays one recording. `at` is a THREE.Vector3 world position for sounds
    * that belong to someone else at the cart; without it the sound is the
-   * listener's own.
+   * listener's own. `seconds` cuts a long recording short and `fade` is how
+   * long it takes to come in and to go out (a purr).
    */
-  function play(key, { delay = 0, volume = 1, rate = 1, pan = 0, at = null, priority = 1 } = {}) {
+  function play(key, { delay = 0, volume = 1, rate = 1, pan = 0, at = null, priority = 1, seconds = Infinity, fade = 0 } = {}) {
     if (!unlocked || muted || disposed || context.state !== "running") return 0;
     const buffer = buffers.get(key);
     if (!buffer) return 0;
@@ -212,10 +219,12 @@ export function createAudio({ base = "/", onState } = {}) {
       place.pan.value = pan;
     }
     const start = context.currentTime + delay;
-    const duration = buffer.duration / rate;
+    const duration = Math.min(buffer.duration / rate, seconds);
+    const rise = Math.max(0.015, Math.min(fade, duration / 2));
+    const fall = Math.max(0.055, Math.min(fade, duration / 2));
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(volume, start + 0.015);
-    gain.gain.setValueAtTime(volume, start + Math.max(0.02, duration - 0.055));
+    gain.gain.linearRampToValueAtTime(volume, start + rise);
+    gain.gain.setValueAtTime(volume, start + Math.max(rise + 0.005, duration - fall));
     gain.gain.linearRampToValueAtTime(0, start + duration);
     source.connect(gain).connect(place).connect(master);
     shots.set(source, { gain, priority });
@@ -226,6 +235,7 @@ export function createAudio({ base = "/", onState } = {}) {
       place.disconnect();
     };
     source.start(start);
+    if (duration < buffer.duration / rate) source.stop(start + duration + 0.02);
     return duration;
   }
 

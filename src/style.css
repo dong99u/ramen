@@ -1076,6 +1076,132 @@ button.said:hover,
   border-left: 1px solid var(--panel-line);
 }
 
+/* 놀이: buttons of their own beside the scene (the camera), under the top row on the right */
+#side {
+  position: absolute;
+  right: calc(12px + var(--safe-r));
+  top: calc(62px + var(--safe-t));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 1;
+}
+#side[hidden],
+#game.closeup #side,
+#game.talking #side {
+  display: none;
+}
+#side button {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  cursor: pointer;
+}
+#side button:hover {
+  border-color: rgba(255, 178, 103, 0.7);
+}
+#side button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* 놀이: a picture is being taken. The controls leave the frame, the seconds count down over it. */
+#game.shooting > :not(#world):not(#shoot) {
+  opacity: 0;
+  pointer-events: none;
+}
+#shoot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 5;
+}
+#count {
+  font-size: clamp(88px, 22vmin, 200px);
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255, 244, 228, 0.94);
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+}
+#count:empty {
+  display: none;
+}
+#count.tick {
+  animation: count-tick 0.9s ease-out both;
+}
+@keyframes count-tick {
+  from {
+    transform: scale(1.35);
+    opacity: 0.2;
+  }
+  25% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    opacity: 0.75;
+  }
+}
+#flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+#flash.on {
+  animation: flash-out 0.42s ease-out both;
+}
+@keyframes flash-out {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* the picture just taken, with the one button that keeps it */
+#picture {
+  position: absolute;
+  right: calc(12px + var(--safe-r));
+  top: calc(118px + var(--safe-t));
+  width: min(260px, 60vw);
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  z-index: 3;
+}
+/* nothing sits over the bowl in the eating close-up: the card waits (hud.js holds its seconds) and is back after it */
+#picture[hidden],
+#game.closeup #picture {
+  display: none;
+}
+/* a tall picture (a phone held upright) is shown whole and small, so the card stays in the upper part of the screen */
+#picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 34vh;
+  margin: 0 auto;
+  border-radius: 10px;
+}
+.picture-acts {
+  display: flex;
+  gap: 8px;
+}
+.picture-acts .act {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 10px;
+}
+
 /* touch stick */
 #stick {
   position: absolute;
@@ -1386,6 +1512,10 @@ button.said:hover,
     transform: none;
     pointer-events: auto;
   }
+  #side {
+    right: calc(10px + var(--safe-r));
+    top: calc(60px + var(--safe-t));
+  }
   /* the stick keeps its place above the bar when a request makes the bar taller */
   #stick {
     bottom: calc(var(--bar-top, 132px + var(--safe-b)) + 18px);
@@ -1450,6 +1580,10 @@ button.said:hover,
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+  #count.tick,
+  #flash.on {
+    animation: none;
   }
   #bar.call {
     animation: none;

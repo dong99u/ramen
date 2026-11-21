@@ -19,6 +19,8 @@ const KEY_HINT = {
   KeyE: "E",
   KeyF: "F",
   KeyQ: "Q",
+  KeyR: "R",
+  KeyG: "G",
   KeyX: "X",
   ArrowLeft: "←",
   ArrowRight: "→",
@@ -289,6 +291,71 @@ export function createHud({
     onPlay(button.dataset.play, null);
     if (button.getAttribute("aria-disabled") !== "true") setSayOpen(false);
   });
+
+  let toolKey = "";
+  let tools = [];
+  /** The buttons that stand beside the scene, from the play registry's offers: { kind, label, icon, off, key }. */
+  function setTools(list) {
+    const key = offerKey(list);
+    tools = list;
+    if (key === toolKey) return;
+    toolKey = key;
+    $("side").innerHTML = list
+      .map(
+        (offer) =>
+          `<button type="button" class="tool" data-play="${offer.kind}" aria-label="${offer.label}" title="${offer.label}${offer.key ? ` (${offer.key})` : ""}"${offer.off ? ' aria-disabled="true"' : ""}>${icon(offer.icon)}</button>`,
+      )
+      .join("");
+  }
+  $("side").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-play]");
+    if (!button) return;
+    onPlay(button.dataset.play, null);
+    focusWorld();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    const typing = document.activeElement?.matches?.("input, select, textarea");
+    if (typing || $("bar").hidden || $("side").hidden || game.classList.contains("closeup")) return;
+    const tool = tools.find((offer) => offer.key && event.code === `Key${offer.key}`);
+    if (!tool) return;
+    event.preventDefault();
+    onPlay(tool.kind, null);
+  });
+
+  /** The picture card: what its button and its closing do, and the timer that puts it away. */
+  let picture = null;
+  let pictureTimer;
+  /** The milliseconds the card still has on screen, and when they began to run (null while they are held). */
+  let pictureLeft = 0;
+  let pictureSince = null;
+  function showPicture(model) {
+    clearTimeout(pictureTimer);
+    picture?.close?.();
+    picture = model;
+    $("picture").hidden = !model;
+    if ($("picture").contains(document.activeElement) && !model) focusWorld();
+    if (!model) return $("picture-image").removeAttribute("src");
+    $("picture-image").src = model.url;
+    $("picture-keep").textContent = model.label;
+    pictureLeft = 12000;
+    pictureSince = null;
+    runPicture(!game.classList.contains("closeup"));
+  }
+  /**
+   * The card's seconds run only while it can be seen. The eating close-up
+   * hides it (style.css), so a picture taken while the bowl was on its way is
+   * still there to keep when the guest looks up from the bowl.
+   */
+  function runPicture(on) {
+    clearTimeout(pictureTimer);
+    if (!picture) return;
+    if (pictureSince !== null) pictureLeft -= performance.now() - pictureSince;
+    pictureSince = on ? performance.now() : null;
+    if (on) pictureTimer = setTimeout(() => showPicture(null), Math.max(0, pictureLeft));
+  }
+  $("picture-keep").onclick = () => picture?.press();
+  $("picture-close").onclick = () => showPicture(null);
 
   let calm = false;
   try {
@@ -620,6 +687,31 @@ export function createHud({
     setEmotes,
     setRing,
     setAsk,
+    setTools,
+    /** A picture is being taken: the controls leave the screen until it is over. */
+    setShooting(on) {
+      game.classList.toggle("shooting", on);
+    },
+    /** The seconds of a countdown over the middle of the scene, or null for none. */
+    setCount(text) {
+      const count = $("count");
+      count.textContent = text ?? "";
+      count.classList.remove("tick");
+      if (text) {
+        void count.offsetWidth;
+        count.classList.add("tick");
+      }
+    },
+    /** One white blink of the whole screen. A guest who asked for less motion gets none. */
+    flash() {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const light = $("flash");
+      light.classList.remove("on");
+      void light.offsetWidth;
+      light.classList.add("on");
+    },
+    /** Shows a picture with one button, { url, label, press, close }, or puts it away with null. */
+    showPicture,
     setLoading(fraction, stage, detail) {
       const percent = Math.round(fraction * 100);
       $("progress-fill").style.width = percent + "%";
@@ -637,6 +729,7 @@ export function createHud({
       $("bar").hidden = false;
       $("say").hidden = false;
       $("tools").hidden = false;
+      $("side").hidden = false;
       focusWorld();
     },
     setChips(phrases) {
@@ -701,6 +794,7 @@ export function createHud({
     /** In the eating close-up the log keeps to its newest lines, clear of the bowl. */
     setCloseUp(on) {
       game.classList.toggle("closeup", on);
+      runPicture(!on);
     },
     /**
      * Says a line through the live region. Lines of one frame are said

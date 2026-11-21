@@ -23,6 +23,8 @@ const OWNER_LOOK = { seated: 0.8, standing: 0.5 };
 const BOWL_RIM = 0.06;
 /** Seconds a body takes to turn to someone for a clip they play together, and to turn back. */
 const FACING = { in: 0.22, out: 0.3 };
+/** Seconds a body takes to slide onto a spot it is settled at (a bench seat, beside the cat), and back off it. */
+const SETTLE = { in: 0.45, out: 0.35 };
 const seatPosition = new THREE.Vector3();
 const glancePoint = new THREE.Vector3();
 const footL = new THREE.Vector3();
@@ -92,6 +94,10 @@ export function createGuestActor({ guest, model, ctx }) {
   let face = null;
   /** The body turned and moved for a clip two guests play together: { yaw, x, z, left, k }. */
   let facing = null;
+  /** The body drawn where it does not stand, in a looping clip of its own: on the bench, crouched by the cat. */
+  let settled = null;
+  /** The layered clips of something carried in the right hand, { standing, seated }, or null. */
+  let carried = null;
   let walked = 0;
   const lengthOf = (name) => model.animations.find((clip) => clip.name === name)?.duration ?? 1;
   /** Metres one step covers: half of what the clip's cycle covers at the speed it was made for. */
@@ -110,6 +116,13 @@ export function createGuestActor({ guest, model, ctx }) {
     if (!bodyGoal({ full, layer: CLIPS[clip]?.layer ?? null }).layer) return false;
     animator.play(clip, options);
     return animator.state.layer === clip;
+  }
+
+  /** Lets a settled body back: with its clip on the way out, or at once when the guest walks off or sits. */
+  function unsettle(atOnce = false) {
+    settled.out = true;
+    if (settled.leave && !atOnce) animator.play(settled.leave, { fade: 0.12 });
+    else settled.leave = null;
   }
 
   rig.object.position.set(street.x, 0, street.z);
@@ -247,6 +260,51 @@ export function createGuestActor({ guest, model, ctx }) {
     headPosition(out) {
       return rig.bones.Head.getWorldPosition(out);
     },
+    /**
+     * Draws the body at a spot in a looping clip of its own, or lets it back
+     * with null: { x, z, yaw, clip, enter, leave, seconds, from, hands }.
+     * `enter` and `leave` are one-shot clips on the way in and out, `seconds`
+     * how long the looping clip is held before `leave` (absent: until it is
+     * let back), `from` the seconds of all that already gone, `hands` whether
+     * the clip needs the hands empty. The guest stands where they stood all
+     * the while: it is drawing only, and walking off takes the body back.
+     */
+    settle(spot) {
+      if (!spot) {
+        if (settled && !settled.out) unsettle();
+        return;
+      }
+      const from = spot.from ?? 0;
+      const entering = spot.enter ? lengthOf(spot.enter) : 0;
+      settled = {
+        ...spot,
+        k: settled?.k ?? 0,
+        out: false,
+        left: spot.seconds === undefined ? Infinity : entering + spot.seconds - from,
+      };
+      if (spot.enter && from < entering) animator.play(spot.enter, { fade: 0.12, from });
+    },
+    /** The looping clip the body is settled in, or null. */
+    get settledIn() {
+      return settled && !settled.out ? settled.clip : null;
+    },
+    /** True while a clip the body is settled in has the hands: what they carry is put away. */
+    get handsBusy() {
+      return Boolean(settled?.hands);
+    },
+    /**
+     * Something in the right hand: `{ standing, seated }` name the looping
+     * layered clips that hold it, null takes it away. The arm keeps that pose
+     * under the walk and between one-shot clips of the same arm, and gives it
+     * up for a bite and for any clip of the whole body.
+     */
+    carry(clips) {
+      carried = clips;
+    },
+    /** The socket in the right fist: what is carried hangs here. */
+    get grip() {
+      return rig.sockets.socket_grip_R;
+    },
     sync(guestNow, pose, dt, t, env) {
       const seated = SEATED(guestNow);
       if (seated) seatIndex = guestNow.stool;
@@ -288,6 +346,20 @@ export function createGuestActor({ guest, model, ctx }) {
         rig.object.rotation.y = street.yaw;
       }
 
+      if (settled) {
+        if (!settled.out && (settled.left -= dt) <= 0) unsettle();
+        if (!settled.out && (seated || pose?.moving)) unsettle(true);
+        // The body keeps the spot until the clip on the way out is over, then goes back to where it stands.
+        const rising = settled.out && settled.leave && animator.state.shot === settled.leave;
+        const toward = settled.out && !rising ? -dt / SETTLE.out : dt / SETTLE.in;
+        settled.k = THREE.MathUtils.clamp(settled.k + toward, 0, 1);
+        const there = settled.k * settled.k * (3 - 2 * settled.k);
+        rig.object.position.x = THREE.MathUtils.lerp(rig.object.position.x, settled.x, there);
+        rig.object.position.z = THREE.MathUtils.lerp(rig.object.position.z, settled.z, there);
+        rig.object.rotation.y = angleLerp(rig.object.rotation.y, settled.yaw, there);
+        if (settled.out && settled.k === 0) settled = null;
+      }
+
       if (facing) {
         facing.left -= dt;
         // The turn belongs to the layered clip: a bite or a whole-body clip that takes the body takes it back.
@@ -308,7 +380,8 @@ export function createGuestActor({ guest, model, ctx }) {
         if (!held && facing.k === 0) facing = null;
       }
 
-      animator.setBase(guestBaseClip(guestNow, pose, env.cover));
+      if (settled && !settled.out) animator.setBase(settled.clip, SETTLE.in);
+      else animator.setBase(guestBaseClip(guestNow, pose, env.cover));
       const base = animator.state.base;
       stride =
         base === "walk"
@@ -411,8 +484,11 @@ export function createGuestActor({ guest, model, ctx }) {
         lift = null;
       }
       const over = animator.state.layer;
+      // What is carried has the hand, so the chopsticks are down; a bite and a clip of the whole body take the arm.
+      const holding = carried !== null && bite === null && animator.state.shot === null && !settled?.hands;
+      animator.setHold(holding ? (seat > 0.5 ? carried.seated : carried.standing) : null, over === null);
       lift?.setHeld?.(
-        (guestNow.visit.phase === "served" && !emptiesHand(over, CLIPS[over]?.layer)) || bite !== null,
+        (guestNow.visit.phase === "served" && !carried && !emptiesHand(over, CLIPS[over]?.layer)) || bite !== null,
       );
       lift?.update(dt, t);
       if (lift && env.hideLift && !bite) lift.object.visible = false;

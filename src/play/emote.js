@@ -9,19 +9,34 @@ const clips = contract.clips.guest;
  * first, then what the page knows of the room's count: a request already out
  * and the kind's cooldown.
  *
- * view { now, sky, me, eating, asking, cooling }
+ * view { now, sky, me, eating, asking, cooling, rules, cart, kinds, staged }
  *   now      server milliseconds
  *   sky      the pinned weather kind, or null for the shared sky at `now`
  *   me       this guest as the snapshot lists them, or null before the room answers
  *   eating   in a bite: the mouthful has the whole body
  *   asking   a request of this guest waits for its answer
  *   cooling  { [kind]: server ms from which the kind may be done again }
+ *   rules    the room's rules (`client.rules`): a place that moves with the clock is asked with them
+ *   cart     the snapshot, for a kind that reads the cart (a bench seat that is taken)
+ *   kinds    the kinds this room takes; absent, every kind of the table
+ *   staged   the plays this page put on show lately, each { play, id, to, t }:
+ *            for a kind that only one guest does at a time (the cat)
+ * `pick` chooses among the spots of a kind that has several (a seat of the bench).
  */
-export function allowed(kind, view, target = null) {
+export function allowed(kind, view, target = null, pick = undefined) {
   if (!view.me) return { reason: "connecting" };
+  if (view.kinds && !view.kinds.includes(kind)) return { reason: "noPlay" };
   if (view.eating) return { reason: "bite" };
   const rule = plays[kind];
-  const no = whyNot(rule, { now: view.now, sky: view.sky ?? null, actor: view.me, target });
+  const no = whyNot(rule, {
+    now: view.now,
+    sky: view.sky ?? null,
+    rules: view.rules ?? null,
+    actor: view.me,
+    target,
+    pick,
+    cart: view.cart ?? null,
+  });
   if (no) return no;
   const wait = (view.cooling?.[kind] ?? 0) - view.now;
   if (wait > 0) return { reason: "tooSoon", wait };

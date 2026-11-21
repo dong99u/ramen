@@ -32,19 +32,22 @@ const names = new Map([
 
 test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름표와 그림과 자리가 정해져 있다", () => {
   const sendable = Object.keys(plays).filter((kind) => !plays[kind].auto);
-  assert.deepEqual(Object.keys(kinds).sort(), sendable.sort(), "서버의 표와 화면의 등록부는 같은 종류를 가진다");
+  const offered = Object.keys(kinds).filter((kind) => kinds[kind].offer !== "auto");
+  assert.deepEqual(offered.sort(), sendable.sort(), "서버의 표와 화면의 등록부는 같은 종류를 가진다");
+  for (const kind of Object.keys(kinds))
+    assert.equal(kinds[kind].offer === "auto", Boolean(plays[kind]?.auto), `${kind}: 방이 시작하는 종류만 내놓는 자리가 없다`);
   const icons = readFileSync(new URL("../icons.js", import.meta.url), "utf8");
   const drawn = icons.match(/export const icons = \{([^}]*)\}/)[1].split(",").map((name) => name.trim());
   for (const [name, kind] of Object.entries(kinds)) {
     assert.equal(kind.kind, name);
     assert.ok(kind.label.length > 0 && kind.label.length <= 6, `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
-    assert.ok(["emote", "ring", "place", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
+    assert.ok(["emote", "ring", "place", "tool", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(typeof kind.stage, "function");
     assert.equal(Boolean(kind.ask), Boolean(plays[name].consent), `${name}: 승낙이 필요한 종류만 청하는 말을 가진다`);
     assert.equal(Boolean(plays[name].target?.guest), kind.offer === "ring", `${name}: 손님을 고르는 종류는 고리에서 내놓는다`);
     assert.ok(kind.offer !== "emote" || kind.did, `${name}: 혼자 하는 동작은 읽어 줄 말이 있다`);
-    assert.ok(clips[name]?.layer, `${name}: 덧입히는 동작 클립이 계약에 있다`);
+    if (clips[name]) assert.ok(clips[name].layer, `${name}: 제 이름의 클립은 덧입히는 동작이다`);
   }
   assert.deepEqual(
     offers("emote", view()).map((offer) => [offer.kind, offer.label, offer.off]),
@@ -139,7 +142,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     assert.equal(announce(event, { myId: "you", names }), null, "남의 거절은 읽지 않는다");
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
-  const reasons = "pose phase hold weather pick target away far calm tooSoon tooMany asking busy rest connecting noPlay bite";
+  const reasons = "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
   assert.equal(
     refusal({ kind: "refused", action: "sit", reason: "far" }),

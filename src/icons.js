@@ -10,8 +10,14 @@ import bow from "lucide-static/icons/person-standing.svg?raw";
 import laugh from "lucide-static/icons/laugh.svg?raw";
 import warm from "lucide-static/icons/flame.svg?raw";
 import highfive from "lucide-static/icons/hand.svg?raw";
+import can from "lucide-static/icons/cup-soda.svg?raw";
+import drink from "lucide-static/icons/coffee.svg?raw";
+import cheers from "lucide-static/icons/beer.svg?raw";
+import bench from "lucide-static/icons/armchair.svg?raw";
+import cat from "lucide-static/icons/cat.svg?raw";
+import camera from "lucide-static/icons/camera.svg?raw";
 
-export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive };
+export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive, can, drink, cheers, bench, cat, camera };
 
 export const icon = (key) =>
   '<span class="icon" aria-hidden="true">' + icons[key] + "</span>";
