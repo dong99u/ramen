@@ -9,6 +9,7 @@ import { createGuestActor } from "./actors/guest.js";
 import { createLabels } from "./actors/labels.js";
 import { createOwnerActor } from "./actors/owner.js";
 import { createRig } from "./actors/rig.js";
+import { bodyModel } from "./assets/lazy.js";
 import { createBowls } from "./bowls/bowls.js";
 import { createDirector } from "./camera/director.js";
 import { createEnvironment } from "./engine/environment.js";
@@ -137,7 +138,7 @@ const onLine = new THREE.Vector3();
  * local input that is not game state (predicted street pose, camera glance,
  * menu hover). `snapshot` is whatever the room last sent; nothing here edits it.
  */
-export function createGame({ engine, hud, audio, models, modules, quality, loadProps }) {
+export function createGame({ engine, hud, audio, models, modules, quality, loadProps, loadModel = null }) {
   const { scene, camera } = engine;
   const environment = createEnvironment({ renderer: engine.renderer, scene });
   const materials = modules.materials.createMaterialLibrary({
@@ -350,12 +351,13 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const list = guestsNow();
     const seen = new Set();
     for (const guest of list) {
-      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}`;
+      const model = bodyModel(models, guest.look.body);
+      if (!models["guest_" + guest.look.body]) askForBody(guest.look.body);
+      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}|${model.path}`;
       seen.add(guest.id);
       names.set(guest.id, guest.name);
       if (actors.has(guest.id) && actorKeys.get(guest.id) === key) continue;
       actors.get(guest.id)?.dispose();
-      const model = models["guest_" + guest.look.body] ?? models.guest_a;
       actors.set(guest.id, createGuestActor({ guest, model, ctx }));
       actorKeys.set(guest.id, key);
     }
@@ -365,6 +367,21 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       actors.delete(id);
       actorKeys.delete(id);
     }
+  }
+
+  /**
+   * A body nobody here wore yet is read now; until it is in, its guest wears
+   * another one (assets/lazy.js `bodyModel`) and is dressed again on arrival.
+   */
+  const askedBodies = new Set();
+  let disposed = false;
+  function askForBody(body) {
+    if (!loadModel || askedBodies.has(body)) return;
+    askedBodies.add(body);
+    loadModel("guest_" + body).then(
+      () => disposed || reconcile(),
+      (error) => console.warn(`guest_${body} 몸을 불러오지 못해 다른 몸으로 보입니다:`, error),
+    );
   }
 
   /** 시선: seated guests turn their heads toward what just happened at the counter. */
@@ -1338,6 +1355,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     status = client.status ?? "connecting";
     if (client.state) onState(client.state);
     local.started = true;
+    world.adScreen.wake();
     previewGuest = null;
     mounted = mountPlays({ scene, world, steam, props, quality, soundAt, actorOf: (id) => actors.get(id) ?? null });
     hud.setChips(client.phrases);
@@ -1435,12 +1453,12 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
 
   /**
    * Puts on the GPU what a later moment of the visit would otherwise stall on:
-   * the shaders of everything in the scene, every guest body and every dish,
+   * the shaders of everything in the scene, every guest body read so far and every dish,
    * and their textures. Resolves when the driver has linked the programs.
    */
   async function warm() {
     const stage = new THREE.Group();
-    const rigs = bodies.map((body) => {
+    const rigs = bodies.filter((body) => models["guest_" + body]).map((body) => {
       const rig = createRig(models["guest_" + body], `guest_${body}.glb`);
       materials.upgrade(rig.object, { tint: scarfColors[0] });
       stage.add(rig.object);
@@ -1932,6 +1950,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       return audio.radio;
     },
     dispose() {
+      disposed = true;
       client?.close();
       engine.canvas.removeEventListener("webglcontextrestored", onContextRestored);
       document.removeEventListener("visibilitychange", onVisible);

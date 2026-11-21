@@ -43,7 +43,7 @@ import { dishById, fullBowl } from "../shared/dishes.js";
 import { joinBot, joinBots } from "../scripts/bots.mjs";
 import { calledSpot, lineSlot } from "../shared/line.js";
 import { heckleLines, plays } from "../shared/play.js";
-import { LAZY_MODELS } from "../src/assets/lazy.js";
+import { firstModels } from "../src/assets/lazy.js";
 import { kinds } from "../src/play/index.js";
 import { ROCK } from "../src/play/shake.js";
 import { FOOT_SPLASH, NEW_CART, OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
@@ -238,21 +238,23 @@ async function enter(page, name, body, scarf) {
     "100",
     "로딩 진행률이 100%에 닿아야 한다",
   );
+  const fetched = await page.evaluate(() => [
+    ...new Set(
+      performance
+        .getEntriesByType("resource")
+        .map((entry) => new URL(entry.name).pathname)
+        .filter((path) => path.startsWith("/models/"))
+        .map((path) => path.replace(/_low\.glb$/, ".glb")),
+    ),
+  ].sort());
+  const ownBody = fetched.filter((path) => path.startsWith("/models/guest_"));
+  assert.equal(ownBody.length, 1, `첫 화면은 손님 몸 하나만 받는다: ${ownBody}`);
   assert.deepEqual(
-    await page.evaluate(() => [
-      ...new Set(
-        performance
-          .getEntriesByType("resource")
-          .map((entry) => new URL(entry.name).pathname)
-          .filter((path) => path.startsWith("/models/"))
-          .map((path) => path.replace(/_low\.glb$/, ".glb")),
-      ),
-    ].sort()),
-    Object.entries(contract.models)
-      .filter(([name]) => !LAZY_MODELS.includes(name))
-      .map(([, path]) => path)
+    fetched,
+    firstModels(Object.keys(contract.models), ownBody[0].slice("/models/guest_".length, -".glb".length))
+      .map((name) => contract.models[name])
       .sort(),
-    "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 여덟 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
+    "첫 화면에는 골목, 포장마차, 사장님, 라멘과 내 몸만 받고(낮은 화질은 가벼운 판), 다른 몸과 소품은 아직 받지 않아야 한다",
   );
   // The invite link's cart is picked, above the three public carts.
   await until(page, () => document.querySelectorAll("#servers label.server").length === 4, null, { what: "서버 목록" });

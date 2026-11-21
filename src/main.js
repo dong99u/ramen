@@ -2,10 +2,11 @@ import "./style.css";
 import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
 import { publicNumber } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
+import { firstModels } from "./assets/lazy.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
 import { createAudio } from "./audio/audio.js";
-import { DEFAULT_ROOM } from "./config.js";
+import { DEFAULT_ROOM, contract } from "./config.js";
 import { installDebug } from "./debug.js";
 import { createEngine } from "./engine/renderer.js";
 import {
@@ -34,6 +35,7 @@ const analytics = createAnalytics({
   }),
 });
 analytics.load();
+const bootNote = analytics.trackBoot({ store: () => localStorage, phone: isPhone() });
 const base = import.meta.env.BASE_URL ?? "/";
 const audio = createAudio({ base, onState: () => renderSound() });
 let game = null;
@@ -262,11 +264,37 @@ function megabytes(bytes) {
 const loadProps = () =>
   loadModels({ base, tier: engine.tier, only: ["props"] }).then((loaded) => loaded.props);
 
+/**
+ * A model the first screen did not wait for, read when something first needs
+ * it (a guest's body as they come into the room or are picked on the card)
+ * and kept in `models`. Each is in flight once.
+ */
+const reading = new Map();
+function loadModel(name) {
+  if (models[name]) return Promise.resolve(models[name]);
+  if (!reading.has(name))
+    reading.set(
+      name,
+      loadModels({ base, tier: filesFor(engine.tier), only: [name] }).then(
+        (loaded) => {
+          reading.delete(name);
+          models[name] = loaded[name];
+          return loaded[name];
+        },
+        (error) => {
+          reading.delete(name);
+          throw error;
+        },
+      ),
+    );
+  return reading.get(name);
+}
+
 /** Builds the whole presentation for one tier and puts its shaders and textures on the GPU. */
 async function build(tier) {
   engine.setTier(tier);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps });
+  const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps, loadModel });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);
   await built.warm();
@@ -283,12 +311,18 @@ function filesFor(tier) {
 }
 
 async function main() {
+  // The card is up at once: the guest names themselves and picks a look while the alley loads behind it.
+  hud.showStart();
+  watchCarts(true);
+  const formAt = performance.now();
   hud.setLoading(0, "골목을 짓는 중…");
   const start = quality.choice === "auto" ? guessTier(engine.renderer) : quality.choice;
   models = await loadModels({
     base,
     tier: filesFor(start),
+    only: firstModels(Object.keys(contract.models), hud.look.body),
     onProgress({ fraction, loadedBytes, totalBytes, stage }) {
+      bootNote.progress(fraction);
       hud.setLoading(
         fraction * 0.92,
         stage === "parse" ? "포장마차를 세우는 중…" : "골목을 짓는 중…",
@@ -316,18 +350,24 @@ async function main() {
       hud.setLoading(0.97, "화면을 기기에 맞추는 중…");
       game.dispose();
       const loaded = models;
-      models = await loadModels({ base, tier: filesFor(result.tier), have: loaded });
+      models = await loadModels({
+        base,
+        tier: filesFor(result.tier),
+        have: loaded,
+        only: Object.keys(loaded),
+      });
       for (const name of Object.keys(loaded))
         if (models[name] !== loaded[name]) disposeModel(loaded[name]);
       game = await build(result.tier);
     }
   }
   hud.setLoading(1, "어서 오세요.");
-  hud.showStart();
-  watchCarts(true);
+  hud.setReady();
   boot.stage = "start";
+  bootNote.finish();
   analytics.loaded({
     startedAt: bootAt,
+    formAt,
     tier: engine.tier,
     firstTier: start,
     phone: isPhone(),
@@ -368,6 +408,7 @@ main().catch((error) => {
   console.error(error);
   boot.stage = "error";
   boot.error = String(error?.message ?? error);
+  bootNote.finish();
   analytics.failed(error);
   hud.showError(
     "골목을 불러오지 못했어요.\n" + boot.error + "\n\n새로고침해 다시 시도해 주세요.",
