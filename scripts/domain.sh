@@ -128,8 +128,15 @@ ssh "$host" "sudo certbot certonly --webroot -w /var/www/certbot \
 both() { game "$domain" "$domain"; echo; moved "www.$domain" "$domain"; echo; moved "$old" "$old"; }
 site both | put
 
+# Asked of the server directly: a resolver that looked the new name up before it existed
+# can keep answering "no such host" for a while. Old nginx workers finish their requests
+# for a moment after the reload, so wait for them first.
+sleep 3
 for url in "https://$domain/healthz" "https://www.$domain/" "https://$old/" "http://$domain/"; do
+  name="${url#*://}"; name="${name%%/*}"
+  port=443; case "$url" in http:*) port=80;; esac
   printf '%s → ' "$url"
-  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' --max-time 10 "$url"
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' --max-time 10 \
+    --resolve "$name:$port:$ip" "$url" || echo "응답 없음"
 done
 echo "이제 https://$domain 에서 열립니다."
