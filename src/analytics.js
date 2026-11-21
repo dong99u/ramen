@@ -1,18 +1,50 @@
 /**
- * What a visit tells PostHog. Each room event of this guest's own maps to one
- * analytics event; what anyone typed, and anyone else's events, never leave.
- * The library is its own chunk, fetched beside the models when the page opens,
- * but nothing is sent until the visit looks like a person (`whenHuman`): the
- * datacenter scanners that open every new address leave before that, so they
- * never become visitors. What happened before then waits and goes after.
+ * What a visit tells PostHog: this guest's own room events, what other guests
+ * did to them, and the moments the page goes out of view. What anyone typed,
+ * names, room codes and other guests' ids never leave. The library is its own
+ * chunk, fetched beside the models when the page opens, but nothing is sent
+ * until the visit looks like a person (`whenHuman`): the datacenter scanners
+ * that open every new address leave before that, so they never become
+ * visitors. What happened before then waits and goes after, every event alike.
+ *
+ *   page_hidden    { stage, progress?, ms, seen, meal? }  the page went out of view: a
+ *                  tab switch, an app switch or the page closing. The last one of a visit
+ *                  is where it ended. `stage` loading | start | alley | failed;
+ *                  `progress` the loading bar's percent, while loading; `ms` since the
+ *                  page was opened; `seen` the page was ever in view; `meal` as below, on a stool.
+ *                  While loading it is what this visit says as it goes, so a person who
+ *                  watched the bar and left for good is counted; `load_unfinished` is what
+ *                  the next visit in the same browser finds, and alone sees a load the
+ *                  phone killed without a word. Count leavers from one or the other, not both.
+ *   refused       { action, reason, play?, page }  this guest tried something and was
+ *                  told no: by the page before sending (`page`), or by the room
+ *   request_ended  { play, role, answer }  a request of a kind that asks first, as the
+ *                  `asker` or the `asked`: answer yes, or why not (no, expired, left, far…)
+ *   played_on_me   { play, by, why? }  something done to this guest, by another `guest`
+ *                  (heckle, shake, steal, tell) or the `owner` (rap with its why, scold)
+ *   stood_up       { meal, by, why? }  off the stool: `meal` menu (not ordered yet) |
+ *                  ordered | eaten, `by` self | owner (with his why: idle, done)
  */
 import { isCheckRoom } from "../shared/carts.js";
+
+import { plays } from "../shared/play.js";
 
 const KEY = "phc_tPFaFd9kqHzzY4pFpn2YZXJjZvLK6xqKQYFte7586DyX";
 const HOST = "https://us.i.posthog.com";
 const PERF_EVERY_MS = 60000;
 
-/** Room event kind → [analytics event, its properties]. `view` is the room as this page sees it. */
+const asksFirst = (kind) => Boolean(plays[kind]?.consent);
+const ended = (event, role, answer) => ["request_ended", { play: event.play, role, answer }];
+const onMe = (event) => [
+  "played_on_me",
+  { play: event.play, by: event.by ?? "guest", ...(event.why ? { why: event.why } : null) },
+];
+
+/**
+ * Room event kind → what it makes when this guest did it: [name, props], a list of
+ * those, or null. `view` is { guests, meal }: the room as this page sees it, and
+ * how far this guest's meal had come before the event.
+ */
 const fromRoom = {
   joined: (event, view) => ["joined_cart", { others: view.guests - 1, carried: event.carried }],
   sat: () => ["sat", {}],
@@ -20,8 +52,10 @@ const fromRoom = {
   finished: (event) => ["ate", { dish: event.dish }],
   waited: (event) => ["queued", { place: event.place }],
   unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
-  played: (event, view) =>
-    Object.hasOwn(fromPlay, event.play)
+  // What the owner does is about the guest it is done to: the event carries their id.
+  played: (event, view) => {
+    if (event.by) return onMe(event);
+    const did = Object.hasOwn(fromPlay, event.play)
       ? fromPlay[event.play](event)
       : [
           "played",
@@ -30,7 +64,23 @@ const fromRoom = {
             with_other: Boolean(event.to),
             ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
           },
-        ],
+        ];
+    return asksFirst(event.play) ? [did, ended(event, "asker", "yes")] : did;
+  },
+  declined: (event) => ended(event, "asker", event.why),
+  refused: (event) => [
+    "refused",
+    {
+      action: event.action,
+      reason: event.reason,
+      ...(event.play ? { play: event.play } : null),
+      page: event.page === true,
+    },
+  ],
+  stood: (event, view) => [
+    "stood_up",
+    { meal: view.meal ?? null, by: event.by ?? "self", ...(event.why ? { why: event.why } : null) },
+  ],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
@@ -54,10 +104,37 @@ export function viewOf(guests = []) {
   return { guests: guests.length - regulars.size || 1, regulars };
 }
 
-/** The analytics event a room event makes for the guest `myId`, or null. */
-export function eventFor(event, myId, view) {
-  if (event.id !== myId || !Object.hasOwn(fromRoom, event.kind)) return null;
-  return fromRoom[event.kind](event, view);
+/** What another guest's event makes when it is aimed at this guest. */
+const atMe = {
+  played: (event) => (asksFirst(event.play) ? ended(event, "asked", "yes") : onMe(event)),
+  declined: (event) => ended(event, "asked", event.why),
+};
+
+/** The analytics events, each [name, props], a room event makes for the guest `myId`. */
+export function eventsFor(event, myId, view) {
+  const table = event.id === myId ? fromRoom : event.to === myId ? atMe : null;
+  if (!table || !Object.hasOwn(table, event.kind)) return [];
+  const made = table[event.kind](event, view);
+  if (!made) return [];
+  return Array.isArray(made[0]) ? made : [made];
+}
+
+/** `page_hidden`'s properties: the loading bar only while loading, the meal only at the cart and on a stool. */
+export function hiddenProps({ stage, bar, ms, seen, meal }) {
+  return {
+    stage,
+    ...(stage === "loading" ? { progress: Number(bar ?? 0) } : null),
+    ms: Math.round(ms),
+    seen,
+    ...(stage === "alley" && meal ? { meal } : null),
+  };
+}
+
+/** How far this guest's meal has come on the stool, after one of the room's events: null off it. */
+export function mealAfter(meal, event, myId) {
+  if (event.id !== myId) return meal;
+  const next = { sat: "menu", ordered: "ordered", finished: "eaten", stood: null };
+  return Object.hasOwn(next, event.kind) ? next[event.kind] : meal;
 }
 
 /**
@@ -232,11 +309,40 @@ function gpuName(gl) {
 export function createAnalytics({ enabled, canvas = false, team = false, human = async () => "before" }) {
   const queue = [];
   let posthog = null;
+  let stage = "loading";
+  let meal = null;
 
-  function capture(name, props = {}) {
+  function capture(name, props = {}, options = undefined) {
     if (!enabled) return;
-    if (posthog) posthog.capture(name, props);
-    else queue.push([name, props]);
+    if (posthog) posthog.capture(name, props, options);
+    else queue.push([name, props, options]);
+  }
+
+  /**
+   * Once each time the page goes out of view, and for a tab opened behind
+   * others and closed unseen, when it closes. A beacon outlives the page.
+   * `progress` is what the loading bar shows (hud.js `setLoading`). Like every
+   * event it waits for the visit to look like a person, beacon and all; a page
+   * closed before then was not a visitor, so nothing goes.
+   */
+  if (enabled && globalThis.document) {
+    let seen = !document.hidden;
+    let away = false;
+    const hidden = () => {
+      if (away) return;
+      away = true;
+      const bar = document.getElementById("progress")?.getAttribute("aria-valuenow");
+      capture("page_hidden", hiddenProps({ stage, bar, ms: performance.now(), seen, meal }), {
+        transport: "sendBeacon",
+        send_instantly: true,
+      });
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return hidden();
+      away = false;
+      seen = true;
+    });
+    addEventListener("pagehide", hidden);
   }
 
   let loading = false;
@@ -264,7 +370,7 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
       },
     });
     posthog = lib;
-    for (const [name, props] of queue.splice(0)) posthog.capture(name, props);
+    for (const [name, props, options] of queue.splice(0)) posthog.capture(name, props, options);
   }
 
   return {
@@ -299,6 +405,7 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
     },
 
     loaded({ startedAt, formAt, tier, firstTier, phone, gl }) {
+      stage = "start";
       capture("alley_loaded", {
         load_ms: Math.round(performance.now() - startedAt),
         form_ms: Math.round(formAt),
@@ -311,15 +418,24 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
     },
 
     failed(error) {
+      stage = "failed";
       capture("load_failed", { error: String(error?.message ?? error).slice(0, 200) });
     },
 
-    /** Follows one room connection: this guest's own events, and the moments it drops. */
-    watch(client) {
-      client.on("event", (event) => {
-        const made = eventFor(event, client.id, viewOf(client.state?.guests));
-        if (made) capture(...made);
-      });
+    /**
+     * Follows one room connection: this guest's own events, what is done to them,
+     * and the moments it drops. `page` (the game) tells what it turned down
+     * itself, in the shape of the room's `refused`.
+     */
+    watch(client, page = null) {
+      stage = "alley";
+      const follow = (event) => {
+        const view = { ...viewOf(client.state?.guests), meal };
+        for (const made of eventsFor(event, client.id, view)) capture(...made);
+        meal = mealAfter(meal, event, client.id);
+      };
+      client.on("event", follow);
+      page?.onRefused?.(follow);
       client.on("status", (status) => {
         if (status === "offline") capture("went_offline");
       });

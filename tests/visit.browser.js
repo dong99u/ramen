@@ -3098,10 +3098,14 @@ try {
   });
   await shot(d, "15-news-for-the-next-guest-desktop");
   assert.equal((await newsSeen(d)).length, 1, "새 손님도 전언을 한 번만 듣는다");
-  await until(a, () => window.__game.events.filter((e) => e.kind === "news").length === 2, null, {
-    what: "먼저 온 손님도 두 번째 전언을 봄",
+  // A server with a night behind it has news for every guest who sits, so the cart before d may have heard several.
+  await until(a, (id) => window.__game.events.some((e) => e.kind === "news" && e.id === id), d.guestId, {
+    what: "먼저 온 손님도 새 손님의 전언을 봄",
   });
-  assert.notEqual((await newsSeen(a))[0].topic, told.topic, "같은 소식을 연달아 말하지 않는다");
+  const heard = await newsSeen(a);
+  const at = heard.findIndex((news) => news.id === d.guestId);
+  assert.ok(at > 0, "새 손님의 전언 앞에 먼저 온 손님의 전언이 있다");
+  assert.notEqual(heard[at - 1].topic, told.topic, "같은 소식을 연달아 말하지 않는다");
   pass(`사장님의 전언: "${firstLine}" 다음에 "${toldLine}"`);
 
   // 9. The line. A cart holds twelve guests and has six stools, so five bots take the stools the
