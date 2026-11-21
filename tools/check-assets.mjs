@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
 // Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival]
-// A name with _low (owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
+// A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,15 @@ const budgets = {
   props: { triangles: 60_000, megabytes: 2, texture: 1024 },
   festival: { triangles: 60_000, megabytes: 2, texture: 1024 },
 };
-const lowBudget = { triangles: 16_000, megabytes: 2, texture: 1024 };
+// The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
+const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
+const lowBudgets = {
+  alley: { triangles: 240_000, megabytes: 3.5, texture: 512 },
+  yatai: { triangles: 120_000, megabytes: 2.5, texture: 512 },
+  ramen: { triangles: 200_000, megabytes: 1.5, texture: 512 },
+  owner: lowCharacter,
+  guest: lowCharacter,
+};
 const LOW = "_low";
 
 function readGlb(path) {
@@ -77,6 +85,84 @@ function triangles(gltf) {
   for (const node of gltf.nodes ?? [])
     if (node.mesh !== undefined) total += count(gltf.meshes[node.mesh]);
   return Math.round(total);
+}
+
+// What each mesh node wears, by its path of node names: per primitive the
+// material and base-colour image indices (-1 for none). Repeated paths (five
+// dishes' "noodles" sit under different parents, but two siblings may share a
+// name) get #2, #3 in file order.
+function wardrobe(gltf) {
+  const parents = new Map();
+  (gltf.nodes ?? []).forEach((node, index) =>
+    (node.children ?? []).forEach((child) => parents.set(child, index)),
+  );
+  const pathOf = (index) => {
+    const names = [];
+    for (let at = index; at !== undefined; at = parents.get(at)) names.unshift(gltf.nodes[at].name ?? "#" + at);
+    return names.join("/");
+  };
+  const imageOf = (material) => {
+    const slot = gltf.materials?.[material]?.pbrMetallicRoughness?.baseColorTexture;
+    if (!slot) return -1;
+    const texture = gltf.textures[slot.index];
+    return texture.extensions?.EXT_texture_webp?.source ?? texture.source ?? -1;
+  };
+  const dressed = new Map();
+  (gltf.nodes ?? []).forEach((node, index) => {
+    if (node.mesh === undefined) return;
+    let path = pathOf(index);
+    for (let n = 2; dressed.has(path); n++) path = pathOf(index) + "#" + n;
+    dressed.set(
+      path,
+      gltf.meshes[node.mesh].primitives.map((primitive) => ({
+        material: primitive.material ?? -1,
+        name: gltf.materials?.[primitive.material]?.name ?? "(none)",
+        image: imageOf(primitive.material ?? -1),
+      })),
+    );
+  });
+  return dressed;
+}
+
+// A phone file must dress every node as the full file does: the same
+// primitives in the same order, each wearing the same material and showing the
+// same base-colour picture. Materials and images are matched one to one by
+// first use, so a shrunk copy of a picture or a renumbered material still
+// counts as the same, while a node that borrows a same-named material or
+// another picture does not.
+function wardrobeProblems(full, low) {
+  const problems = [];
+  const mine = wardrobe(low);
+  const pairs = { material: [new Map(), new Map()], image: [new Map(), new Map()] };
+  const bind = ([there, back], a, b) => {
+    if (a === -1 || b === -1) return a === b;
+    if (there.has(a) || back.has(b)) return there.get(a) === b;
+    there.set(a, b);
+    back.set(b, a);
+    return true;
+  };
+  for (const [path, wanted] of wardrobe(full)) {
+    const worn = mine.get(path);
+    mine.delete(path);
+    if (!worn) problems.push(path + " has no mesh in the phone file");
+    else if (worn.length !== wanted.length)
+      problems.push(path + " has " + worn.length + " primitives, the full file " + wanted.length);
+    else
+      wanted.forEach((want, i) => {
+        const wear = worn[i];
+        if (wear.name !== want.name)
+          problems.push(path + " primitive " + i + " wears " + wear.name + ", the full file " + want.name);
+        else if (!bind(pairs.material, want.material, wear.material))
+          problems.push(path + " primitive " + i + " wears " + wear.name + " #" + wear.material + ", which does not pair one to one with the full file's #" + want.material);
+        else if (!bind(pairs.image, want.image, wear.image))
+          problems.push(path + " primitive " + i + " (" + want.name + ") shows another base-colour picture than the full file");
+      });
+  }
+  for (const path of mine.keys()) problems.push(path + " has a mesh the full file lacks");
+  const shown = 6;
+  return problems.length > shown
+    ? [...problems.slice(0, shown), "... and " + (problems.length - shown) + " more meshes dressed unlike the full file"]
+    : problems;
 }
 
 function check(given) {
@@ -219,7 +305,7 @@ function check(given) {
 
   const size = statSync(path).size / 1e6;
   const count = triangles(gltf);
-  const budget = low ? lowBudget : budgets[role];
+  const budget = low ? lowBudgets[role] : budgets[role];
   if (count > budget.triangles)
     problems.push(count + " triangles, budget " + budget.triangles);
   if (size > budget.megabytes)
@@ -233,6 +319,7 @@ function check(given) {
   }
   if (low && existsSync(root + "public" + contract.models[name])) {
     const full = readGlb(root + "public" + contract.models[name]).gltf;
+    problems.push(...wardrobeProblems(full, gltf));
     if (jointNames(full).join() !== jointNames(gltf).join())
       problems.push("joints differ from " + contract.models[name]);
     const mine = clipLengths(gltf);

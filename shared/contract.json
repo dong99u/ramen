@@ -13,6 +13,9 @@
     "festival": "/models/festival.glb"
   },
   "modelsLow": {
+    "alley": "/models/alley_low.glb",
+    "yatai": "/models/yatai_low.glb",
+    "ramen": "/models/ramen_low.glb",
     "owner": "/models/owner_low.glb",
     "guest_a": "/models/guest_a_low.glb",
     "guest_b": "/models/guest_b_low.glb",

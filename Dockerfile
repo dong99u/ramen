@@ -11,7 +11,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
-COPY server.js room.js alley.js ./
+COPY server.js room.js alley.js regulars.js ./
 COPY shared ./shared
 # A new named volume takes this directory's owner, so the server can write to it as node.
 RUN mkdir /data && chown node:node /data

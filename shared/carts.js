@@ -6,6 +6,12 @@
 export const PUBLIC_CARTS = Object.freeze(["bambi", "bambi-2", "bambi-3"]);
 export const PUBLIC_ROOT = PUBLIC_CARTS[0];
 
+/**
+ * A cart we open to check the game (ph…, tv-…, test-…): analytics marks the visitor as ours,
+ * and the server seats no regulars there, so a check sees only the guests it brought.
+ */
+export const isCheckRoom = (code) => /^(ph|tv-|test-)/.test(code ?? "");
+
 /** The number of a public cart, 1 to 3, or null for a private code. */
 export const publicNumber = (code) => {
   const n = PUBLIC_CARTS.indexOf(code) + 1;

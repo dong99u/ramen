@@ -6,8 +6,12 @@ import { LAZY_MODELS } from "./lazy.js";
 const GLB_MAGIC = 0x46546c67;
 const GUESS_BYTES = 4_000_000;
 
-/* global __MODEL_FILES__ */
+/* global __MODEL_FILES__, __MODEL_BYTES__ */
 const SHIPPED = new Set(typeof __MODEL_FILES__ === "undefined" ? [] : __MODEL_FILES__);
+/** Each shipped file's size, so progress counts real bytes before a response says how many. */
+const BYTES = typeof __MODEL_BYTES__ === "undefined" ? {} : __MODEL_BYTES__;
+/** Files in flight at once. Two keep the line full while each one lands early enough to be parsed as the next comes in. */
+const LANES = 2;
 
 /**
  * The file a model is read from on a tier. The low tier takes the lighter
@@ -89,9 +93,9 @@ export async function loadModels({
   function emit(stage) {
     let loaded = 0;
     let total = 0;
-    for (const [got, size] of Object.values(bytes)) {
+    for (const [name, [got, size]] of Object.entries(bytes)) {
       loaded += got;
-      total += size || GUESS_BYTES;
+      total += size || BYTES[paths[name].split("/").pop()] || GUESS_BYTES;
     }
     const fraction =
       0.86 * (total ? loaded / total : 0) + 0.14 * (parsed / names.length);
@@ -108,29 +112,35 @@ export async function loadModels({
   const root = base.replace(/\/$/, "");
   const models = { ...have };
   const missing = [];
-  // Each file is parsed as soon as it is in, one at a time, while the rest still download.
+  // Files come in order, `LANES` at a time, and each is parsed as soon as it
+  // is in, one at a time, while the next ones still download.
   let parsing = Promise.resolve();
-  await Promise.all(
-    names.map(async (name) => {
+  let next = 0;
+  async function lane() {
+    while (next < names.length) {
+      const name = names[next++];
       const buffer = await download(root + paths[name], (loaded, total) => {
         bytes[name] = [loaded, total];
         emit("download");
       }).catch(() => null);
       if (!buffer) {
         missing.push(name);
-        return;
+        continue;
       }
       parsing = parsing.then(async () => {
         if (missing.length) return;
+        const begun = performance.now();
         const gltf = await loader.parseAsync(buffer, root + "/models/");
+        performance.measure(`parse ${name}`, { start: begun });
         models[name] = { scene: gltf.scene, animations: gltf.animations, path: paths[name] };
         parsed++;
         emit("parse");
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-      await parsing;
-    }),
-  );
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(LANES, names.length) }, lane));
+  await parsing;
   if (missing.length)
     throw new Error(
       "필수 3D 모델을 불러오지 못했습니다: " +

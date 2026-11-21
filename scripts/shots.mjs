@@ -4,6 +4,7 @@
 //
 //   node scripts/shots.mjs [solo-desktop] [solo-phone] [trio] [perf] [--quick]
 //   node scripts/shots.mjs tour-phone-low tour-desktop-medium   (four fixed views of one tier)
+//   node scripts/shots.mjs props-phone-low                      (the alley's small props and the cart's side, where thinned phone models break first)
 //   node scripts/shots.mjs food-desktop-high food-phone-low     (every dish served and mid-bite on one tier)
 //   node scripts/shots.mjs food                                 (the four food runs: desktop and phone, high and low)
 //
@@ -1597,6 +1598,51 @@ async function festival(device, options, tier) {
 }
 
 /**
+ * Fixed views of the alley's small props (vending machine, crates, scooter,
+ * shutters) and the cart from the side, where a thinned phone model shows its
+ * seams first. Run it on the low tier after changing tools/make-low.mjs.
+ */
+async function props(device, options, tier) {
+  const tag = `props-${device}-${tier}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}`);
+  await enter(page, "동규", "c", 3);
+  await start(page);
+  await settle(page);
+  // PROPS_SWITCH=low enters on `tier` and then picks that quality in play, the way the 화질 button does.
+  if (process.env.PROPS_SWITCH) {
+    await page.evaluate((choice) => window.__game.setQuality(choice), process.env.PROPS_SWITCH);
+    await sleep(4000);
+    await settle(page);
+  }
+  // The follow camera keeps looking up the alley after a teleport, so each view drags it round:
+  // the orbit turns 0.0052 rad per dragged pixel (LOOK_SPEED in src/camera/director.js).
+  const views = [
+    ["1-vending", 0.9, 12.6, -230],
+    ["2-across", -0.9, 11.6, 300],
+    ["3-back", 0.3, 8.5, 600],
+    ["4-cart-side", 1.8, 5.6, -150],
+  ];
+  const box = await page.locator("canvas").first().boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height * 0.4;
+  for (const [name, x, z, drag] of views) {
+    await place(page, x, z);
+    await sleep(600);
+    for (let left = drag; Math.abs(left) > 0; ) {
+      const step = Math.sign(left) * Math.min(Math.abs(left), box.width * 0.35);
+      await page.mouse.move(cx - step / 2, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + step / 2, cy, { steps: 12 });
+      await page.mouse.up();
+      left -= step;
+    }
+    await sleep(1600);
+    await shot(page, name);
+  }
+  await page.context().close();
+}
+
+/**
  * Every dish as the guest sees it: the served bowl once its steam has built
  * up, then one second into the first mouthful. The guest stands up between
  * dishes instead of finishing each bowl.
@@ -1780,7 +1826,7 @@ async function perf() {
 function serve(rules) {
   const child = spawn(process.execPath, ["server.js"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules), ROOM_REGULARS: "0" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const listening = Promise.race([
@@ -1813,6 +1859,8 @@ try {
   for (const run of runs) {
     const [, device, tier] = run.match(/^tour-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
+    const [, propDevice, propTier] = run.match(/^props-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (propDevice) await props(propDevice, propDevice === "phone" ? PHONE : DESKTOP, propTier);
   }
   for (const run of runs.includes("festival") ? ["festival-desktop-high", "festival-phone-low"] : runs) {
     const [, device, tier] = run.match(/^festival-(desktop|phone)-(low|medium|high)$/) ?? [];
