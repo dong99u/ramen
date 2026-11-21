@@ -62,6 +62,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
         })),
         adScreen: game.world.adScreen.state,
+        festival: game.festival.describe(),
         bubbles: game.labels.bubbleCount,
         play: {
           ring: game.playing.ring,

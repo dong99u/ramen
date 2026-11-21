@@ -764,6 +764,19 @@ export const FIRST_PERSON = { seat: true, bowl: true, glance: true };
 
 const key = (label, hint) => ({ label, hint });
 
+/**
+ * 후기 남기기: offered on the bar of a guest who has just emptied a bowl here,
+ * until they put a review up for it (`reviewed`, the bowls they had then). From
+ * the second bowl it says how many and stands out; `lead` is the part a phone
+ * leaves out.
+ */
+function reviewAction(me, reviewed) {
+  const bowls = me.bowls ?? 0;
+  if (bowls < 1 || reviewed === bowls) return [];
+  const action = { id: "review", ...key("후기 남기기", "R") };
+  return [bowls >= 2 ? { ...action, lead: `오늘 ${bowls}그릇째 · `, festive: true } : action];
+}
+
 /** How to walk and run, read under the bar's status out in the alley: with keys, and with the touch stick. */
 const WALK_HINT = {
   keys: "WASD · 방향키 · 화면을 눌러 이동 · Shift 달리기",
@@ -777,7 +790,7 @@ const FAR = 7;
 /**
  * The contextual action bar. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
- *         ownerStage, line, callSeconds, asked, touch }
+ *         ownerStage, line, callSeconds, asked, touch, reviewed }
  * `touch` is true where the guest walks with the on-screen stick.
  * ownerStage is set only while the owner works on this guest's order. `line` is
  * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
@@ -937,7 +950,7 @@ export function actionBar(view) {
       status: "잘 먹었습니다.",
       detail: asked ? ASKED_BAR.done : REFUSAL.waiting,
       remaining: 0,
-      actions: [...glance, { id: "stand", ...key("일어서기", "X"), primary: true, ...asked }],
+      actions: [...glance, ...reviewAction(me, view.reviewed), { id: "stand", ...key("일어서기", "X"), primary: true, ...asked }],
     };
   if (phase === "finished")
     return {
@@ -946,6 +959,7 @@ export function actionBar(view) {
       remaining: 0,
       actions: [
         { id: "again", ...key("한 그릇 더", "Enter"), primary: true },
+        ...reviewAction(me, view.reviewed),
         ...glance,
         { id: "stand", ...key("일어서기", "X") },
       ],
@@ -1000,12 +1014,28 @@ export function refusal(event) {
   if (action === "line") return tooFast(event.wait);
   if (action === "accept" && reason === "already") return null;
   if (action === "go") return GO_REFUSAL[reason] ?? REFUSAL[reason] ?? null;
+  if (action === "note") return noteRefusal(event);
   if (action === "sit" && reason === "full") {
     if (event.returning) return event.ahead > 0 ? LINE_SINCE : FULL_SINCE;
     return event.ahead > 0 ? LINE_FIRST : REFUSAL.full;
   }
   return REFUSAL[reason] ?? null;
 }
+
+/** 후기와 소원: told to the guest whose note went up, by its board. */
+const NOTED = { review: "후기를 붙였어요. 다음 손님이 읽을 거예요.", ema: "소원을 걸었어요." };
+
+/** Told to a guest whose note the room would not put up, by the reason. */
+export function noteRefusal({ reason, wait }) {
+  if (reason === "tooSoon") return `쪽지는 3분에 한 장이에요. ${Math.max(1, Math.ceil((wait ?? 0) / 60000))}분 뒤에 다시 남겨 주세요.`;
+  return NOTE_REFUSAL[reason] ?? null;
+}
+const NOTE_REFUSAL = {
+  noBowl: "이 포장마차에서 한 그릇을 다 비우면 후기를 남길 수 있어요.",
+  tooMany: "오늘 밤에는 쪽지를 여섯 장 남기셨어요. 내일 또 남겨 주세요.",
+  offline: "혼자 있는 방에서는 쪽지를 남길 수 없어요.",
+  connecting: REFUSAL.connecting,
+};
 
 /** Told to the guest whose call ran out, by the `why` of `unwaited`. */
 const UNWAITED = {
@@ -1082,6 +1112,8 @@ export function announce(event, { myId, names }) {
     case "requested":
     case "declined":
       return playLine(event, { myId, names });
+    case "noted":
+      return mine ? (NOTED[event.board] ?? null) : null;
     case "moved":
       if (!mine) return null;
       return `손님이 가득 차서 ${whole(event.cart) ? `${event.cart}번째` : "옆"} 포장마차로 안내했어요.`;

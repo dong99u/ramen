@@ -23,6 +23,11 @@ import cheers from "lucide-static/icons/beer.svg?raw";
 import bench from "lucide-static/icons/armchair.svg?raw";
 import cat from "lucide-static/icons/cat.svg?raw";
 import camera from "lucide-static/icons/camera.svg?raw";
+import note from "lucide-static/icons/sticky-note.svg?raw";
+import wish from "lucide-static/icons/scroll-text.svg?raw";
+import omikuji from "lucide-static/icons/sparkles.svg?raw";
+import copy from "lucide-static/icons/copy.svg?raw";
+import close from "lucide-static/icons/x.svg?raw";
 
 export const icons = {
   arrow,
@@ -50,6 +55,11 @@ export const icons = {
   bench,
   cat,
   camera,
+  note,
+  wish,
+  omikuji,
+  copy,
+  close,
 };
 
 export const icon = (key) =>

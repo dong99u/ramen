@@ -58,16 +58,17 @@ const invite = params.has("room") && !publicNumber(room) ? room : null;
 const linked = params.has("room") && publicNumber(room) ? room : null;
 const boot = { stage: "loading", error: null };
 
-/** GET /carts of the room server: the page's own, or the one `?server=` points at. */
-function cartsAddress() {
+/** An HTTP path of the room server (/carts, /festival): the page's own, or the one `?server=` points at. */
+function serverAddress(path) {
   const server = params.get("server");
-  const url = new URL(server ?? "/carts", location.href);
+  const url = new URL(server ?? path, location.href);
   if (!server) return url.href;
   url.protocol = { "wss:": "https:", "ws:": "http:" }[url.protocol] ?? url.protocol;
-  url.pathname = "/carts";
+  url.pathname = path;
   url.search = "";
   return url.href;
 }
+const cartsAddress = () => serverAddress("/carts");
 
 /** 서버 고르기: the start card's list, fetched every few seconds while the card is up. */
 const CARTS_EVERY_MS = 3000;
@@ -108,7 +109,7 @@ const hud = createHud({
   onLook(look) {
     game?.setPreview(look);
   },
-  async onStart({ name, look, room: picked }) {
+  async onStart({ name, look, room: picked, aff = null, affBefore = null }) {
     if (!muted) audio.unlock().then(renderSound);
     const code = picked ?? room;
     watchCarts(false);
@@ -118,6 +119,7 @@ const hud = createHud({
       room: code,
       url: params.get("server") ?? undefined,
       calm: hud.calm,
+      aff,
       // The cart filled up before the guest got to its door: back to the list, which says so.
       onFull() {
         boot.stage = "start";
@@ -126,7 +128,9 @@ const hud = createHud({
       },
     });
     analytics.watch(game.client);
-    analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm });
+    analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm, affiliated: Boolean(aff) });
+    if (aff && (aff.campus !== affBefore?.campus || aff.cls !== affBefore?.cls))
+      analytics.capture("affiliation_set", { campus: aff.campus });
     boot.stage = "play";
     renderSound();
   },
@@ -266,7 +270,17 @@ const loadProps = () =>
 async function build(tier) {
   engine.setTier(tier);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps });
+  const built = createGame({
+    engine,
+    hud,
+    audio,
+    models,
+    modules,
+    quality: tier,
+    loadProps,
+    festivalAddress: serverAddress("/festival"),
+    track: analytics.capture,
+  });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);
   await built.warm();
