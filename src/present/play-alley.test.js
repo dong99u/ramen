@@ -58,6 +58,8 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
       ["bench", "벤치에 앉기", "place"],
       ["pet", "쓰다듬기", "place"],
       ["photo", "사진", "tool"],
+      ["goldfish", "금붕어 뜨기", "place"],
+      ["goldfish_done", "금붕어 결과", "place"],
     ],
   );
   const row = (list) => list.map((offer) => [offer.kind, offer.off?.reason ?? null]);
