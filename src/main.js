@@ -130,7 +130,7 @@ const hud = createHud({
         watchCarts(true);
       },
     });
-    analytics.watch(game.client);
+    analytics.watch(game.client, game);
     analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm, affiliated: Boolean(aff) });
     if (aff && (aff.campus !== affBefore?.campus || aff.cls !== affBefore?.cls))
       analytics.capture("affiliation_set", { campus: aff.campus });
