@@ -1,3 +1,4 @@
+import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
 import { weatherAt } from "./weather.js";
@@ -33,8 +34,8 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *                   seated guests are within reach `stools` apart, any other
  *                   pair `metres` apart; with neither, the whole cart is.
  *                 { place, metres }
- *                   a name in `places`, or a function of the room's time that
- *                   answers a spot (or null while there is none)
+ *                   a name in `places`, or a function of the room's time and
+ *                   its rules that answers a spot (or null while there is none)
  *   picks       the input's `pick` must be a whole number below this
  *   consent     the target is asked first and it happens when they say yes
  *   secret      with consent: after the yes each of the two picks one of this
@@ -53,6 +54,10 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *                 seat   a guest's, until they leave the stool
  *                 bowl   a guest's, until their next bowl is set down or they
  *                        leave the stool
+ *                 spot   a guest's, for as long as they stay where the kind put
+ *                        them: until they walk off, sit on a stool or their
+ *                        socket closes. While one is kept, a pose that does not
+ *                        walk is not taken.
  *               The room gives every guest and itself these fields, puts them
  *               back to the start when their time is over, and lists one in the
  *               snapshot whenever it is not at its start.
@@ -96,6 +101,7 @@ const guestKinds = {
     consent: true,
     cooldownMs: 3000,
     perMinute: 6,
+    needs: handFree,
   },
 };
 
@@ -256,7 +262,108 @@ const frozen = (value) => {
   return Object.freeze(value);
 };
 
-export const plays = frozen({ ...guestKinds, ...ladleKinds });
+/** 골목: the vending machine and its can, the bench, the cat, the photo. */
+const alleyKinds = {
+  /** 자판기: a hot can in the hand, free, one at a time. It stays in the hand on a stool, on the bench and in the line. */
+  can: {
+    who: "standing",
+    target: { place: "vending", metres: 0.8 },
+    cooldownMs: 3000,
+    state: { guest: { hold: null } },
+    memory: { guest: { holdUntil: 0 } },
+    needs: ({ actor }) => (actor.hold ? { reason: "full", of: "me" } : null),
+    apply(room, actor) {
+      Object.assign(actor, { hold: "can", holdUntil: room.now + room.rules.canMs });
+      return { until: actor.holdUntil };
+    },
+  },
+  /** The can has gone cold: it is gone from the hand. For a guest whose socket is closed, when they are back. */
+  can_cold: {
+    auto: (room) =>
+      [...room.guests.values()]
+        .filter((guest) => guest.hold === "can" && room.now >= guest.holdUntil)
+        .map((target) => ({ target })),
+    apply(room, nobody, target) {
+      Object.assign(target, { hold: null, holdUntil: 0 });
+    },
+  },
+  drink: { holds: "can", cooldownMs: clipMs("drink"), perMinute: 10 },
+  /** 건배: two guests with a can each, on their feet near each other or on neighbouring stools. */
+  cheers: {
+    holds: "can",
+    target: { guest: true, who: "same", holds: "can", metres: 1.6, stools: 1 },
+    consent: true,
+    cooldownMs: 3000,
+    perMinute: 6,
+  },
+  /**
+   * 벤치: `pick` is the seat. The guest is still on their feet for the line,
+   * a call and the stools, and stands in front of the seat as far as the room
+   * goes: `bench` says which seat a page draws them on.
+   */
+  bench: {
+    who: "standing",
+    phase: ["street"],
+    target: { place: "bench", metres: 0.9 },
+    picks: world.play.bench.seats.length,
+    cooldownMs: 1500,
+    perMinute: 10,
+    state: { spot: { bench: null } },
+    needs: ({ actor, pick, cart }) =>
+      afoot({ actor }) ??
+      ([...(cart.guests?.values() ?? [])].some((guest) => guest.bench === pick)
+        ? "taken"
+        : null),
+    apply(room, actor, target, { pick }) {
+      Object.assign(actor, {
+        bench: pick,
+        ...places.bench[pick],
+        yaw: world.play.bench.seats[pick].yaw,
+        moving: false,
+        running: false,
+        posedAt: room.now,
+      });
+      return { seat: pick };
+    },
+  },
+  /**
+   * 고양이 쓰다듬기: at the spot beside the perch the cat sits on at that
+   * moment. There is none while it comes or goes, in the last moments before
+   * it gets up, and on a perch out of reach. Whether it meows is `meowAt` of
+   * the event's time. One guest at a time: there is one cat and one spot
+   * beside it, and a stroke lasts as long as the kind's own pause, so the cat
+   * is taken while another guest's pause runs.
+   */
+  pet: {
+    who: "standing",
+    target: { place: (now, rules) => catAt(now, rules).pet, metres: 0.6 },
+    cooldownMs: CAT.petMs,
+    perMinute: 10,
+    needs: afoot,
+    guard: (room, actor) =>
+      [...room.guests.values()].some(
+        (guest) => guest !== actor && (guest.playAt.pet ?? -Infinity) > room.now,
+      )
+        ? "taken"
+        : null,
+  },
+  /** 사진: the "찰칵" the guests of the cart hear when one of them starts the countdown. The picture never leaves the page. */
+  photo: { cooldownMs: 10000, perMinute: 4 },
+};
+
+/** One table: the first round, then the ladle and the pranks, then the alley. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds });
+
+/** A guest who sits on the bench has to get up first. */
+function afoot({ actor }) {
+  return actor.bench == null ? null : { reason: "pose", of: "me", need: "standing" };
+}
+
+/** The right hand does it, so neither may have something in theirs. */
+function handFree({ actor, target }) {
+  if (actor.hold) return { reason: "full", of: "me" };
+  return target?.hold ? { reason: "full", of: "them" } : null;
+}
 
 const poseOf = (guest) => (guest.stool === null ? "standing" : "seated");
 
@@ -284,10 +391,14 @@ const named = (why) => (typeof why === "string" ? { reason: why } : (why ?? null
  * Why a guest may not do this, as { reason, ... }, or null when the table has
  * nothing against it. It reads guests as the room keeps them and as a snapshot
  * lists them, so a page can ask before it offers: `cart` is the room, or on a
- * page the snapshot. What only the room knows (how often, who is already
- * asked, a kind's own guard) is not in here.
+ * page the snapshot, and `rules` the room's rules, on a page `client.rules`
+ * (a place that moves with the clock is asked with them). What only the room
+ * knows (how often, who is already asked, a kind's own guard) is not in here.
  */
-export function whyNot(rule, { now, sky = null, actor, target = null, pick, cart = null }) {
+export function whyNot(
+  rule,
+  { now, sky = null, rules = null, actor, target = null, pick, cart = null },
+) {
   const mine = unfit(rule, actor, "me");
   if (mine) return mine;
   if (rule.weather && weatherAt(now, sky).kind !== rule.weather)
@@ -297,7 +408,9 @@ export function whyNot(rule, { now, sky = null, actor, target = null, pick, cart
   const aim = rule.target;
   if (aim?.place) {
     const at =
-      typeof aim.place === "function" ? aim.place(now) : places[aim.place][pick ?? 0];
+      typeof aim.place === "function"
+        ? aim.place(now, rules ?? {})
+        : places[aim.place][pick ?? 0];
     if (!at) return { reason: "target" };
     if (Math.hypot(actor.x - at.x, actor.z - at.z) > aim.metres)
       return { reason: "far" };
@@ -325,7 +438,7 @@ export function mayStart(rule, { now, sky = null, target = null }) {
   return !rule.target?.guest || unfit(rule.target, target, "them") === null;
 }
 
-const lives = ["room", "guest", "seat", "bowl"];
+const lives = ["room", "guest", "seat", "bowl", "spot"];
 const plain = (value) =>
   value === null || ["number", "string", "boolean"].includes(typeof value);
 

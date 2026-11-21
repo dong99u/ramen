@@ -22,6 +22,8 @@ const FOLLOW = { distance: 3.5, height: 1.42, pitch: 0.2, minPitch: -0.12, maxPi
  * and opens its lens by `fov` degrees, so the alley goes by faster.
  */
 const RUN = { grip: 14, swing: 1.7, fov: 4 };
+/** How fast the follow camera swings round when a play asks it to (`turnTo`), 1/s: most of a quarter turn in half a second. */
+const SWING = 5;
 /**
  * Walking up to the cart the follow camera drops below the noren hem and
  * slides off the guest's shoulder, so the owner's face and wave are in view
@@ -109,6 +111,14 @@ export function createDirector({ engine, world }) {
   let blend = 1;
   let blendTime = 1;
   let orbitYaw = 0;
+  /** The orbit yaw the follow camera is swinging round to (`turnTo`), or null. */
+  let swing = null;
+  /** True from `turnTo` until its seconds are over or the guest looks round or takes a step: the view is on what they do, not on the cart. */
+  let watching = false;
+  let watchLeft = 0;
+  /** The height the view centres on meanwhile, and 0..1 how far it has come down (or up) to it. */
+  let watchHeight = FOLLOW.height;
+  let watch = 0;
   let orbitPitch = FOLLOW.pitch;
   let distance = FOLLOW.distance;
   /** 0..1 how much of a run the follow camera is in. */
@@ -146,6 +156,17 @@ export function createDirector({ engine, world }) {
       FOLLOW.maxPitch,
     );
     rush += ((scene.running ? 1 : 0) - rush) * Math.min(1, dt * 3);
+    // A look or a step of the guest's own takes the camera back.
+    if (watching && (look.dx || scene.moving)) {
+      watching = false;
+      swing = null;
+    }
+    if (watching && (watchLeft -= dt) <= 0) watching = false;
+    if (swing !== null) {
+      const left = Math.atan2(Math.sin(swing - orbitYaw), Math.cos(swing - orbitYaw));
+      orbitYaw += left * Math.min(1, dt * SWING);
+      if (Math.abs(left) < 0.01) swing = null;
+    }
     if (scene.moving && sinceLook > 1.6) {
       const behind = avatar.yaw + Math.PI;
       const delta = Math.atan2(Math.sin(behind - orbitYaw), Math.cos(behind - orbitYaw));
@@ -157,17 +178,19 @@ export function createDirector({ engine, world }) {
     pivot.z += (avatar.position.z - pivot.z) * grip;
     const facingCart = THREE.MathUtils.smoothstep(Math.cos(orbitYaw), 0.2, 0.8);
     const inPocket = Math.abs(avatar.position.x) < W.pocket.maxX ? 1 : 0;
-    const wantApproach =
-      (1 - THREE.MathUtils.smoothstep(avatar.position.z, APPROACH.nearZ, APPROACH.farZ)) *
-      facingCart *
-      inPocket;
+    const wantApproach = watching
+      ? 0
+      : (1 - THREE.MathUtils.smoothstep(avatar.position.z, APPROACH.nearZ, APPROACH.farZ)) *
+        facingCart *
+        inPocket;
     approach += (wantApproach - approach) * Math.min(1, dt * 2.2);
     if (avatar.position.x > 0.2) shoulderSide = -1;
     else if (avatar.position.x < -0.2) shoulderSide = 1;
     const wantShoulder =
       shoulderSide * approach * (portrait() ? APPROACH.tallShoulder : APPROACH.shoulder);
     shoulder += (wantShoulder - shoulder) * Math.min(1, dt * 2.2);
-    pivot.y = FOLLOW.height - APPROACH.drop * approach;
+    watch += ((watching ? 1 : 0) - watch) * Math.min(1, dt * 3);
+    pivot.y = THREE.MathUtils.lerp(FOLLOW.height - APPROACH.drop * approach, watchHeight, watch);
     const reach = portrait() ? FOLLOW.distance * 1.12 : FOLLOW.distance;
     const pitch = orbitPitch - APPROACH.pitch * approach;
     direction.set(
@@ -402,6 +425,27 @@ export function createDirector({ engine, world }) {
     faceAlong(yaw) {
       orbitYaw = yaw + Math.PI;
       orbitPitch = FOLLOW.pitch;
+      swing = null;
+      watching = false;
+    },
+    /**
+     * Swings the follow camera round to look the way an avatar facing `yaw`
+     * looks, for something the guest does standing still that the view from
+     * behind would hide. For `seconds` it keeps them in the middle of the view
+     * (no drop below the noren, no slide off the shoulder), centred `height`
+     * metres up; a look round or a step of theirs ends that sooner. The turn
+     * is at once for a guest who asked for less motion.
+     */
+    turnTo(yaw, height = FOLLOW.height, seconds = Infinity) {
+      if (reduced) this.faceAlong(yaw);
+      else swing = yaw + Math.PI;
+      watching = true;
+      watchLeft = seconds;
+      watchHeight = height;
+    },
+    /** The page was not drawn for `seconds`: that much of the time `turnTo` keeps the view for has gone by. */
+    away(seconds) {
+      watchLeft -= seconds;
     },
     /** Puts the follow camera on an avatar that was placed somewhere else, with no glide from where it was. */
     cutTo({ x, z, yaw }) {

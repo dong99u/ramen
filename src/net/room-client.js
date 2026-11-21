@@ -7,6 +7,7 @@ import {
 } from "../../shared/room-core.js";
 import {
   createClockGap,
+  firstPlayKinds,
   inputFor,
   limits,
   parseServerMessage,
@@ -25,8 +26,12 @@ import {
 
 export { phrases };
 
-/** What the first build of the play round let a guest send. */
-const firstKinds = ["clap", "bow", "laugh", "rub_hands", "highfive"];
+/**
+ * A room's rules as the page reads them, with the kinds the room takes beside
+ * them as `kinds`. The room says those apart from its rules, as `plays` in the
+ * welcome; one that says none (the first play round) leaves `kinds` out.
+ */
+const rulesOf = (rules, kinds) => (Array.isArray(kinds) ? { ...rules, kinds } : rules);
 
 export const defaultTuning = Object.freeze({
   delayMs: 120,
@@ -104,8 +109,7 @@ export function connectRoom(options = {}) {
   let alley = null;
   let ownId = null;
   const unopened = createRoom();
-  let rules = publicRules(unopened.rules);
-  let kinds = sendable(unopened.plays);
+  let rules = rulesOf(publicRules(unopened.rules), sendable(unopened.plays));
   let link = null;
   let local = null;
   let closed = false;
@@ -142,10 +146,11 @@ export function connectRoom(options = {}) {
   const hasPlay = () => Number.isFinite(rules.askMs);
   /**
    * Whether the room knows this kind. A room names the kinds a guest can send
-   * in its welcome; the first build of the play round named none and knew
-   * `firstKinds`. A kind it does not know would come back as that same error.
+   * in its welcome (`rules.kinds` here); the first build of the play round
+   * named none and knew `firstPlayKinds`. A kind it does not know would come
+   * back as that same error.
    */
-  const knows = (kind) => hasPlay() && (kinds ?? firstKinds).includes(kind);
+  const takes = (kind) => hasPlay() && (rules.kinds ?? firstPlayKinds).includes(kind);
 
   function emit(type, payload) {
     for (const listener of [...listeners[type]]) {
@@ -191,7 +196,8 @@ export function connectRoom(options = {}) {
   function applyState(next) {
     state = next;
     const me = self();
-    if (me?.stool != null) pose = sentPose = null;
+    // On a stool or the bench the guest is where the room put them, not where the page last walked.
+    if (me?.stool != null || me?.bench != null) pose = sentPose = null;
     // The room forgets a look when the guest sits down or stands up, and a
     // room just joined may hold an older one: what it says is what was sent.
     if (seatedAt !== (me?.stool ?? null)) {
@@ -288,8 +294,7 @@ export function connectRoom(options = {}) {
     }
 
     ownId ??= profile.id;
-    rules = publicRules(room.rules);
-    kinds = sendable(room.plays);
+    rules = rulesOf(publicRules(room.rules), sendable(room.plays));
     serverSkew = wallClock() - clock();
     stampGap = createClockGap();
     stampOffset = playOffset = null;
@@ -411,8 +416,7 @@ export function connectRoom(options = {}) {
       // The guest stands where the new cart put them, not where they stood in the old one.
       if (message.went) pose = null;
       wantedRoom = message.room;
-      rules = message.rules;
-      kinds = Array.isArray(message.plays) ? message.plays : null;
+      rules = rulesOf(message.rules, message.plays);
       serverSkew = message.serverTime - clock();
       stampGap = createClockGap();
       stampOffset = playOffset = null;
@@ -629,10 +633,11 @@ export function connectRoom(options = {}) {
      * `play("clap")` or `play("highfive", { target: id })`. What comes of it
      * arrives as an event: `played` to everyone at the cart, `requested` to the
      * two of a request, or `refused` with the kind in `play`: `connecting`
-     * with no room yet, `noPlay` in a room that does not know the play round.
+     * with no room yet, `noPlay` in a room that does not know the play round
+     * or this kind of it (an older server: `rules.kinds` lists what it takes).
      */
     play(kind, detail) {
-      if (!knows(kind)) return refused("play", "noPlay", { play: kind });
+      if (!takes(kind)) return refused("play", "noPlay", { play: kind });
       flushMove();
       if (!post(toServer.play(kind, detail)))
         refused("play", "connecting", { play: kind });
