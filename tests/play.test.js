@@ -181,6 +181,10 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "bench",
     "pet",
     "photo",
+    "takoyaki",
+    "takoyaki_ready",
+    "takoyaki_eat",
+    "takoyaki_share",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(

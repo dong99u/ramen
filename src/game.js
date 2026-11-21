@@ -1389,7 +1389,7 @@ export function createGame({
     local.started = true;
     world.adScreen.wake();
     previewGuest = null;
-    mounted = mountPlays({ scene, world, steam, props, quality, soundAt, actorOf: (id) => actors.get(id) ?? null });
+    mounted = mountPlays({ scene, world, steam, props, quality, soundAt, labels, materials, models, loadModel, actorOf: (id) => actors.get(id) ?? null });
     hud.setChips(client.phrases);
     hud.showGame();
     reconcile();
