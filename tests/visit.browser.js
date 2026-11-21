@@ -4152,7 +4152,7 @@ try {
   // first: six pages drawing at once would leave each too few frames to time a clip against.
   if (deployed) {
     console.log("SKIP 국자와 깽판: 이미 떠 있는 서버의 국자 시간으로는 확인하지 않음");
-    console.log("SKIP 축제와 금붕어 뜨기: 후기, 소원, 반 순위는 골목 전체에 남으므로 떠 있는 서버의 판에는 쓰지 않음");
+    console.log("SKIP 축제, 불꽃놀이, 금붕어 뜨기: 후기, 소원, 불꽃 집계, 반 순위는 골목 전체에 남으므로 떠 있는 서버의 판에는 쓰지 않음");
   } else {
     for (const page of guests.splice(0)) await page.context().close();
     await ladleAndPranks();
