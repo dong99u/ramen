@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sirv from "sirv";
-import { answerCarts, attachRoom } from "./room.js";
+import { answerCarts, answerFestival, attachRoom } from "./room.js";
 import { defaultRules } from "./shared/room-core.js";
 
 const directory = process.env.STATIC_DIR
@@ -77,6 +77,8 @@ const server = createServer((request, response) => {
   const path = request.url?.split("?")[0];
   if (path === "/healthz") return health(response);
   if (path === "/carts") return answerCarts(rooms, response);
+  if (path === "/festival" || path?.startsWith("/festival/"))
+    return answerFestival(rooms, request, response, { path, adminToken: process.env.ADMIN_TOKEN || null });
   serve(request, response, () => {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");

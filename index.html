@@ -121,6 +121,13 @@
           <legend>목도리 색</legend>
           <div class="choices swatches" id="scarves"></div>
         </fieldset>
+        <fieldset class="field" id="aff-field">
+          <legend>소속 <small>선택</small></legend>
+          <div class="aff">
+            <select id="aff-campus" aria-label="캠퍼스"></select>
+            <select id="aff-class" aria-label="반"></select>
+          </div>
+        </fieldset>
         <fieldset class="field" id="servers-field">
           <legend>서버 고르기</legend>
           <div class="servers" id="servers" role="radiogroup" aria-label="서버"></div>
@@ -192,6 +199,14 @@
           <button class="act main" id="picture-keep" type="button"></button>
           <button class="act" id="picture-close" type="button">닫기</button>
         </div>
+      </section>
+
+      <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+        <header class="sheet-head">
+          <h2 id="sheet-title"></h2>
+          <button class="tool icon-only" id="sheet-close" type="button" aria-label="닫기"><i data-i="close"></i></button>
+        </header>
+        <div id="sheet-body"></div>
       </section>
 
       <section id="bar" aria-label="지금 할 수 있는 일" hidden>

@@ -16,10 +16,12 @@ function roundRect(context, x, y, w, h, r) {
 }
 
 /**
- * `badge` is a short word in a lit plate at the head of the tag: a guest's number in the line.
- * `mark` is a short word in an outlined plate after the name: 단골 for a guest the server seats itself.
+ * `badge` is a short word in a lit plate at the head of the tag: a guest's
+ * number in the line. `aff` is the guest's 소속 ("서울 3반") in a quiet plate
+ * after the name, and `mark` a short word in an outlined plate after that:
+ * 단골 for a guest the server seats itself.
  */
-function drawTag(text, dot, scale, badge = null, mark = null) {
+function drawTag(text, dot, scale, badge = null, aff = null, mark = null) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const size = 15 * scale;
@@ -38,8 +40,13 @@ function drawTag(text, dot, scale, badge = null, mark = null) {
     : 0;
   const lead = badge ? 4 * scale + plate + 6 * scale : pad;
   const markWidth = mark ? Math.ceil(context.measureText(mark).width) + 12 * scale : 0;
-  const tail = mark ? 6 * scale + markWidth + 4 * scale : pad;
-  canvas.width = lead + dotSize + gap + textWidth + tail;
+  const affFont = `600 ${11.5 * scale}px ${FONT}`;
+  context.font = affFont;
+  const affWidth = aff ? Math.ceil(context.measureText(aff).width) + 12 * scale : 0;
+  const affGap = aff ? 6 * scale : 0;
+  const markGap = mark ? 6 * scale : 0;
+  const tail = aff || mark ? 4 * scale : pad;
+  canvas.width = lead + dotSize + gap + textWidth + affGap + affWidth + markGap + markWidth + tail;
   roundRect(context, 0, 0, canvas.width, canvas.height, canvas.height / 2);
   context.fillStyle = "rgba(14,16,24,0.62)";
   context.fill();
@@ -63,8 +70,19 @@ function drawTag(text, dot, scale, badge = null, mark = null) {
   context.font = font;
   context.fillStyle = "#f6efe3";
   context.fillText(text, lead + dotSize + gap, canvas.height / 2 + scale);
+  if (aff) {
+    const left = lead + dotSize + gap + textWidth + affGap;
+    roundRect(context, left, 4 * scale, affWidth, plateHeight, plateHeight / 2);
+    context.fillStyle = "rgba(255, 226, 190, 0.16)";
+    context.fill();
+    context.font = affFont;
+    context.fillStyle = "#ffd9ad";
+    context.textAlign = "center";
+    context.fillText(aff, left + affWidth / 2, canvas.height / 2 + scale);
+    context.textAlign = "left";
+  }
   if (mark) {
-    const x = lead + dotSize + gap + textWidth + 6 * scale;
+    const x = lead + dotSize + gap + textWidth + affGap + affWidth + markGap;
     roundRect(context, x, 4 * scale + scale / 2, markWidth, plateHeight - scale, (plateHeight - scale) / 2);
     context.strokeStyle = "#e3c98f";
     context.lineWidth = scale;
@@ -238,8 +256,8 @@ export function createLabels({ overlay, camera, engine }) {
   const bubbles = new Map();
 
   return {
-    nameTag(anchor, text, dot, mark = null) {
-      const item = make(drawTag(text, dot, engine.settings.labelScale, null, mark), anchor, {
+    nameTag(anchor, text, dot, aff = null, mark = null) {
+      const item = make(drawTag(text, dot, engine.settings.labelScale, null, aff, mark), anchor, {
         tag: true,
         near: 0.9,
         far: 15,
@@ -255,7 +273,7 @@ export function createLabels({ overlay, camera, engine }) {
         setBadge(value) {
           if (value === badge) return;
           badge = value;
-          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, mark);
+          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark);
           item.texture.dispose();
           item.texture = spriteTexture(item.drawn.canvas);
           item.sprite.material.map = item.texture;

@@ -65,6 +65,7 @@ import steal from "./steal.js";
 import tap from "./tap.js";
 import tell from "./tell.js";
 import alley from "./alley.js";
+import { PLACES as FESTIVAL, festAct, placeOff } from "../festival/places.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
 
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
@@ -104,7 +105,8 @@ export function offers(offer, view, target = null) {
  * (Infinity for a spot nobody can stand at).
  */
 export function places(view) {
-  return Object.values(kinds)
+  const away = (spot) => (spot.stand && view.me ? Math.hypot(view.me.x - spot.stand.x, view.me.z - spot.stand.z) : Infinity);
+  const played = Object.values(kinds)
     .filter((kind) => kind.offer === "place")
     .flatMap((kind) =>
       kind.spots(view).map((spot) => ({
@@ -112,9 +114,24 @@ export function places(view) {
         label: kind.label,
         icon: kind.icon,
         ...spot,
-        away: spot.stand && view.me ? Math.hypot(view.me.x - spot.stand.x, view.me.z - spot.stand.z) : Infinity,
+        away: away(spot),
       })),
     );
+  // 축제 자리 (festival/places.js): opened on the page, nothing is sent. `place` and `act` say so.
+  const festival = FESTIVAL.map(({ id, label, icon, at, reach, stand, status, detail }) => ({
+    kind: `fest_${id}`,
+    place: id,
+    act: festAct(id),
+    label,
+    icon,
+    at,
+    reach,
+    stand,
+    status,
+    detail,
+    off: placeOff(view, { stand }),
+  }));
+  return [...played, ...festival.map((spot) => ({ ...spot, away: away(spot) }))];
 }
 
 /**

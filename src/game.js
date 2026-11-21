@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
@@ -15,6 +16,8 @@ import { createDirector } from "./camera/director.js";
 import { createEnvironment } from "./engine/environment.js";
 import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
+import { createFestival } from "./festival/index.js";
+import { readFestAct } from "./festival/places.js";
 import { barWith, readPlayAct } from "./play/bar.js";
 import { createFx } from "./play/fx.js";
 import {
@@ -119,7 +122,7 @@ const SOUND_AT = {
 /** 장난 받지 않기, said to the guest who switched it. */
 const CALM_LINE = { true: "이제 장난을 받지 않아요.", false: "다시 장난을 받아요." };
 /** Events whose sentence is shown to the guest they are about, over the scene, as well as read out. */
-const TOLD = ["refused", "moved", "cleared", "unwaited", "went"];
+const TOLD = ["refused", "moved", "cleared", "unwaited", "went", "noted"];
 /** The fields of the play table that keep a guest where a kind put them (a seat of the bench): absent from a snapshot unless set. */
 const SPOT_FIELDS = fieldsOf(plays)
   .filter((field) => field.life === "spot")
@@ -145,7 +148,18 @@ const onLine = new THREE.Vector3();
  * local input that is not game state (predicted street pose, camera glance,
  * menu hover). `snapshot` is whatever the room last sent; nothing here edits it.
  */
-export function createGame({ engine, hud, audio, models, modules, quality, loadProps, loadModel = null, track = () => {} }) {
+export function createGame({
+  engine,
+  hud,
+  audio,
+  models,
+  modules,
+  quality,
+  loadProps,
+  loadModel = null,
+  festivalAddress = null,
+  track = () => {},
+}) {
   const { scene, camera } = engine;
   const environment = createEnvironment({ renderer: engine.renderer, scene });
   const materials = modules.materials.createMaterialLibrary({
@@ -365,6 +379,17 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (line !== skyLine) hud.setSky((skyLine = line));
   }
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
+  /** 축제: the boards of the alley and the sheets its places open (festival/index.js). */
+  const festival = createFestival({
+    scene,
+    hud,
+    address: festivalAddress,
+    track,
+    me,
+    client: () => client,
+    play: (kind) => doPlay(kind),
+    serverNow,
+  });
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
 
@@ -391,7 +416,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     for (const guest of list) {
       const model = bodyModel(models, guest.look.body);
       if (!models["guest_" + guest.look.body]) askForBody(guest.look.body);
-      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}|${model.path}`;
+      const key = `${guest.look.body}|${guest.look.scarf}|${guest.name}|${affiliationLabel(guest.aff) ?? ""}|${model.path}`;
       seen.add(guest.id);
       names.set(guest.id, guest.name);
       if (actors.has(guest.id) && actorKeys.get(guest.id) === key) continue;
@@ -595,6 +620,9 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const mine = me();
     if (!client || !mine) return false;
     local.peek = null;
+    const place = readFestAct(id);
+    if (place) return festival.open(place);
+    if (id === "review") return festival.open("review", { write: true });
     const offered = readPlayAct(id);
     if (offered) return doPlay(offered.kind, null, offered.pick);
     if (id === "walk") {
@@ -765,11 +793,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     return best;
   }
 
-  /** Uses a thing of the alley: at once from where it is used, after walking up to it from anywhere else. */
+  /**
+   * Uses a thing of the alley: at once from where it is used, after walking up
+   * to it from anywhere else. A place of the festival opens its sheet.
+   */
   function usePlace(spot) {
-    if (spot.off?.reason === "far" && spot.stand)
-      loco.walkTo([spot.stand], () => doPlay(spot.kind, null, spot.pick));
-    else doPlay(spot.kind, null, spot.pick);
+    const use = () => (spot.place ? festival.open(spot.place) : doPlay(spot.kind, null, spot.pick));
+    if (spot.off?.reason === "far" && spot.stand) loco.walkTo([spot.stand], use);
+    else use();
   }
 
   /**
@@ -1531,7 +1562,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     });
   }
 
-  function start({ name, look, room, url, calm = false, onFull = null }) {
+  function start({ name, look, room, url, calm = false, aff = null, onFull = null }) {
     const before = loadRegular(storage());
     const begun = visit(before, Date.now());
     regular.before = before;
@@ -1541,7 +1572,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     saveRegular(storage(), regular.record);
     if (isFull(regular.record)) look = { ...look, star: true };
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room, url, calm });
+    client = connect({ name, look, room, url, calm, aff });
+    festival.connect(client);
     client.on("status", (next) => {
       if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
@@ -1990,8 +2022,10 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
           queueAhead: ahead,
           elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
+          reviewed: festival.reviewed,
         }), mine && !seated ? barOffers(view) : {}),
       );
+      festival.update();
       hud.setStick(Boolean(mine && !seated) && touch);
     }
 
@@ -2113,6 +2147,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     get parts() {
       return mounted?.describe() ?? {};
     },
+    festival,
     splashes,
     props,
     fx,
@@ -2177,6 +2212,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       window.removeEventListener("keyup", onSpace);
       window.removeEventListener("blur", offSpace);
       mounted?.dispose();
+      festival.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();
       bowls.dispose();

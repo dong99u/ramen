@@ -15,6 +15,8 @@
 //   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the server sheet, and a long line seen from the alley and from a stool)
 //   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the ring, the request prompt and 하이파이브)
 //   node scripts/shots.mjs ladle   (the owner's ladle on each of the four bodies, a stolen topping and the telling, a heckle, the scolding, a shaken stool)
+//   node scripts/shots.mjs festival   (the matsuri corners from the spawn, the takoyaki stall, the shrine, the goldfish booth and the review board,
+//                                      desktop high and phone low, with draw calls and triangles; festival-desktop-high or festival-phone-low for one)
 //
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
 //   node scripts/shots.mjs around-rain around-snow   (one sky)
@@ -1528,6 +1530,73 @@ async function tour(device, options, tier) {
   await page.context().close();
 }
 
+/** How far one CSS pixel of drag turns the follow camera (src/camera/director.js LOOK_SPEED). */
+const LOOK_SPEED = 0.0052;
+
+/** Drags on the canvas until the follow camera looks along `bearing` (radians, 0 = +Z, positive toward +X). */
+async function aimCamera(page, bearing) {
+  const { width, height } = page.viewportSize();
+  for (let round = 0; round < 5; round++) {
+    const now = await page.evaluate(() => {
+      const e = window.__game.engine.camera.matrixWorld.elements;
+      return Math.atan2(-e[8], -e[10]);
+    });
+    const delta = Math.atan2(Math.sin(bearing - now), Math.cos(bearing - now));
+    if (Math.abs(delta) < 0.03) return;
+    let left = -delta / LOOK_SPEED;
+    while (Math.abs(left) > 2) {
+      const step = Math.max(-width * 0.3, Math.min(width * 0.3, left));
+      await page.mouse.move(width / 2 - step / 2, height * 0.35);
+      await page.mouse.down();
+      await page.mouse.move(width / 2 + step / 2, height * 0.35, { steps: 6 });
+      await page.mouse.up();
+      left -= step;
+    }
+    await sleep(400);
+  }
+}
+
+/**
+ * The matsuri corners of festival.glb as a guest in the alley sees them
+ * (shared/contract.json world.festival), with the draw calls and triangles of
+ * every frame. Each view is [shot, where the guest stands (x, z), radians the
+ * camera turns away from the target, target]: the guest faces the place and
+ * the camera looks a little aside, so the guest does not hide it.
+ */
+const FESTIVAL_VIEWS = [
+  ["2-takoyaki", -2.2, 4.25, 0.45, (f) => f.takoyaki.griddle.at],
+  ["3-shrine", 2.6, 3.5, -0.45, (f) => f.shrine.omikuji],
+  ["4-goldfish", -0.3, 19.0, 0.3, (f) => [(f.goldfish.tub.minX + f.goldfish.tub.maxX) / 2, 0, (f.goldfish.tub.minZ + f.goldfish.tub.maxZ) / 2]],
+  ["5-review", -1.7, 3.3, 0.45, (f) => f.reviewBoard.rect.centre],
+];
+
+async function festival(device, options, tier) {
+  const tag = `festival-${device}-${tier}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}`);
+  await enter(page, "동규", "b", 1);
+  await start(page);
+  await settle(page);
+  await sleep(1500);
+  const where = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8")).world.festival;
+  const report = async (name) => {
+    const stats = await page.evaluate(() => window.__game.stats());
+    console.log(`INFO ${tag} ${name}: ${stats.tier} calls ${stats.calls} tris ${stats.triangles}`);
+  };
+  await shot(page, "1-spawn");
+  await report("1-spawn");
+  for (const [name, x, z, aside, target] of FESTIVAL_VIEWS) {
+    const [tx, , tz] = target(where);
+    const yaw = Math.atan2(tx - x, tz - z);
+    await place(page, x, z, yaw);
+    await sleep(500);
+    await aimCamera(page, yaw + aside);
+    await sleep(1500);
+    await shot(page, name);
+    await report(name);
+  }
+  await page.context().close();
+}
+
 /**
  * Fixed views of the alley's small props (vending machine, crates, scooter,
  * shutters) and the cart from the side, where a thinned phone model shows its
@@ -1792,6 +1861,10 @@ try {
     if (device) await tour(device, device === "phone" ? PHONE : DESKTOP, tier);
     const [, propDevice, propTier] = run.match(/^props-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (propDevice) await props(propDevice, propDevice === "phone" ? PHONE : DESKTOP, propTier);
+  }
+  for (const run of runs.includes("festival") ? ["festival-desktop-high", "festival-phone-low"] : runs) {
+    const [, device, tier] = run.match(/^festival-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (device) await festival(device, device === "phone" ? PHONE : DESKTOP, tier);
   }
   const foods = runs.includes("food")
     ? ["food-desktop-high", "food-desktop-low", "food-phone-high", "food-phone-low"]

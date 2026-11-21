@@ -54,6 +54,13 @@ test("단골은 손님 수에 들지 않고, 단골과 논 것은 그렇게 적�
   assert.equal(viewOf(undefined).guests, 1);
 });
 
+test("a note put up is counted by board and bowls, never by what it says", () => {
+  const made = eventFor({ kind: "noted", id: me, board: "review", bowls: 3, note: "abcdefgh", text: "너무 맛있어요" }, me, view);
+  assert.deepEqual(made, ["note_written", { board: "review", bowls: 3 }]);
+  assert.deepEqual(eventFor({ kind: "noted", id: me, board: "ema", bowls: 0 }, me, view), ["note_written", { board: "ema", bowls: 0 }]);
+  assert.equal(eventFor({ kind: "noted", id: "you", board: "ema" }, me, view), null);
+});
+
 test("someone else's events are not this guest's to report", () => {
   assert.equal(eventFor({ kind: "sat", id: "you", stool: 1 }, me, view), null);
   assert.equal(eventFor({ kind: "joined", id: "you" }, me, view), null);
