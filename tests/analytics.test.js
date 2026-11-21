@@ -5,9 +5,11 @@ import {
   createAnalytics,
   eventFor,
   isTeam,
+  receiptEvent,
   wantsTracking,
   whenHuman,
 } from "../src/analytics.js";
+import { receiptOf } from "../src/receipt.js";
 
 const me = "me";
 const view = { guests: 3 };
@@ -105,6 +107,16 @@ test("a browser that refuses storage still honours ?team=1 for this visit", () =
   };
   assert.equal(isTeam({ search: "?team=1", store }), true);
   assert.equal(isTeam({ search: "", store }), false);
+});
+
+test("영수증 카드: 보여 줬을 때와 건넸을 때를 세고, 옆자리 이름은 보내지 않는다", () => {
+  const receipt = receiptOf({ at: new Date(2026, 10, 21, 21), sky: null, bowls: ["miso"], bites: 5, neighbours: ["민지"], stamps: 2 });
+  const shown = receiptEvent("shown", { receipt });
+  assert.deepEqual(shown, ["receipt_shown", { bowls: 1, bites: 5, neighbours: 1, stamps: 2 }]);
+  assert.equal(JSON.stringify(shown).includes("민지"), false);
+  assert.deepEqual(receiptEvent("shared", { via: "share" }), ["receipt_shared", { via: "share" }]);
+  assert.deepEqual(receiptEvent("shared", { via: "download" }), ["receipt_shared", { via: "download" }]);
+  assert.equal(receiptEvent("other"), null);
 });
 
 function memoryStore() {

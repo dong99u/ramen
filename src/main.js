@@ -309,7 +309,7 @@ async function build(tier) {
     loadProps,
     loadModel,
     festivalAddress: serverAddress("/festival"),
-    track: analytics.capture,
+    track: (name, props) => analytics.capture(name, props),
   });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);

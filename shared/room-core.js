@@ -1188,6 +1188,14 @@ const handlers = {
     touch(room);
   },
 
+  /** 단골 도장: the guest's card filled. The ★ is part of the look, so the snapshot and a move to another cart carry it. */
+  star(room, input) {
+    const guest = room.guests.get(input.id);
+    if (!guest || guest.look.star) return;
+    guest.look = { ...guest.look, star: true };
+    touch(room);
+  },
+
   /** What the server knows about the whole alley tonight. A room that never hears it tells no news. */
   alley(room, input) {
     const night = room.alley?.night ?? input.alley.night;

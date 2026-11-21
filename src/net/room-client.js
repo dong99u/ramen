@@ -694,6 +694,15 @@ export function connectRoom(options = {}) {
       if (local) return refused("note", "offline", { board });
       if (!post(toServer.note(board, text, tint))) refused("note", "connecting", { board });
     },
+    /**
+     * 단골 도장: the stamp card filled. The look keeps the ★ for a reconnect and
+     * the next hello; the room is told now. A room of an older build answers
+     * with an error nobody sees.
+     */
+    star() {
+      profile.look = { ...(profile.look ?? {}), star: true };
+      post(toServer.star());
+    },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {
       return post(toServer.say(said));

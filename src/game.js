@@ -51,15 +51,18 @@ import {
   greetingFor,
   hushed,
   leftBowl,
-  lineBadge,
   freeElsewhere,
   lineHold,
   lineOf,
+  nameBadge,
   ownerVoice,
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
+import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
+import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
+import { receiptEvent } from "./analytics.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -95,6 +98,8 @@ const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  */
 const OWN_BODY = { hideWithin: 0.85, showBeyond: 0.5 };
 const BITE_ANSWER_MS = 700;
+/** Seconds from a bowl's last bite to its stamp card: the sip is down and the sigh is out. */
+const STAMP_AFTER = 3.6;
 /** A free stool within this many metres of the tap's line is the stool tapped. */
 const STOOL_REACH = 0.34;
 /** Metres beyond which a picked guest is too far to do anything with, so the ring closes. */
@@ -212,6 +217,27 @@ export function createGame({
    * `pressed`: the pointer whose long press was already taken as a press.
    */
   const meal = { servedAt: new Map(), blown: 0, blow: null, space: false, pressed: null };
+  /**
+   * 단골 도장 (src/regular.js): this browser's record, and what it remembered
+   * when the visit began (`memory`: visits with this one counted and the dish
+   * of an earlier visit), which the owner's line on sitting down reads once a
+   * visit (`greeted`).
+   */
+  const regular = { record: null, before: null, memory: null, greeted: false };
+  /**
+   * 영수증 카드 (src/receipt.js): what this guest did on the stool they sit
+   * on, from their own `sat`: the dishes served, the bites taken and the names
+   * of the guests seated alongside meanwhile. `open` is true while the receipt
+   * is the picture card.
+   */
+  const sitting = { bowls: [], bites: 0, neighbours: new Set(), open: false };
+  const storage = () => {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -1429,6 +1455,12 @@ export function createGame({
       meal.blown = 0;
       meal.blow = null;
     }
+    if (event.kind === "sat" && mine && !regular.greeted && regular.memory) {
+      regular.greeted = true;
+      owner.speak("regular", { id: event.id, ...regular.memory });
+    }
+    if (event.kind === "finished" && mine && regular.record) stamp(event);
+    noteSitting(event, mine);
     if ((event.kind === "sat" || event.kind === "stood") && actor)
       audio.play("stool", {
         at: mine ? null : actor.rig.object.position.clone().setY(0.4),
@@ -1448,7 +1480,96 @@ export function createGame({
     if (event.kind === "left") names.delete(event.id);
   }
 
+  /** 영수증 카드: keeps the sitting up to date, and hands its receipt to a guest who ate as they stand up. */
+  function noteSitting(event, mine) {
+    const own = me();
+    const nameOf = (id) => (id !== client?.id && !hidden.has(id) ? names.get(id) : null);
+    if (event.kind === "sat" && mine) {
+      Object.assign(sitting, { bowls: [], bites: 0, neighbours: new Set() });
+      for (const guest of snapshot?.guests ?? []) if (SEATED(guest) && nameOf(guest.id)) sitting.neighbours.add(nameOf(guest.id));
+    } else if (event.kind === "sat" && own && SEATED(own) && nameOf(event.id)) sitting.neighbours.add(nameOf(event.id));
+    if (!mine) return;
+    if (event.kind === "served") sitting.bowls.push(event.dish);
+    if (event.kind === "bite") sitting.bites += 1;
+    if (event.kind === "stood" && sitting.bites > 0) offerReceipt();
+  }
+
+  function offerReceipt() {
+    const at = new Date();
+    const receipt = receiptOf({
+      at,
+      sky: weatherAt(serverNow(), skyPin),
+      bowls: sitting.bowls,
+      bites: sitting.bites,
+      neighbours: [...sitting.neighbours],
+      stamps: regular.record?.stamps.length ?? 0,
+    });
+    Object.assign(sitting, { bowls: [], bites: 0 });
+    drawReceipt(receiptRows(receipt), undefined, receipt.seed).toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], receiptName(at), { type: "image/png" });
+      const url = URL.createObjectURL(blob);
+      // The share sheet where the browser shares files, else a download.
+      const press = () => {
+        if (navigator.canShare?.({ files: [file] })) {
+          navigator
+            .share({ files: [file], title: `${RECEIPT.shop} 영수증`, text: RECEIPT.url })
+            .then(() => track(...receiptEvent("shared", { via: "share" })))
+            .catch(() => {});
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        hud.toast("영수증을 저장했어요.");
+        track(...receiptEvent("shared", { via: "download" }));
+      };
+      hud.hideStamps();
+      hud.showPicture({
+        url,
+        label: "공유",
+        alt: "오늘의 영수증",
+        press,
+        close: () => {
+          sitting.open = false;
+          URL.revokeObjectURL(url);
+        },
+      });
+      sitting.open = true;
+      track(...receiptEvent("shown", { receipt }));
+    }, "image/png");
+  }
+
+  /** 단골 도장: a bowl finished. The card slides in once the last sip is down, with its stamp; a full card earns the ★. */
+  function stamp(event) {
+    const result = ate(regular.record, event.dish, Date.now());
+    regular.record = result.record;
+    saveRegular(storage(), result.record);
+    const card = stampCard(result.record, result.stamped, event.dish);
+    timeline.push({
+      at: frameTime + STAMP_AFTER,
+      run: () => {
+        hud.showStamps(card);
+        hud.announce(card.caption);
+        if (!result.filled) return;
+        owner.speak("stampFull", { id: event.id });
+        client?.star?.();
+      },
+    });
+  }
+
   function start({ name, look, room, url, calm = false, aff = null, onFull = null }) {
+    const before = loadRegular(storage());
+    const begun = visit(before, Date.now());
+    regular.before = before;
+    regular.record = begun.record;
+    regular.memory = { visits: begun.record.visits, lastDish: begun.record.lastDish };
+    regular.greeted = false;
+    saveRegular(storage(), regular.record);
+    if (isFull(regular.record)) look = { ...look, star: true };
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url, calm, aff });
     festival.connect(client);
@@ -1490,6 +1611,8 @@ export function createGame({
     labels.hushAll();
     hud.setAlley(null);
     setPreview(look);
+    // 단골 도장: a guest turned away at the door did not visit.
+    if (regular.before) saveRegular(storage(), (regular.record = regular.before));
     onFull?.();
   }
 
@@ -1604,6 +1727,8 @@ export function createGame({
     const seated = mine ? SEATED(mine) : false;
     controls.setArrowsMove(!seated);
 
+    // 영수증 카드: it never holds a guest up. Setting off on foot puts it away.
+    if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       keepPlace(myLine());
       loco.update(dt, holdStill(intent), director.heading);
@@ -1653,7 +1778,7 @@ export function createGame({
         lookTarget,
         hideTag: Boolean(guest.preview),
         hideLift: own && mode !== "bowl",
-        badge: lineBadge(snapshot, guest.id),
+        badge: nameBadge(snapshot, guest),
       });
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
@@ -2056,6 +2181,10 @@ export function createGame({
     },
     get local() {
       return local;
+    },
+    /** 단골 도장: this browser's record as it stands. */
+    get regular() {
+      return regular.record;
     },
     /** 먹는 순간의 리듬 of this guest's own bowl: its heat, band and whether a blow is on. */
     get meal() {

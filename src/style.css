@@ -1295,6 +1295,91 @@ button.said:hover,
   padding: 0 10px;
 }
 
+/* 단골 도장: the card that slides in after a bowl, one slot per dish */
+#stamps {
+  position: absolute;
+  right: calc(12px + var(--safe-r));
+  top: calc(118px + var(--safe-t));
+  width: min(300px, 78vw);
+  padding: 12px 14px 10px;
+  border-radius: 16px;
+  background: #f4ead6;
+  color: #3a2a1c;
+  border: 2px dashed rgba(120, 72, 40, 0.45);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  transform: translateX(calc(100% + 24px));
+  transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  cursor: pointer;
+  z-index: 3;
+}
+#stamps.in {
+  transform: none;
+}
+#stamps[hidden] {
+  display: none;
+}
+.stamps-title {
+  display: block;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+}
+#stamps.full .stamps-title::after {
+  content: " ★";
+  color: #c8322a;
+}
+#stamp-slots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#stamp-slots li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11px;
+  text-align: center;
+  word-break: keep-all;
+}
+#stamp-slots .seal {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px dashed rgba(120, 72, 40, 0.35);
+  font-size: 11px;
+  font-weight: 800;
+}
+#stamp-slots .stamped .seal {
+  border: 3px double #c8322a;
+  color: #c8322a;
+  background: rgba(200, 50, 42, 0.08);
+  transform: rotate(-12deg);
+}
+#stamp-slots .fresh .seal {
+  animation: stamp-land 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) 0.45s both;
+}
+#stamp-caption {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+@keyframes stamp-land {
+  from {
+    opacity: 0;
+    transform: scale(2.4) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-12deg);
+  }
+}
+
 /* touch stick */
 #stick {
   position: absolute;
@@ -1765,6 +1850,9 @@ button.said:hover,
   }
   #pop.slurp::before,
   #pop.slurp::after {
+    animation: none;
+  }
+  #stamp-slots .fresh .seal {
     animation: none;
   }
 }

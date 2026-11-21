@@ -32,6 +32,18 @@ export function eventFor(event, myId, view) {
   return fromRoom[event.kind](event, view);
 }
 
+/**
+ * 영수증 카드 (src/receipt.js): offered when a guest who ate stands up, and
+ * handed on. `via` is "share" (the share sheet) or "download". Only counts
+ * leave, never the names on it.
+ */
+export function receiptEvent(stage, { receipt = null, via = null } = {}) {
+  if (stage === "shown")
+    return ["receipt_shown", { bowls: receipt.items.length, bites: receipt.bites, neighbours: receipt.neighbours.length, stamps: receipt.stamps }];
+  if (stage === "shared") return ["receipt_shared", { via }];
+  return null;
+}
+
 /** Tracking runs on the public site only, unless the address asks with ?track=1 or ?track=0. */
 export function wantsTracking({ search, hostname, prod, webdriver }) {
   const asked = new URLSearchParams(search).get("track");
