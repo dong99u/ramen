@@ -39,6 +39,20 @@ test("a note put up is counted by board and bowls, never by what it says", () =>
   assert.equal(eventFor({ kind: "noted", id: "you", board: "ema" }, me, view), null);
 });
 
+test("타코야키: a tray bought and a ball shared are events of their own, from the guest who did it", () => {
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "takoyaki", until: 4000 }, me, view), ["takoyaki_bought", {}]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "takoyaki_share", to: "you", left: 5, hot: true }, me, view), [
+    "takoyaki_shared",
+    { hot: true },
+  ]);
+  assert.equal(eventFor({ kind: "played", id: "you", play: "takoyaki_share", to: me, hot: false }, me, view), null, "받은 손님은 세지 않는다");
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "takoyaki_eat", left: 4, hot: false }, me, view), [
+    "played",
+    { play: "takoyaki_eat", with_other: false },
+  ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "constructor" }, me, view), ["played", { play: "constructor", with_other: false }]);
+});
+
 test("someone else's events are not this guest's to report", () => {
   assert.equal(eventFor({ kind: "sat", id: "you", stool: 1 }, me, view), null);
   assert.equal(eventFor({ kind: "joined", id: "you" }, me, view), null);

@@ -19,11 +19,20 @@ const fromRoom = {
   finished: (event) => ["ate", { dish: event.dish }],
   waited: (event) => ["queued", { place: event.place }],
   unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
-  played: (event) => ["played", { play: event.play, with_other: Boolean(event.to) }],
+  played: (event) =>
+    Object.hasOwn(fromPlay, event.play)
+      ? fromPlay[event.play](event)
+      : ["played", { play: event.play, with_other: Boolean(event.to) }],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
+};
+
+/** A kind of the play table that is an analytics event of its own, by kind. */
+const fromPlay = {
+  takoyaki: () => ["takoyaki_bought", {}],
+  takoyaki_share: (event) => ["takoyaki_shared", { hot: Boolean(event.hot) }],
 };
 
 /** The analytics event a room event makes for the guest `myId`, or null. */
