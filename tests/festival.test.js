@@ -283,7 +283,7 @@ test("서버: 다 비운 그릇이 있어야 후기를 받고, 후기는 서버�
   const { boards, leaderboards } = await answer.json();
   assert.deepEqual(boards.review.map((note) => note.id), [heard.note.id]);
   assert.deepEqual(boards.ema, []);
-  assert.deepEqual(leaderboards, {});
+  assert.deepEqual(Object.keys(leaderboards), ["fireworks"]);
 
   writer.send({ type: "note", board: "review", text: "한 장 더" });
   const soon = await writer.until((msg) => event("refused")(msg) && msg.event.reason === "tooSoon");
