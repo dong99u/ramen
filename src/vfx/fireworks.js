@@ -62,7 +62,6 @@ void main() {
 }
 `;
 
-const tmp = new THREE.Vector3();
 const dir = new THREE.Vector3();
 const right = new THREE.Vector3();
 const up = new THREE.Vector3();
