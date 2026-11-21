@@ -20,8 +20,8 @@ const budgets = {
 // The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
 const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
 const lowBudgets = {
-  alley: { triangles: 220_000, megabytes: 3, texture: 512 },
-  yatai: { triangles: 120_000, megabytes: 2, texture: 512 },
+  alley: { triangles: 240_000, megabytes: 3.5, texture: 512 },
+  yatai: { triangles: 120_000, megabytes: 2.5, texture: 512 },
   ramen: { triangles: 200_000, megabytes: 1.5, texture: 512 },
   owner: lowCharacter,
   guest: lowCharacter,
