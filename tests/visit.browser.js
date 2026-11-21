@@ -491,7 +491,8 @@ async function ladleAndPranks() {
         if (withGuest) {
           const { view, position, rig } = live.owner;
           const note = (seen.owner[withGuest] ??= { clips: {}, atStool: false, turned: 0, said: [] });
-          note.clips[view.clip] = true;
+          // Each clip by the moment it was first seen, on the same clock as his lines.
+          note.clips[view.clip] ??= live.serverNow();
           if (view.said && !note.said.includes(view.said.text)) note.said.push(view.said.text);
           note.turned = Math.max(note.turned, Math.abs(rig.object.rotation.y));
           const guest = live.snapshot.guests.find((item) => item.id === withGuest);
@@ -963,9 +964,10 @@ async function ladleAndPranks() {
     assert.equal(rang(item), 2, `${page.label}: 새 손님이 와도 두 대를 다 친다`);
     const look = await seen(page);
     const step = look.owner[greetedBot.id];
-    assert.deepEqual([Boolean(step.clips.rap), Boolean(step.clips.greet)], [true, false], `${page.label}: 국자를 든 채로 손을 흔들지 않는다 ${JSON.stringify(step.clips)}`);
-    assert.ok(look.shots[greetedBot.id]?.flinch_seated && look.fx.fx_star > 0, `${page.label}: 맞은 손님이 움찔하고 별이 뜬다`);
     const line = saidAt(look, OWNER_LINE.rap({ why: "slow" }), greetedRap.t - 50);
+    // The room's step is still his rap on this page until the next state arrives, so the wave may be noted under it: what counts is when it began.
+    assert.ok(line && step.clips.rap && !(step.clips.greet < line + 3900), `${page.label}: 국자를 든 채로 손을 흔들지 않는다 ${JSON.stringify({ line, ...step.clips })}`);
+    assert.ok(look.shots[greetedBot.id]?.flinch_seated && look.fx.fx_star > 0, `${page.label}: 맞은 손님이 움찔하고 별이 뜬다`);
     const greeted = await until(page, (lines) => window.__ladle.said.find((said) => lines.includes(said.text))?.at, greetings, {
       what: `국자 뒤에 하는 인사 (${page.label})`,
     });
@@ -2225,7 +2227,20 @@ try {
       c.evaluate(() => {
         const button = document.querySelector('#bar-actions [data-act="accept"]');
         window.callButton ??= button;
-        return { same: window.callButton === button, seconds: parseInt(button.querySelector(".count").textContent, 10) };
+        // Every rebuild of the bar from here on, for the message of a failure.
+        if (!window.barLog) {
+          window.barLog = [];
+          const bar = document.getElementById("bar-actions");
+          new MutationObserver(() =>
+            window.barLog.push(`${Math.round(performance.now())} ${document.getElementById("bar-status").textContent} [${bar.textContent}]`),
+          ).observe(bar, { childList: true });
+        }
+        return {
+          same: window.callButton === button,
+          seconds: parseInt(button?.querySelector(".count").textContent, 10),
+          at: Math.round(performance.now()),
+          rebuilt: window.barLog,
+        };
       });
     const before = await countdown();
     assert.ok(before.seconds > 0 && before.seconds <= RULES.callMs / 1000, `남은 시간이 버튼에 보인다 (${before.seconds}초)`);
@@ -2265,7 +2280,7 @@ try {
     assert.deepEqual([jump.reason, jump.ahead], ["full", 2], "새치기는 앞에 기다리는 손님 수와 함께 거절된다");
     assert.equal((await state(d)).me.stool, null);
     const later = await countdown();
-    assert.ok(later.same && later.seconds < before.seconds, "남은 시간은 같은 버튼 안에서 줄어든다");
+    assert.ok(later.same && later.seconds < before.seconds, `남은 시간은 같은 버튼 안에서 줄어든다 ${JSON.stringify({ before, later })}`);
     // To D the kept stool is ground like any other: a tap on it is not a walk to sit there.
     const keptStool = await game(d, (stool) => window.__game.locate("stool", stool), stoolB);
     assert.ok(keptStool.onScreen, "맡아 둔 의자가 화면에 보인다");
