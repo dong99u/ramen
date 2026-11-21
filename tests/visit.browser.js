@@ -1460,10 +1460,13 @@ async function festivalRound() {
     await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), use.yaw);
     await settle(page);
   };
-  /** A few steps back from a place and to the side, looking at its thing `at`, so the guest's own body does not hide it. */
-  const lookingAt = async (page, [x, , z], from) => {
+  /**
+   * A few steps back from a place, looking `aside` radians off its thing `at`, so the thing stands
+   * beside the guest's own body in the frame and not behind it.
+   */
+  const lookingAt = async (page, [x, , z], from, aside) => {
     await teleport(page, from[0], from[1]);
-    await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(x - from[0], z - from[1]));
+    await game(page, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(x - from[0], z - from[1]) + aside);
     await settle(page);
   };
 
@@ -1519,7 +1522,7 @@ async function festivalRound() {
   pass("한 그릇을 비운 손님이 행동 막대의 후기 남기기로 후기를 붙이고, 후기에 서버가 센 그릇과 소속이 붙는다");
 
   // Another guest sees it on the cork and in the sheet, and can only read.
-  await lookingAt(b, F.reviewBoard.rect.centre, [-2.05, 3.7]);
+  await lookingAt(b, F.reviewBoard.rect.centre, [-1.6, 3.2], -0.5);
   await until(b, (id) => window.__game.state.festival.boards.review[0] === id, written.id, { what: "B의 후기 판에 붙은 쪽지" });
   await shot(b, "41-review-board-desktop");
   await atPlace(b, F.reviewBoard.use);
@@ -1533,7 +1536,7 @@ async function festivalRound() {
   await shot(b, "42-review-sheet-desktop");
   await b.keyboard.press("Escape");
   await teleport(b, 1.6, 4.4);
-  await lookingAt(c, F.reviewBoard.rect.centre, [-2.25, 3.9]);
+  await lookingAt(c, F.reviewBoard.rect.centre, [-2.0, 3.3], -0.38);
   await until(c, (id) => window.__game.state.festival.boards.review[0] === id, written.id, { what: "C의 후기 판" });
   await shot(c, "41-review-board-phone");
   const tap = await game(c, () => window.__game.locate("place", { kind: "fest_review" }));
@@ -1599,7 +1602,7 @@ async function festivalRound() {
   await c.locator("#sheet-close").click();
   const wish = await until(c, () => window.__game.state.festival.notes.ema[0], null, { what: "C의 소원" });
   await teleport(c, 1.6, 4.4);
-  await lookingAt(b, F.ema.hooks[0], [3.0, 4.5]);
+  await lookingAt(b, [3.6, 0, 2.9], [3.9, 3.7], -0.6);
   await until(b, (id) => window.__game.state.festival.boards.ema[0] === id, wish.id, { what: "B의 에마 걸이에 걸린 소원" });
   await shot(b, "45-ema-rack-desktop");
   await atPlace(b, F.ema.use);
