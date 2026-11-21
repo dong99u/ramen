@@ -839,6 +839,7 @@ test("토핑 뺏어 먹기는 옆 그릇의 한 조각을 집어 입으로 가�
     line: "동규 님이 토핑을 집어 갔어요",
     yes: "사장님한테 이르기",
     no: "봐주기",
+    ms: 10000,
     until: NOW + 10000,
   });
   assert.equal(promptFor(theft, { myId: "me", names, rules }), null, "도둑에게는 묻지 않는다");

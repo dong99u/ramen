@@ -26,6 +26,7 @@ export default {
       line: `${named(names, event.id)}이 토핑을 집어 갔어요`,
       yes: "사장님한테 이르기",
       no: "봐주기",
+      ms: rules.tellMs ?? TELL_MS,
       until: event.t + (rules.tellMs ?? TELL_MS),
     };
   },

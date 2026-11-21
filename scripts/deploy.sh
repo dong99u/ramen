@@ -16,6 +16,12 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   exit 1
 fi
 
+git fetch --no-tags origin main
+if ! git diff --quiet HEAD FETCH_HEAD --; then
+  echo "HEAD 커밋($sha)이 origin/main의 최신 소스와 다릅니다. 변경 사항을 main에 먼저 병합하고 최신 main에서 배포하세요." >&2
+  exit 1
+fi
+
 git archive --format=tar HEAD | ssh "$host" "docker build -q -t bambi-ramen:$sha -"
 ssh "$host" "
   docker stop -t 5 bambi-ramen >/dev/null 2>&1

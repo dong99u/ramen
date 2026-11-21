@@ -1462,11 +1462,15 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         mode,
         now,
       });
+      // Our idea of the server's clock is one trip late, so a fresh prompt would read a
+      // second longer than it lasts.
+      const lasts = shown.ask === play.request ? client?.rules?.askMs : shown.ask?.ms;
+      const full = Math.round((lasts ?? Infinity) / 1000);
       hud.setAsk(
         shown.ask && {
           n: shown.ask.n ?? shown.ask.kind,
           line: shown.ask.line,
-          seconds: Math.ceil((shown.ask.until - now) / 1000),
+          seconds: Math.min(full, Math.ceil((shown.ask.until - now) / 1000)),
           yes: shown.ask.yes,
           no: shown.ask.no,
         },
