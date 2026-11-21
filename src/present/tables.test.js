@@ -848,7 +848,6 @@ test("거절은 이유마다 한 문장이 된다", () => {
     [{ action: "sit", reason: "far" }, "자리에 조금 더 가까이 가 주세요."],
     [{ action: "wait", reason: "free" }, "빈 자리가 있어요. 바로 앉으세요."],
     [{ action: "wait", reason: "already" }, "이미 줄에 서 있어요."],
-    [{ action: "wait", reason: "address" }, "같은 곳에서 오신 손님이 이미 세 분 기다리고 계세요."],
     [{ action: "unwait", reason: "notWaiting" }, "지금은 줄에 서 있지 않아요."],
     [{ action: "accept", reason: "notCalled" }, "아직 차례가 아니에요."],
     [{ action: "accept", reason: "already" }, null],
@@ -868,7 +867,7 @@ test("거절은 이유마다 한 문장이 된다", () => {
   for (const line of Object.values(REFUSAL)) assert.match(line, /[.요]$/, "거절은 끝맺은 문장이다");
   const names = new Map([["you", "하루"]]);
   assert.equal(
-    announce({ kind: "refused", id: "you", action: "wait", reason: "address" }, { myId: "me", names }),
+    announce({ kind: "refused", id: "you", action: "wait", reason: "already" }, { myId: "me", names }),
     null,
     "남의 거절은 읽어 주지 않는다",
   );

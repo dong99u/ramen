@@ -893,7 +893,6 @@ export const REFUSAL = {
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
   free: "빈 자리가 있어요. 바로 앉으세요.",
   already: "이미 줄에 서 있어요.",
-  address: "같은 곳에서 오신 손님이 이미 세 분 기다리고 계세요.",
   notWaiting: "지금은 줄에 서 있지 않아요.",
   notCalled: "아직 차례가 아니에요.",
   waiting: "기다리는 손님이 있어 한 그릇 더는 어려워요.",

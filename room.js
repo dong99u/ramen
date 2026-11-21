@@ -31,9 +31,9 @@ export const defaultOptions = Object.freeze({
   helloMs: 8000,
   heartbeatMs: 15000,
   maxSockets: 300,
-  maxSocketsPerAddress: 24,
-  joinBurst: undefined,
-  joinsPerSecond: 1,
+  maxSocketsPerAddress: 200,
+  joinBurst: 60,
+  joinsPerSecond: 2,
   missedEvents: 120,
   replayMs: 2500,
   messagesPerSecond: 40,
@@ -503,11 +503,7 @@ export function attachRoom(server, options = {}) {
     );
   }
 
-  const relay = (conn, msg) =>
-    feed(conn.seat.hall, {
-      ...inputFor[msg.type](msg, conn.seat.id),
-      from: conn.address,
-    });
+  const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
     hello: (conn) => tell(conn, toClient.error("already-here")),
