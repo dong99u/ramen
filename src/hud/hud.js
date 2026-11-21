@@ -122,8 +122,11 @@ export function createHud({
     if (event.target.name === "scarf") look.scarf = event.target.value;
     onLook({ ...look });
   });
+  /** The start card is up while the alley loads; its button opens when `setReady` says the alley is built. */
+  let ready = false;
   $("start").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!ready) return;
     const name = cleanName($("name").value);
     try {
       localStorage.setItem(STORE, JSON.stringify({ name, ...look }));
@@ -744,6 +747,17 @@ export function createHud({
       $("progress").setAttribute("aria-valuenow", String(percent));
       $("loading-stage").textContent = stage;
       $("loading-detail").textContent = detail ?? percent + "%";
+      if (ready) return;
+      $("enter").style.setProperty("--loaded", percent + "%");
+      $("enter-label").textContent = `${stage} ${percent}%`;
+    },
+    /** The alley is built: "골목으로 들어가기" can be pressed. */
+    setReady() {
+      ready = true;
+      $("enter").classList.remove("loading");
+      $("enter").style.removeProperty("--loaded");
+      $("enter-label").textContent = "골목으로 들어가기";
+      $("enter").disabled = false;
     },
     showStart() {
       $("loading").classList.add("done");
