@@ -55,6 +55,7 @@ export const defaultRules = Object.freeze({
   ownerGapMs: 4000,
   tellMs: 10000,
   heckleHushMs: 30000,
+  goldfishGapMs: 20000,
   sky: null,
 });
 

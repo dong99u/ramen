@@ -25,6 +25,7 @@
  *   stood_up       { meal, by, why? }  off the stool: `meal` menu (not ordered yet) |
  *                  ordered | eaten, `by` self | owner (with his why: idle, done)
  */
+import { isCheckRoom } from "../shared/carts.js";
 
 import { plays } from "../shared/play.js";
 
@@ -82,6 +83,8 @@ const fromRoom = {
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
+  // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
+  scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
 };
 
 /**
@@ -274,7 +277,7 @@ export function createBootNote({ store, now = Date.now }) {
 export function isTeam({ search, store }) {
   const params = new URLSearchParams(search);
   const asked = params.get("team");
-  const checking = asked !== "0" && (params.has("track") || /^(ph|tv-|test-)/.test(params.get("room") ?? ""));
+  const checking = asked !== "0" && (params.has("track") || isCheckRoom(params.get("room")));
   try {
     const storage = store();
     if (asked === "1" || checking) storage.setItem(TEAM_KEY, "1");
