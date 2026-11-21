@@ -565,6 +565,7 @@ export function attachRoom(server, options = {}) {
     play: relay,
     answer: relay,
     calm: relay,
+    star: relay,
     go,
     bye(conn) {
       const { seat } = conn;
