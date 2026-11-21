@@ -17,8 +17,8 @@ function guestOver(guest, stool) {
 }
 
 /**
- * What a tap on the scene does: "eat", "choose", "sit", "pick", "walk" or
- * "none". Picking a guest is new, and it takes no tap that already meant
+ * What a tap on the scene does: "eat", "choose", "sit", "pick", "place",
+ * "walk" or "none". Picking a guest is new, and it takes no tap that already meant
  * something:
  *
  *   - while the camera has turned to a neighbour by itself (`peek`), the tap
@@ -45,13 +45,18 @@ function guestOver(guest, stool) {
  *   guest   the other guest under the tap, or null: { depth, tag, off }.
  *           `tag` when it is their name tag and not their body
  *   ground  whether the tap lands on ground a guest can walk to
+ *   place   whether a thing of the alley that something is done at (the
+ *           vending machine, a bench seat, the cat) is under the tap. Out in
+ *           the alley it is used, or walked up to, unless a guest or a stool
+ *           is under the same tap
  */
-export function tapAction({ mode, phase, peek = false, dish = null, stool = null, guest = null, ground = false }) {
+export function tapAction({ mode, phase, peek = false, dish = null, stool = null, guest = null, ground = false, place = false }) {
   if (peek) return phase === "served" ? "eat" : "none";
   if (mode === "bowl") return "eat";
   if (mode === "seat" && phase === "menu" && dish) return "choose";
   if (mode === "follow") {
     if (guest && (!stool || guestOver(guest, stool))) return "pick";
+    if (place && !stool?.direct) return "place";
     if (stool) return "sit";
     return ground ? "walk" : "none";
   }

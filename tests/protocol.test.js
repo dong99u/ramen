@@ -666,8 +666,14 @@ test("국자와 장난의 메시지: 재촉은 상대와 말의 번호를, 이�
   const before = toClient.welcome(hello);
   const after = toClient.welcome({ ...hello, plays: sendable(room.plays) });
   assert.equal("plays" in before, false, "종류를 건네지 않은 인사는 예전 모양 그대로다");
-  assert.deepEqual(after.plays, ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"]);
+  assert.deepEqual(
+    after.plays,
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo"],
+  );
   assert.deepEqual(pick(after.rules, ["rapLeadMs", "tellMs"]), { rapLeadMs: 1500, tellMs: 10000 });
   assert.deepEqual(Object.keys(after).filter((key) => !(key in before)), ["plays"]);
-  assert.ok(JSON.stringify(after).length - JSON.stringify(before).length < 100, "인사에 한 번 더해지는 100바이트 미만");
+  // What the welcome may cost follows the list, so that a round which adds kinds does not have to raise it.
+  const grew = JSON.stringify(after).length - JSON.stringify(before).length;
+  assert.equal(grew, `,"plays":${JSON.stringify(after.plays)}`.length, "인사는 종류의 목록만큼만, 한 번 커진다");
+  assert.ok(grew < 12 * after.plays.length, `종류 하나에 12바이트 미만이다 (${after.plays.length}종류에 ${grew}바이트)`);
 });

@@ -179,7 +179,11 @@ test("표의 조건: 재촉하기, 의자 흔들기, 토핑 뺏어 먹기, 이�
   for (const kind of ["heckle", "shake", "steal"]) assert.equal(plays[kind].prank, true, kind);
   for (const kind of ["rap", "scold", "tell"])
     assert.equal(plays[kind].prank, undefined, kind + ": 장난이 아니어서 장난 받지 않기로 막지 못한다");
-  assert.deepEqual(sendable(plays), ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"]);
+  assert.deepEqual(
+    sendable(plays),
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo"],
+    "국자와 장난 다음에 골목의 여섯",
+  );
   for (const kind of ["rap", "scold"])
     assert.deepEqual(readClientMessage({ type: "play", kind, target: "k3j2h1g0f9" }), { ok: false, code: "kind" }, kind + ": 손님은 보낼 수 없다");
   assert.deepEqual(readClientMessage(toServer.play("tell")).msg, { type: "play", kind: "tell" });
@@ -1113,6 +1117,6 @@ test("국자의 시간은 규칙이다: ROOM_RULES로 줄일 수 있고, 화면�
   assert.deepEqual({ rapLeadMs, tellMs }, { rapLeadMs: 300, tellMs: 800 });
   assert.deepEqual(
     Object.keys(publicRules(defaultRules)),
-    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs"],
+    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs", "canMs", "catMs", "cat"],
   );
 });
