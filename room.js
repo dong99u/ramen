@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
 import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, publicNumber } from "./shared/carts.js";
+import { createRegulars } from "./regulars.js";
 import {
   createRoom,
   defaultRules,
@@ -52,6 +53,7 @@ export const defaultOptions = Object.freeze({
   alleyMs: 1000,
   awayGapMs: 180000,
   goMs: 1500,
+  regulars: false,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -185,7 +187,25 @@ export function attachRoom(server, options = {}) {
     unlink(hall);
   }
 
-  const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
+  /** 단골: the server's own guests at a cart where few people are (regulars.js), when the server keeps them. */
+  const crew = config.regulars
+    ? createRegulars({
+        newId() {
+          let id;
+          do id = randomText(10);
+          while (guestIds.has(id));
+          guestIds.add(id);
+          return id;
+        },
+        freeId: (id) => guestIds.delete(id),
+      })
+    : null;
+
+  /** The people at a cart: its guests but the regulars. */
+  const peopleIn = (core) => [...core.guests.values()].filter((guest) => !guest.regular).length;
+
+  /** A regular never keeps a person out: one gives up its place to them as they come in (`settleIn`). */
+  const hasRoom = (hall) => peopleIn(hall.core) < hall.core.rules.capacity;
 
   function overflowCode(code, n) {
     const suffix = "-" + n;
@@ -247,7 +267,7 @@ export function attachRoom(server, options = {}) {
     const rules = core?.rules ?? { ...defaultRules, ...config.rules };
     const seats = core?.stools.length ?? stoolSpots.length;
     const kept = core ? core.held.filter(Boolean).length : 0;
-    const guests = core?.guests.size ?? 0;
+    const guests = core ? peopleIn(core) : 0;
     return {
       n,
       code,
@@ -283,7 +303,7 @@ export function attachRoom(server, options = {}) {
     const { stools, rules } = hall.core;
     const entry = (n, core) => ({
       cart: n,
-      guests: core?.guests.size ?? 0,
+      guests: core ? peopleIn(core) : 0,
       seated: core ? core.stools.filter((holder) => holder !== null).length : 0,
       waiting: core ? core.waiting.length + core.held.filter(Boolean).length : 0,
     });
@@ -361,6 +381,7 @@ export function attachRoom(server, options = {}) {
       if (event.only) deliver(hall.seats.get(event.only), event, text);
       else for (const seat of hall.seats.values()) deliver(seat, event, text);
     }
+    crew?.hear(hall.core, events, config.now());
   }
 
   function feed(hall, input) {
@@ -402,9 +423,16 @@ export function attachRoom(server, options = {}) {
     feed(seat.hall, { type: "leave", id: seat.id });
   }
 
+  /** A cart closes when its last person is gone. Its regulars go with them. */
+  function closeIfEmpty(hall) {
+    if (hall.seats.size > 0) return;
+    crew?.dismiss(hall.core, (input) => feed(hall, input));
+    closeHall(hall);
+  }
+
   function drop(seat) {
     retire(seat);
-    if (seat.hall.core.guests.size === 0) closeHall(seat.hall);
+    closeIfEmpty(seat.hall);
   }
 
   function resume(conn, seat) {
@@ -483,6 +511,8 @@ export function attachRoom(server, options = {}) {
   /** The guest joins the cart their seat names: the others see the cart with them in it, then they are welcomed. */
   function settleIn(seat, input, detail) {
     const { hall } = seat;
+    if (crew && hall.core.guests.size >= hall.core.rules.capacity)
+      crew.makeRoom(hall.core, (regular) => feed(hall, regular));
     const events = reduce(hall.core, input, config.now());
     offerBowl(hall);
     brief(hall);
@@ -542,7 +572,7 @@ export function attachRoom(server, options = {}) {
     const { name, look, calm } = here.core.guests.get(seat.id);
     here.seats.delete(seat.id);
     feed(here, { type: "leave", id: seat.id });
-    if (here.core.guests.size === 0) closeHall(here);
+    closeIfEmpty(here);
     Object.assign(seat, { hall: there, missed: [], wentAt: now });
     settleIn(
       seat,
@@ -702,7 +732,10 @@ export function attachRoom(server, options = {}) {
 
   const ticker = setInterval(() => {
     for (const hall of halls.values()) {
-      const events = reduce(hall.core, { type: "tick" }, config.now());
+      // What the regulars do in a turn goes out with the turn: one snapshot, not one for each step they take.
+      const events = [];
+      crew?.tick(hall.core, (input) => events.push(...reduce(hall.core, input, config.now())), config.now());
+      events.push(...reduce(hall.core, { type: "tick" }, config.now()));
       publishState(hall);
       publishEvents(hall, events);
     }
@@ -765,6 +798,14 @@ export function attachRoom(server, options = {}) {
     stats: () => ({
       rooms: halls.size,
       guests: seats.size,
+      ...(crew
+        ? {
+            regulars: [...halls.values()].reduce(
+              (sum, hall) => sum + hall.core.guests.size - peopleIn(hall.core),
+              0,
+            ),
+          }
+        : null),
       sockets: conns.size,
     }),
   });

@@ -956,6 +956,8 @@ const handlers = {
       moving: false,
       running: false,
       calm: input.calm === true,
+      // 단골: a guest the server seats itself (regulars.js). No page's hello can say so.
+      regular: input.regular === true,
       plays: [],
       playAt: {},
       misses: [],
@@ -1484,6 +1486,7 @@ export function snapshot(room) {
       // Most guests walk, take a prank and look straight ahead, and all of that is sent as nothing at all.
       ...(guest.running ? { run: true } : null),
       ...(guest.calm ? { calm: true } : null),
+      ...(guest.regular ? { regular: true } : null),
       ...(guest.gaze.yaw || guest.gaze.pitch
         ? { gaze: [guest.gaze.yaw, guest.gaze.pitch] }
         : null),

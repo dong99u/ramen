@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TAG_GAP, layTags } from "./tags.js";
+import { TAG_GAP, layTags, peopleIn, regularMark } from "./tags.js";
 
 /** A name 60 px wide and 26 px high whose left edge is at `x`, standing on the line `y`. */
 const tag = (x, y = 100) => ({ left: x, right: x + 60, top: y - 26, bottom: y });
@@ -48,6 +48,13 @@ test("이름표는 가까운 손님 것부터 놓이고, 겹치면 한 줄 올�
       want,
       why,
     );
+});
+
+test("단골의 이름표에만 단골이라고 붙는다", () => {
+  assert.equal(regularMark({ id: "a", name: "택시 박씨", regular: true }), "단골");
+  assert.equal(regularMark({ id: "b", name: "단골" }), null, "이름을 단골로 지어도 표시는 붙지 않는다");
+  assert.equal(regularMark(null), null);
+  assert.equal(peopleIn([{ id: "me" }, { id: "taxi", regular: true }, { id: "nurse", regular: true }]), 1, "손님 수에는 사람만");
 });
 
 test("열두 손님이 앞뒤로 겹쳐 서도 이름표는 벽을 쌓지 않는다", () => {
