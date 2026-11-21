@@ -244,7 +244,7 @@ test("행동 막대: 골목의 자리 앞에 서면 그 단추가 맨 앞에 서
     [street(), { offers: [seat, sip] }, ["벤치가 비어 있어요.", [["play:bench:1", "E", true], ["play:drink", "R", false], ["walk", "F", false]]], "벤치 앞에서 캔을 들고"],
     [street(), { offers: [stroke, seat, sip] }, ["고양이가 앉아 있어요.", [["play:pet", "E", true], ["play:bench:1", "R", false], ["walk", "F", false]]], "단추는 둘까지만 더한다"],
     [street(), { offers: [sip], text: resting }, ["벤치에 앉아 쉬는 중이에요.", [["walk", "F", true], ["play:drink", "E", false]]], "벤치에 앉아서"],
-    [street({ line: line({ place: 1, count: 1 }) }), { offers: [seat], text: resting }, ["대기 1번째", [["walk", "F", false], ["unwait", "X", false], ["play:bench:1", "E", false]]], "줄을 선 손님: 순서가 먼저 보인다"],
+    [street({ line: line({ place: 1, count: 1 }) }), { offers: [sip] }, ["대기 1번째", [["unwait", "X", false], ["play:drink", "E", false]]], "줄을 선 손님: 순서가 먼저 보이고, 걷기 단추는 없다"],
     [street({ line: line({ mayWait: true }), cartDistance: 3 }), { offers: [seat] }, ["자리가 모두 찼어요.", [["wait", "E", true], ["play:bench:1", "R", false]]], "줄 서기가 E를 쓰면 벤치는 R"],
     [street({ line: line({ call: { stool: 2, until: 0, accepted: false } }), callSeconds: 9 }), { offers: [seat, sip], text: resting }, ["자리가 났어요! 3번 자리", [["accept", "E", true], ["unwait", "X", false]]], "호출이 오면 호출만 보인다"],
   ];
@@ -263,6 +263,8 @@ test("행동 막대: 골목의 자리 앞에 서면 그 단추가 맨 앞에 서
   assert.equal(both.text, null);
   assert.deepEqual(barOffers(view({ me: at(bench, { bench: 0 }) })), { offers: [], text: resting }, "벤치에 앉은 손님");
   assert.deepEqual(barOffers(view()).offers, [], "골목 한가운데에는 아무 단추도 없다");
+  const queued = barOffers(view({ me: at(bench, can), cart: { waiting: ["me"], held: [], guests: [] } }));
+  assert.deepEqual(queued.offers.map((offer) => offer.kind), ["drink"], "줄에 선 손님에게는 벤치 단추가 없고, 손의 캔은 마신다");
   const beside = barOffers(view({ me: at(petSpot("bench")) })).offers.map((offer) => offer.kind);
   assert.deepEqual(beside, ["pet", "bench"], "고양이 옆은 벤치 자리에서도 가깝다: 가까운 것부터");
 });

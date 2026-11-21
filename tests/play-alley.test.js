@@ -557,7 +557,7 @@ test("벤치에서 일어나기: 걸어 나가면 일어서고, 가만히 있는
   assert.equal("bench" in near.guest("ha"), false);
 });
 
-test("벤치와 줄: 줄 선 손님이 벤치에 앉아도 자리를 지키고, 벤치에서 불리고 답한 뒤 걸어가 앉는다", () => {
+test("벤치와 줄: 벤치에 앉은 채 줄을 서면 벤치에서 불리고 답한 뒤 걸어가 앉고, 줄에 선 손님은 벤치에 가 앉지 않는다", () => {
   const c = cart();
   for (const [n, id] of ["s0", "s1", "s2", "s3", "s4", "s5"].entries()) {
     c.stand(id, stoolSpots[n].x, 1.9);
@@ -566,13 +566,22 @@ test("벤치와 줄: 줄 선 손님이 벤치에 앉아도 자리를 지키고, 
   c.stand("ha", benchA.x, benchA.z);
   c.stand("na", benchB.x, benchB.z);
   c.stand("da", 0, 10);
-  c.act("ha", "wait");
   assert.deepEqual(c.play("ha", "bench", { pick: 0 }), [played(c, "ha", "bench", { seat: 0 })]);
-  assert.deepEqual(c.view.waiting, ["ha"], "줄의 자리는 그대로다");
+  c.act("ha", "wait");
+  assert.deepEqual([c.guest("ha").bench, c.view.waiting], [0, ["ha"]], "벤치에 앉은 채 줄을 선다");
   c.play("na", "bench", { pick: 1 });
   assert.deepEqual(only(c.act("na", "wait"), "waited"), [{ kind: "waited", id: "na", t: c.now, place: 2 }], "벤치에 앉은 채로 줄을 선다");
   c.act("da", "wait");
   assert.deepEqual(c.view.waiting, ["ha", "na", "da"]);
+  c.put("da", benchA.x - 0.3, benchA.z - 0.3);
+  assert.deepEqual(
+    c.play("da", "bench", { pick: 0 }),
+    [refusal(c, "da", "bench", "queued")],
+    "줄에 선 손님은 벤치에 가 앉지 않는다: 제 줄 자리를 지킨다",
+  );
+  c.put("da", vending.x, vending.z);
+  assert.deepEqual(c.play("da", "can"), [refusal(c, "da", "can", "queued")], "자판기 앞에 있어도 줄에 선 동안은 뽑지 않는다");
+  c.put("da", 0, 10);
   assert.deepEqual(
     only(c.act("ha", "sit", { stool: 5 }), "refused").map(({ action, reason }) => [action, reason]),
     [["sit", "far"]],
@@ -606,7 +615,11 @@ test("벤치와 줄: 줄 선 손님이 벤치에 앉아도 자리를 지키고, 
   assert.deepEqual(next.map(({ id }) => id), ["da"], "끊긴 손님 대신 그 뒤 손님이 불린다");
   c.feed({ type: "back", id: "na" });
   assert.deepEqual(c.view.waiting, ["na"]);
-  assert.deepEqual(c.play("na", "bench", { pick: 1 }, 2 * second), [played(c, "na", "bench", { seat: 1 })], "돌아와 다시 앉는다");
+  assert.deepEqual(
+    c.play("na", "bench", { pick: 1 }, 2 * second),
+    [refusal(c, "na", "bench", "queued")],
+    "줄에 자리가 남은 채로 돌아온 손님은 벤치에 다시 앉지 않고 줄 자리로 간다",
+  );
 });
 
 test("고양이 쓰다듬기: 어느 자리에서든 고양이가 앉아 있을 때 그 옆에서만 되고, 방이 지닌 것은 없다", () => {

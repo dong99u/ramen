@@ -17,12 +17,13 @@
 // to eat, a newcomer walks up, and one page was not looked at meanwhile.
 // 골목 is the last part of the visit, back in the full cart: the cat on one perch in every browser
 // with its head on a guest, a stroke with the purr, a can from the vending machine, a sip, 건배, the
-// bench with both seats and a place in the line kept on it, a call answered from the bench, and a
+// bench closed to a guest in the line, both its seats taken from out of the line, a guest who joins
+// the line from the bench walking to their place in it, and a
 // photo taken on the desktop and on the phone, each saved picture read back pixel by pixel.
 // Last, the two rounds in one cart, on a third server: a guest with a can is rapped, shaken and
 // robbed and keeps the can, a thief's can stands on the counter while the hand is at the neighbour's
 // bowl, the ladle lands on a guest who sips and on one who clinks cans as it comes down, a guest in
-// the line heckles from the bench, and a page nobody looked at comes back to a can and a bench seat
+// the line heckles from the bench (a bot, which no page walks to its place), and a page nobody looked at comes back to a can and a bench seat
 // it never saw taken, with the controls a photo's countdown had put away and without the guest whose
 // stroke of the cat ended meanwhile.
 // Run `npm run build` first. Screenshots land in test-results/.
@@ -40,6 +41,7 @@ import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dishById, fullBowl } from "../shared/dishes.js";
 import { joinBot, joinBots } from "../scripts/bots.mjs";
+import { calledSpot, lineSlot } from "../shared/line.js";
 import { heckleLines, plays } from "../shared/play.js";
 import { LAZY_MODELS } from "../src/assets/lazy.js";
 import { kinds } from "../src/play/index.js";
@@ -252,6 +254,14 @@ async function enter(page, name, body, scarf) {
       .sort(),
     "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 여덟 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
   );
+  // The invite link's cart is picked, above the three public carts.
+  await until(page, () => document.querySelectorAll("#servers label.server").length === 4, null, { what: "서버 목록" });
+  assert.deepEqual(await page.locator("#servers label.server b").allInnerTexts(), ["초대받은 포장마차", "1호점", "2호점", "3호점"]);
+  assert.equal(
+    await page.locator("#servers input:checked").getAttribute("value"),
+    new URL(page.url()).searchParams.get("room"),
+    "초대 링크의 포장마차가 골라져 있다",
+  );
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
   await page.locator("#scarves input").nth(scarf).check({ force: true });
@@ -326,6 +336,24 @@ const topRow = (page) =>
       width: innerWidth,
     };
   });
+
+/**
+ * Until every page sees each guest of `ids` standing at the spot of the same index, `[x, y, z]`
+ * as shared/line.js gives it, within `near` metres.
+ */
+async function standsAt(pages, ids, spots, what, near = 0.25) {
+  for (const page of pages)
+    await until(
+      page,
+      ([list, at, reach]) =>
+        list.every((id, i) => {
+          const actor = window.__game.state.actors.find((item) => item.id === id);
+          return actor && Math.hypot(actor.position[0] - at[i][0], actor.position[2] - at[i][2]) < reach;
+        }),
+      [ids, spots, near],
+      { what: `${what} (${page.label})` },
+    );
+}
 
 /** Debug jump to a spot of the alley with the camera behind the guest, looking up the alley at the cart. */
 async function stand(page, x, z) {
@@ -794,7 +822,9 @@ async function ladleAndPranks() {
   );
   pass("재촉하기: 줄에 선 손님만, 세 마디 가운데 골라 외치고, 들은 손님은 땀을 흘림. 세 번째에 사장님이 꾸짖고 한동안 막힘");
 
-  // 의자 흔들기: from behind A's stool. It costs A nothing.
+  // 의자 흔들기: from behind A's stool. It costs A nothing. In the line B keeps to the place, so B steps out of it first.
+  await game(b, () => window.__game.act("unwait"));
+  await until(a, (id) => !window.__game.state.waiting.includes(id), b.guestId, { what: "B가 줄에서 나옴" });
   await stand(b, stoolX[stoolA] + 0.5, stoolZ + 0.75);
   for (const page of everyone) await watch(page);
   await pressOn(b, "body", a.guestId);
@@ -845,8 +875,6 @@ async function ladleAndPranks() {
   pass("이 손님 말 숨기기: 숨긴 손님의 장난과 감정 표현이 그 화면에만 나오지 않음");
 
   // 국자의 사정: what the ladle does when a guest does not sit still for it. The four bots on stools are its guests.
-  await game(b, () => window.__game.act("unwait"));
-  await until(a, (id) => !window.__game.state.waiting.includes(id), b.guestId, { what: "B가 줄에서 나옴" });
   const [slowBot, greetedBot, awayBot, robbedBot] = filling;
   const newcomer = await joinBot(base, cart, "늦은 손님", 5);
   bots.push(newcomer);
@@ -1029,8 +1057,8 @@ async function ladleAndPranks() {
  * A keeps the can. A bot with a can on the next stool takes a topping off A's bowl: its can stands on
  * the counter while the hand is busy and is back in the hand after. A tells, and the thief sips as the
  * ladle comes down; a bot on A's other side is rapped for not eating and clinks cans with A as it
- * comes down: on both pages every hit finds the head. The cart fills, a bot joins the line, sits on
- * the bench and heckles A from there with the fist over the bench pose. Last a bot crouches to the cat
+ * comes down: on both pages every hit finds the head. The cart fills, a bot sits on the bench, joins
+ * the line from there and heckles A from there with the fist over the bench pose. Last a bot crouches to the cat
  * and B's page is hidden as it counts down to a photo: meanwhile the stroke ends and that bot walks
  * off, and another takes a can and the other seat of the bench. B comes back to all of it from the
  * snapshot, with its controls on screen, no picture taken and nobody drawn by the cat.
@@ -1280,7 +1308,8 @@ async function ladleInTheAlley() {
   assert.equal((await state(a)).me.hold, "can");
   pass("건배하던 손님의 국자: 국자가 오는 중에 받은 건배로 몸을 돌려도 두 대 다 머리에 떨어짐");
 
-  // 벤치에서 재촉하기: the cart fills, a bot joins the line, sits on the bench and shouts at A from there.
+  // 벤치에서 재촉하기: the cart fills, a bot sits on the bench, joins the line from there and shouts at A.
+  // A bot has no page to walk it to its place in the line, so it stays on the bench while it waits.
   const filling = [slowpoke];
   for (const stool of [0, 4, 5]) {
     const bot = await helper(`자리 ${stool + 1}`);
@@ -1289,9 +1318,11 @@ async function ladleInTheAlley() {
   }
   const heckler = await helper("벤치의 재촉꾼");
   const [seat] = bench.seats;
-  await heckler.wait(seat.approach[0], seat.approach[2]);
+  heckler.stand(seat.approach[0], seat.approach[2]);
   heckler.play("bench", { pick: 0 });
   await heckler.until(() => heckler.me.bench === 0, "벤치에 앉음");
+  heckler.act("wait");
+  await heckler.until(() => heckler.state.waiting.includes(heckler.id), "벤치에 앉은 채 줄 서기");
   for (const page of [a, b])
     await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.settled === "sit_bench", heckler.id, {
       what: `벤치에 앉은 손님 (${page.label})`,
@@ -1435,13 +1466,13 @@ try {
   await pillSays(c, "1번째 · 3명");
   assert.match(
     await c.locator("#guests").getAttribute("aria-label"),
-    /^1번째 포장마차 · 손님 3명 · 오늘 밤 포장마차 \d+곳 · 포장마차 고르기$/,
-    "알림 칸은 화면 낭독기에 포장마차 번호와 손님 수, 골목의 포장마차 수, 누르면 하는 일을 말한다",
+    /^1번째 포장마차 · 손님 3명 · 오늘 밤 포장마차 \d+곳$/,
+    "알림 칸은 화면 낭독기에 포장마차 번호와 손님 수, 골목의 포장마차 수를 말한다",
   );
   assert.deepEqual(
-    await c.locator("#guests").evaluate((pill) => [pill.tagName, pill.disabled, pill.getAttribute("aria-expanded")]),
-    ["BUTTON", false, "false"],
-    "알림 칸은 포장마차를 고르는 버튼이다",
+    await c.locator("#servers-open").evaluate((button) => [button.tagName, button.disabled, button.getAttribute("aria-expanded"), button.getAttribute("aria-label")]),
+    ["BUTTON", false, "false", "서버 고르기"],
+    "알림 칸 옆에 보이는 서버 버튼이 고르는 칸을 연다",
   );
   for (const page of [a, c])
     await until(
@@ -1463,6 +1494,80 @@ try {
   await shot(a, "01-alley-desktop");
   await shot(c, "01-alley-phone");
   pass("세 브라우저가 같은 방에 입장");
+
+  // 1b. 서버 고르기. Without an invite the start card lists the three public carts with live counts, and the
+  // guest goes in where they pick; inside, the 서버 button opens the same list.
+  const bare = software ? "/?quality=low" : "/";
+  const loaded = (page) =>
+    until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, { timeout: 90000, what: "loading" });
+  const serverRows = (page) => page.locator("#servers label.server b").allInnerTexts();
+  const forget = async (page) => {
+    guests.splice(guests.indexOf(page), 1);
+    await page.context().close();
+  };
+  if (deployed) console.log("SKIP 서버 고르기: 떠 있는 서버의 공개 포장마차에는 실제 손님이 있음");
+  else {
+    const e = await openGuest("데스크톱 E", desktop, { address: url + bare });
+    await loaded(e);
+    await until(e, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
+    assert.deepEqual(await serverRows(e), ["1호점", "2호점", "3호점"], "공개 서버 셋이 늘 나온다");
+    assert.equal(await e.locator("#servers input:checked").getAttribute("value"), "bambi", "모두 비었으면 1호점을 골라 둔다");
+    const early = await joinBot(url, "bambi-2", "먼저 온 손님", 3);
+    await until(
+      e,
+      () => document.querySelector('#servers input[value="bambi-2"]')?.closest("label").innerText.includes("손님 1명"),
+      null,
+      { what: "열려 있는 동안 몇 초마다 새로 센다" },
+    );
+    await e.locator("#servers label.server", { hasText: "2호점" }).click();
+    await e.locator("#name").fill("고르는 손님");
+    await e.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await until(e, () => window.__game.state?.me, null, { what: "고른 서버에 입장" });
+    await until(e, () => window.__game.state.alley?.cart === 2, null, { what: "2호점의 골목 소식" });
+    const there = await state(e);
+    assert.deepEqual([there.room, there.alley.public, there.guests.length], ["bambi-2", true, 2], "고른 2호점, 먼저 온 손님이 있는 그곳이다");
+    await pillSays(e, "2호점 · 2명");
+    await e.locator("#servers-open").click();
+    await e.locator("#carts").waitFor();
+    assert.equal(await e.locator("#carts-title").innerText(), "서버 고르기");
+    assert.deepEqual(
+      await e.locator("#carts-list button").evaluateAll((list) => list.map((row) => row.innerText.replace(/\s+/g, " ").trim())),
+      ["1호점 · 손님 0명 · 대기 0명 빈 자리 6", "2호점 · 손님 2명 · 대기 0명 지금 여기", "3호점 · 손님 0명 · 대기 0명 빈 자리 6"],
+      "안에서도 같은 세 서버가 나온다",
+    );
+    assert.ok(await e.locator("#carts-new").isHidden(), "공개 서버는 새로 열지 않는다");
+    const listed = await (await fetch(url + "/carts")).json();
+    assert.deepEqual(listed.carts.map((cart) => [cart.code, cart.guests]), [["bambi", 0], ["bambi-2", 2], ["bambi-3", 0]]);
+    await shot(e, "02-servers-in-game-desktop");
+    early.leave();
+    await forget(e);
+
+    // A cart that fills while the card still shows it free turns the guest away, and the list comes back.
+    const small = startServer({ ...RULES, capacity: 1 });
+    const smallUrl = await small.address();
+    const f = await openGuest("데스크톱 F", desktop, { address: smallUrl + bare });
+    await loaded(f);
+    await until(f, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
+    const stale = { carts: [1, 2, 3].map((n) => ({ n, code: n === 1 ? "bambi" : "bambi-" + n, seated: 0, seats: 6, waiting: 0, lineMax: 15, guests: 0, full: false })) };
+    await f.route("**/carts", (route) => route.fulfill({ json: stale }));
+    const taker = await joinBot(smallUrl, "bambi", "마지막 자리 손님", 1);
+    await f.locator("#servers label.server", { hasText: "1호점" }).click();
+    await shot(f, "02-start-card-servers-desktop");
+    await f.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await toastSays(f, "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    await f.locator("#start").waitFor();
+    assert.equal(await f.locator("#servers-note").innerText(), "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    assert.deepEqual([(await state(f)).started, await f.locator("#bar").isHidden()], [false, true], "시작 카드로 돌아온다");
+    await f.unroute("**/carts");
+    await until(f, () => document.querySelector('#servers input[value="bambi"]')?.disabled, null, { what: "가득 찬 1호점은 고를 수 없음" });
+    assert.equal(await f.locator("#servers input:checked").getAttribute("value"), "bambi-2", "목록이 돌아오면 빈 서버가 골라져 있다");
+    await f.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await until(f, () => window.__game.state?.room === "bambi-2", null, { what: "다시 고른 2호점에 입장" });
+    taker.leave();
+    await forget(f);
+    small.kill();
+    pass("서버 고르기: 시작 카드가 공개 서버 셋을 손님 수와 함께 몇 초마다 새로 보이고, 고른 2호점에 들어가며, 안에서는 서버 버튼이 같은 목록을 열고, 가득 찬 서버는 돌려보내 목록으로 돌아옴");
+  }
 
   // 2. Typing a line: every letter goes into the field and none of them is a game key.
   await a.locator("#world").focus();
@@ -2548,15 +2653,54 @@ try {
     );
     await barStatus(c, "대기 1번째");
     await barStatus(a, "대기 2번째");
-    // A place in the line does not depend on where its guest stands: A goes back out into the alley.
-    await game(a, ([x, z]) => window.__game.teleport(x, z, Math.PI), [0.6, alleyZ]);
+    // Each walks to a place of their own in the line, in its order, and everyone sees them there.
+    await standsAt([a, c, d], [c.guestId, a.guestId], [lineSlot(0).at, lineSlot(1).at], "줄의 첫째와 둘째 자리");
+    // A walk ends at the place and the guest then turns to the cart, so each page is read once it has stopped and turned.
+    for (const [page, n] of [[c, 0], [a, 1]])
+      await until(
+        page,
+        ([x, z]) => {
+          const { walking, pose } = window.__game.state;
+          return !walking && Math.hypot(pose.x - x, pose.z - z) < 0.15 && Math.cos(pose.yaw) < -0.5;
+        },
+        [lineSlot(n).at[0], lineSlot(n).at[2]],
+        { what: `제 줄 자리에 서서 포장마차를 봄 (${page.label})`, timeout: 5000 },
+      );
+    // In the line the keys do not walk: A stays, and is told how to leave it.
+    const still = (await state(a)).pose;
+    await a.locator("#world").focus();
+    await a.keyboard.down("KeyW");
+    await sleep(700);
+    await a.keyboard.up("KeyW");
+    await toastSays(a, "줄에서 나가려면 X를 누르세요.");
+    const after = (await state(a)).pose;
+    assert.ok(Math.hypot(after.x - still.x, after.z - still.z) < 0.05, `줄에 선 손님은 걷는 키로 줄을 벗어나지 않는다 ${JSON.stringify({ still, after })}`);
+    // 어깨 톡톡: A taps C, right ahead. C turns round with a question mark while A looks away whistling, and the third browser sees it.
+    await pressOn(a, "body", c.guestId);
+    await until(a, (id) => window.__game.state.play.ring === id, c.guestId, { what: "바로 앞 손님을 고름" });
+    await a.locator("#ring-actions").getByRole("button", { name: "어깨 톡톡", exact: true }).click();
+    for (const page of [a, c, d]) {
+      const staged = await until(
+        page,
+        (id) => window.__game.state.play.staged.find((item) => item.play === "tap" && item.id === id),
+        a.guestId,
+        { what: `어깨 톡톡 (${page.label})` },
+      );
+      assert.deepEqual([staged.to, staged.notes.tapped, staged.notes.whistled], [c.guestId, c.guestId, a.guestId]);
+      const turned = staged.notes.turned ?? {};
+      assert.ok(Math.cos(turned[c.guestId]) > 0.5, `${page.label}: 앞사람이 뒤로 돌아본다 ${JSON.stringify(turned)}`);
+      assert.ok(Math.cos(turned[a.guestId] - Math.PI) < 0, `${page.label}: 톡톡 친 손님은 딴 데를 본다 ${JSON.stringify(turned)}`);
+    }
+    await toastSays(c, "누가 어깨를 톡톡 쳤어요. 뒤를 돌아봤지만…");
+    await game(a, () => window.__game.game.closeRing());
+    pass("어깨 톡톡: 줄에서 바로 앞 손님의 어깨를 치면, 그 손님은 물음표를 띄우며 돌아보고 친 손님은 딴 데를 보며 휘파람을 불고, 다른 브라우저도 봄");
     await act(c, "줄에서 나가기").waitFor();
     for (const page of [a, d]) await pillSays(page, "1번째 포장마차 · 8명 · 대기 2");
     await pillSays(c, "1번째 · 대기 2");
     assert.match(
       await c.locator("#guests").getAttribute("aria-label"),
-      /^1번째 포장마차 · 손님 8명 · 대기 2명 · 오늘 밤 포장마차 \d+곳 · 포장마차 고르기$/,
-      "알림 칸은 화면 낭독기에 대기 수와, 누르면 포장마차를 고른다는 것을 말한다",
+      /^1번째 포장마차 · 손님 8명 · 대기 2명 · 오늘 밤 포장마차 \d+곳$/,
+      "알림 칸은 화면 낭독기에 대기 수를 말한다",
     );
     const crowded = await topRow(c);
     assert.ok(
@@ -2603,6 +2747,10 @@ try {
     });
     await barStatus(c, `자리가 났어요! ${stoolB + 1}번 자리`);
     await act(c, "자리로 가기").waitFor();
+    // C steps out of the line in front of the kept stool, and A walks up to the head of it.
+    await standsAt([a, d], [c.guestId], [calledSpot(stoolB).at], "불린 손님은 맡아 둔 의자 앞으로 비켜섬", 0.3);
+    await standsAt([a, c, d], [a.guestId], [lineSlot(0).at], "둘째가 맨 앞 자리로 걸어 나옴");
+    pass("줄: 두 손님이 저마다 제 줄 자리에 서고, 앞사람이 불리자 비켜서고 뒷사람이 한 칸 앞으로 걸어 나옴");
     assert.deepEqual(
       (await state(c)).held.map((hold) => [hold.stool, hold.id, hold.accepted]),
       [[stoolB, c.guestId, false]],
@@ -2641,14 +2789,14 @@ try {
 
     // A reads the cart sheet while C is being called. The keys are the sheet's own while it is open, so
     // "줄에서 나가기" (X) does nothing; and a guest who would give up a place in the line is asked first.
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.locator("#carts").waitFor();
     await a.keyboard.press("KeyX");
     await a.getByRole("button", { name: NEW_CART }).click();
     await a.getByText("줄에서 나와 새 포장마차로 갈까요? 지금 순서는 없어져요.").waitFor();
     await a.getByRole("button", { name: "그대로 있기" }).click();
     assert.ok(await a.locator("#carts").isHidden());
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.locator("#carts").waitFor();
     const stayed = await state(a);
     assert.deepEqual(
@@ -2725,7 +2873,9 @@ try {
     assert.ok(await a.locator("#carts").isHidden(), "불리면 고르는 칸이 닫히고 자리로 가기가 보인다");
 
     // A answers from out in the alley and walks in. On the way the link drops: the call is lost with
-    // it, the place at the head of the line is not, and nobody else gets the stool.
+    // it, the place at the head of the line is not, and nobody else gets the stool. Called, A is out
+    // of the line and may walk anywhere, so A first goes out into the alley.
+    await game(a, ([x, z]) => window.__game.teleport(x, z, Math.PI), [0.6, alleyZ]);
     await until(a, (z) => window.__game.state.me.z > z - 1, alleyZ, { what: "A는 골목 저편에 서 있음" });
     await a.locator("#world").focus();
     await a.keyboard.press("KeyE");
@@ -2789,9 +2939,9 @@ try {
       null,
       { what: "여섯 자리가 차고 줄이 비어 새 포장마차를 열 수 있음" },
     );
-    await c.locator("#guests").tap();
+    await c.locator("#servers-open").tap();
     await c.locator("#carts").waitFor();
-    assert.equal(await c.locator("#guests").getAttribute("aria-expanded"), "true");
+    assert.equal(await c.locator("#servers-open").getAttribute("aria-expanded"), "true");
     const rows = (page) =>
       page.locator("#carts-list button").evaluateAll((list) =>
         list.map((row) => [row.innerText.replace(/\s+/g, " ").trim(), row.getAttribute("aria-current"), row.disabled]),
@@ -2848,7 +2998,7 @@ try {
       null,
       { what: "포장마차 두 곳" },
     );
-    await d.locator("#guests").click();
+    await d.locator("#servers-open").click();
     assert.deepEqual(await rows(d), [
       ["1번째 · 손님 7명 · 대기 0명 지금 여기", "true", true],
       ["2번째 · 손님 1명 · 대기 0명 빈 자리 6", null, false],
@@ -2867,14 +3017,14 @@ try {
     );
 
     await until(a, () => window.__game.state.alley?.chain[1]?.guests === 2, null, { what: "2번째 포장마차에 손님 둘이라는 소식" });
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.getByRole("button", { name: "2번째 포장마차 · 손님 2명" }).click();
     await a.getByText("자리에서 일어나 2번째 포장마차로 갈까요?").waitFor();
     await shot(a, "18-cart-sheet-asks-desktop");
     await a.getByRole("button", { name: "그대로 있기" }).click();
     assert.ok(await a.locator("#carts").isHidden());
     assert.deepEqual([(await state(a)).me.stool, (await state(a)).alley.cart], [stoolB, 1], "그대로 있으면 자리도 그대로다");
-    await a.locator("#guests").click();
+    await a.locator("#servers-open").click();
     await a.getByRole("button", { name: "2번째 포장마차 · 손님 2명" }).click();
     await a.getByRole("button", { name: "옮기기" }).click();
     await until(a, () => window.__game.state.alley?.cart === 2 && window.__game.state.camera === "follow", null, {
@@ -3232,7 +3382,7 @@ try {
     pass("자판기와 캔: 누르면 덜컹 소리와 함께 캔이 나와 세 브라우저에서 손에 들려 있고, 첫 모금에 캔을 따며, 캔을 든 두 손님이 건배하면 맞닿는 순간에 소리가 남");
 
     // The bench. D takes the last stool and orders, so the cart is full, and C joins the line first:
-    // a place in the line is kept on the bench.
+    // a guest in the line keeps their place in it, so the bench is not for them. Out of the line C sits down.
     await teleport(d, contract.world.stoolX[stoolB], contract.world.stoolZ + 0.7);
     await game(d, (stool) => window.__game.act("sit", { stool }), stoolB);
     await until(d, (stool) => window.__game.state.me.stool === stool, stoolB, { what: "D가 남은 자리에 앉음" });
@@ -3243,9 +3393,18 @@ try {
     await act(c, "줄 서기").tap();
     await barStatus(c, "대기 1번째");
     const [seat0, seat1] = bench.seats;
+    assert.deepEqual(
+      await game(c, () => window.__game.game.places().filter((spot) => spot.kind === "bench").map((spot) => spot.off?.reason ?? null)),
+      ["queued", "queued"],
+      "줄에 선 손님에게 벤치는 닫혀 있다",
+    );
+    assert.equal(await game(c, () => window.__game.game.play("bench", null, 0)), false);
+    await toastSays(c, "줄에 서 있는 동안은 제자리를 지켜 주세요.");
+    // A press this soon after "줄 서기" would be read as the same press: leave once it is not.
+    await until(c, () => window.__game.act("unwait"), null, { what: "줄에서 나가기를 누름" });
+    await until(c, (id) => !window.__game.state.waiting.includes(id), c.guestId, { what: "C가 줄에서 나감" });
     await teleport(c, seat0.approach[0], seat0.approach[2]);
     await act(c, "벤치에 앉기").waitFor();
-    assert.equal(await c.locator("#bar-status").innerText(), "대기 1번째", "줄을 선 손님의 막대는 순서를 그대로 보여 준다");
     const barRows = await c.evaluate(() => new Set([...document.querySelectorAll("#bar-actions button")].map((button) => Math.round(button.getBoundingClientRect().top))).size);
     assert.equal(barRows, 1, "휴대폰의 행동 막대는 단추가 늘어도 한 줄이다");
     await act(c, "벤치에 앉기").tap();
@@ -3261,12 +3420,7 @@ try {
       assert.equal(sitter.hold, "hold_can", `${page.label}: 벤치에서도 캔은 손에 있다`);
     }
     const onBench = await state(c);
-    assert.deepEqual(
-      [onBench.me.stool, onBench.waiting, onBench.camera, await c.locator("#bar-status").innerText()],
-      [null, [c.guestId], "follow", "대기 1번째"],
-      "벤치에 앉아도 줄의 자리는 그대로다",
-    );
-    assert.equal((await actorOf(a, c.guestId)).badge, "1", "벤치에 앉은 손님의 이름표에 줄 번호가 그대로 있다");
+    assert.deepEqual([onBench.me.stool, onBench.waiting, onBench.camera], [null, [], "follow"], "줄 밖의 손님이 벤치에 앉음");
 
     // The second seat. The first is taken: the bar offers the free one, and the taken one says why.
     await teleport(a, seat1.approach[0], seat1.approach[2]);
@@ -3311,15 +3465,18 @@ try {
     await until(c, (id) => window.__game.state.actors.find((actor) => actor.id === id).settled === null, a.guestId, { what: "일어선 자세" });
     assert.equal((await guestOf(a, c.guestId)).bench, 0, "옆 손님은 그대로 앉아 있다");
 
-    // A stool comes free: the call reaches the guest on the bench, and answering it gets them up and to the stool.
+    // Joining the line from the bench gets C up: their page walks them to their place in the line.
+    await game(c, () => window.__game.act("wait"));
+    await everyoneSees("줄을 서자 벤치에서 일어남", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.bench == null, c.guestId);
+    await standsAt([a, c, d], [c.guestId], [lineSlot(0).at], "벤치에서 일어나 줄의 첫 자리로 걸어감");
+    assert.deepEqual((await state(c)).waiting, [c.guestId], "줄의 첫째");
+    await shot(c, "24-from-the-bench-to-the-line-phone");
+    // A stool comes free: the call reaches C in the line, and answering it walks them to the stool.
     bots[0].act("stand");
     await act(c, "자리로 가기").waitFor();
-    assert.equal((await state(c)).me.bench, 0, "호출은 벤치에 앉은 손님에게 그대로 온다");
-    await shot(c, "24-called-on-the-bench-phone");
     const called = (await state(c)).held.find((hold) => hold.id === c.guestId).stool;
     await act(c, "자리로 가기").tap();
-    await everyoneSees("호출을 받아 벤치에서 일어남", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.bench == null, c.guestId);
-    await until(c, (stool) => window.__game.state.me.stool === stool, called, { what: "벤치에서 맡아 둔 자리까지 걸어가 앉음", timeout: 20000 });
+    await until(c, (stool) => window.__game.state.me.stool === stool, called, { what: "줄에서 맡아 둔 자리까지 걸어가 앉음", timeout: 20000 });
     await until(c, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
     // On the stool the can is still held; the guest's own eyes see it standing beside their place.
     await until(a, (id) => window.__game.state.actors.find((actor) => actor.id === id).hold === "hold_can_seated", c.guestId, { what: "앉아서 든 캔" });
@@ -3330,7 +3487,7 @@ try {
     await until(c, (id) => window.__game.state.me.stool === null && window.__game.state.play.can?.[id]?.where === "hand", c.guestId, { what: "일어선 손님의 캔은 다시 손에" });
     await until(a, (id) => window.__game.state.actors.find((actor) => actor.id === id).hold === "hold_can", c.guestId, { what: "일어서서 든 캔" });
     assert.deepEqual(c.errors, [], "캔을 들고 일어서는 동안 페이지 오류가 없다");
-    pass("벤치: 줄을 선 손님이 앉아도 순서가 그대로이고, 둘째 자리에 다른 손님이 앉으며, 걸어가면 일어나고, 벤치에서 받은 호출로 자리까지 가서 앉으며, 캔은 앉으면 카운터에, 일어서면 다시 손에 있음");
+    pass("벤치: 줄에 선 손님에게는 닫혀 있고, 줄 밖의 손님과 둘째 자리의 손님이 앉아 건배하며, 걸어가면 일어나고, 벤치에서 줄을 서면 일어나 제 줄 자리로 가고, 호출로 자리까지 가서 앉으며, 캔은 앉으면 카운터에, 일어서면 다시 손에 있음");
 
     // 사진 on the desktop: the others are told, the controls leave the screen for three seconds, the file is saved.
     await stand(a, 2.2, 4.2);

@@ -170,6 +170,7 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "rap",
     "scold",
     "heckle",
+    "tap",
     "shake",
     "steal",
     "tell",
