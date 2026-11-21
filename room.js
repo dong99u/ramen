@@ -15,6 +15,7 @@ import {
   trace,
 } from "./shared/room-core.js";
 import { affiliationLabel } from "./shared/festival.js";
+import { readShows, showAround, takesLaunch } from "./shared/fireworks.js";
 import { LINE } from "./shared/line.js";
 import {
   closeCodes,
@@ -54,6 +55,7 @@ export const defaultOptions = Object.freeze({
   alleyMs: 1000,
   awayGapMs: 180000,
   goMs: 1500,
+  shows: undefined,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -102,7 +104,8 @@ const sameSecret = (given, secret) => {
 
 /**
  * /festival: `GET /festival` answers the alley's boards, newest note first,
- * and the leaderboards of the festival games (none yet). With `adminToken`
+ * and the leaderboards of the festival games (불꽃놀이: the show on or next,
+ * and today's tallies). With `adminToken`
  * set, `DELETE /festival/notes/<id>` and `Authorization: Bearer <token>` takes
  * a note down. Without it there is no way to delete through the server.
  */
@@ -173,6 +176,7 @@ export function attachRoom(server, options = {}) {
   });
   const chains = new Map();
   let alleyStale = false;
+  const shows = readShows(config.shows);
 
   function link(hall, root, n) {
     Object.assign(hall, { root, n });
@@ -627,6 +631,25 @@ export function attachRoom(server, options = {}) {
     if (msg.board === "review") alleyStale = true;
   }
 
+  /**
+   * 불꽃놀이: a guest launches one firework in the show that is on. Once a
+   * show per guest (their token, not their address); the 소속 comes from the
+   * room, and no name goes with it. The guest hears `launched` or
+   * `refused`; every cart gets the firework and the show's tally.
+   */
+  function firework(conn, msg) {
+    const { seat } = conn;
+    const now = config.now();
+    const told = { id: seat.id, t: now, only: seat.id, action: "firework" };
+    const show = showAround(now, shows);
+    if (!takesLaunch(now, show)) return tell(conn, toClient.event({ kind: "refused", ...told, reason: "noShow" }));
+    const tag = affiliationLabel(seat.hall.core.guests.get(seat.id).aff);
+    const result = alley.launch({ show: show.start, tag, launcher: seat.token });
+    if (!result.n) return tell(conn, toClient.event({ kind: "refused", ...told, reason: result.reason }));
+    tell(conn, toClient.event({ kind: "launched", ...told, preset: msg.preset, tagged: Boolean(tag) }));
+    broadcast(toClient.firework({ show: show.start, n: result.n, preset: msg.preset, tag, at: now }, result.rows));
+  }
+
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
@@ -642,6 +665,7 @@ export function attachRoom(server, options = {}) {
     answer: relay,
     calm: relay,
     note,
+    firework,
     go,
     bye(conn) {
       const { seat } = conn;
@@ -838,7 +862,10 @@ export function attachRoom(server, options = {}) {
   return Object.assign(wss, {
     shutdown,
     carts: cartList,
-    festival: () => ({ boards: alley.boards(), leaderboards: {} }),
+    festival: () => ({
+      boards: alley.boards(),
+      leaderboards: { fireworks: { show: showAround(config.now(), shows), ...alley.fireworks() } },
+    }),
     unnote(id) {
       if (!alley.unnote(id)) return false;
       broadcast(toClient.unnote(id));

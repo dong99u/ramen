@@ -10,7 +10,8 @@ import {
 import { dirname, join } from "node:path";
 import { dishIds } from "./shared/dishes.js";
 import { graphemes } from "./shared/chat.js";
-import { NOTE, readNote } from "./shared/festival.js";
+import { NOTE, kstDate, kstDay, readNote } from "./shared/festival.js";
+import { readTally, seoulClock, tallyRows } from "./shared/fireworks.js";
 import { readTrace } from "./shared/room-core.js";
 
 const hour = 3600000;
@@ -81,6 +82,7 @@ function readMemory(value, night, now) {
     recent: [],
     carts: new Map(),
     notes: readNotes(value?.notes, now),
+    fireworks: readTally(value?.fireworks, kstDay(now)),
   };
   if (!value || typeof value !== "object" || !Number.isInteger(value.night))
     return memory;
@@ -142,6 +144,8 @@ export function createAlley(options = {}) {
   const memory = readMemory(load(), tonight(), config.now());
   /** 후기와 소원: who wrote how many notes tonight and when they last wrote on each board, by the guest's token. Never saved. */
   const writers = new Map();
+  /** 불꽃놀이: the guests who launched in a show, by token, so each launches once. Never saved. */
+  const launchers = new Map();
   const secret = readSecret(file);
   /** Carts are remembered under this instead of their code, so the saved file names no room. */
   const cartKey = (code) =>
@@ -159,6 +163,7 @@ export function createAlley(options = {}) {
       recent: memory.recent,
       carts: Object.fromEntries(memory.carts),
       notes: memory.notes,
+      fireworks: memory.fireworks,
     });
     try {
       writeFileSync(file + ".tmp", text, ownerOnly);
@@ -304,6 +309,39 @@ export function createAlley(options = {}) {
         return true;
       }
       return false;
+    },
+    /**
+     * 불꽃놀이: the guest whose token is `launcher` launches in the show that
+     * started at `show`, for their 소속 `tag` (null counts in no tally).
+     * Answers { n, rows } with `n` the launches of the show so far and `rows`
+     * its tally, or { reason: "again" } for a guest who already launched in it.
+     */
+    launch({ show, tag = null, launcher }) {
+      const today = kstDay(config.now());
+      if (memory.fireworks.day !== today) {
+        memory.fireworks = { day: today, shows: {} };
+        launchers.clear();
+      }
+      const done = launchers.get(show) ?? new Set();
+      if (done.has(launcher)) return { reason: "again" };
+      done.add(launcher);
+      launchers.set(show, done);
+      const kept = (memory.fireworks.shows[show] ??= { launches: 0, tally: {} });
+      kept.launches += 1;
+      if (tag) kept.tally[tag] = (kept.tally[tag] ?? 0) + 1;
+      touch();
+      return { n: kept.launches, rows: tallyRows(kept.tally) };
+    },
+    /** Today's shows in Seoul, earliest first: { date, shows: [{ start, at, launches, rows }] }. */
+    fireworks() {
+      const today = kstDay(config.now());
+      const shows = memory.fireworks.day === today ? memory.fireworks.shows : {};
+      return {
+        date: kstDate(today),
+        shows: Object.entries(shows)
+          .map(([start, kept]) => ({ start: Number(start), at: seoulClock(Number(start)), launches: kept.launches, rows: tallyRows(kept.tally) }))
+          .sort((a, b) => a.start - b.start),
+      };
     },
     /** The newest short review of the last `NOTE.quoteMs`, for the owner to pass on: { text, bowls }, or null. */
     quote() {
