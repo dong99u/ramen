@@ -1710,7 +1710,10 @@ async function fireworksRound() {
   await toastSays(a, "불꽃을 쏘아 올렸어요");
   for (const page of pages)
     await until(page, () => window.__game.state.fireworks.rows[0]?.tag === "서울 3반" && window.__game.state.fireworks.guests.length === 1, null, { what: "A의 불꽃" });
-  assert.deepEqual((await fw(a)).launch, { disabled: true, label: "한 발 쐈어요" });
+  await until(a, () => {
+    const button = window.__game.state.fireworks.launch;
+    return button?.disabled && button.label === "한 발 쐈어요";
+  }, null, { what: "한 발 뒤에 닫힌 불꽃 쏘기" });
   await sleep(2200);
   await shot(a, "52-fireworks-sky-desktop");
   pass("자리에서 하늘 보기로 올려다보고, 고른 하트 불꽃이 소속을 달고 다른 포장마차까지 모두에게 뜨며, 한 발 뒤에는 버튼이 닫힌다");
@@ -1734,7 +1737,7 @@ async function fireworksRound() {
   // The end: the winner on every page, and GET /festival keeps the day's tally.
   for (const page of pages)
     await until(page, () => window.__game.state.fireworks.chip === "이번 불꽃 1등: 서울 3반 (2발)", null, { timeout: showMs + 20000, what: "불꽃 1등" });
-  assert.equal((await state(a)).camera, "seat", "끝나면 하늘 보기를 거둔다");
+  await until(a, () => window.__game.state.camera === "seat", null, { what: "끝나면 하늘 보기를 거둔다" });
   await settle(a);
   await settle(c);
   await shot(a, "53-fireworks-winner-desktop");

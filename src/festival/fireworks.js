@@ -205,11 +205,19 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
     hud.closeSheet();
     if (!takesLaunch(now, show)) return say("불꽃놀이가 하는 동안에만 쏠 수 있어요.");
     if (preview) {
-      launched.add(show.start);
+      used();
       guestBurst({ show: show.start, n: 1000 + Math.floor(Math.random() * 1000), preset, tag: affiliationLabel(me()?.aff ?? null), at: now }, now);
       return say("불꽃을 쏘아 올렸어요!");
     }
     client()?.firework(preset);
+  }
+
+  /** This guest's one firework of the show is gone: the button closes at once, not on the next frame. */
+  function used() {
+    if (!current) return;
+    launched.add(current.start);
+    launchButton.disabled = true;
+    launchButton.firstChild.textContent = "한 발 쐈어요";
   }
 
   function say(line) {
@@ -271,7 +279,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
           if (event.action !== "firework" || event.id !== room.id) return;
           // A refusal is told by the game like any other (tables.js `refusal`).
           if (event.kind === "launched") say(event.tagged ? "불꽃을 쏘아 올렸어요! 반 이름도 함께 떠요." : "불꽃을 쏘아 올렸어요!");
-          if ((event.kind === "launched" || event.reason === "again") && current) launched.add(current.start);
+          if (event.kind === "launched" || event.reason === "again") used();
         }),
       ];
       ask();
