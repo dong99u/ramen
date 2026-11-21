@@ -295,7 +295,17 @@ function loadModel(name) {
 async function build(tier) {
   engine.setTier(tier);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps, loadModel });
+  const built = createGame({
+    engine,
+    hud,
+    audio,
+    models,
+    modules,
+    quality: tier,
+    loadProps,
+    loadModel,
+    track: (name, props) => analytics.capture(name, props),
+  });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);
   const warming = performance.now();
