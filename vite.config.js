@@ -1,16 +1,18 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { requireTvAds } from "./scripts/check-tv-ads.mjs";
+import tvAds from "./shared/tv-ads.json" with { type: "json" };
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const contract = JSON.parse(readFileSync(root + "shared/contract.json", "utf8"));
 
-/** A build fails when a model from contract.models is missing. There are no stand-ins. */
 function requireRealAssets() {
   return {
     name: "ramen-require-real-assets",
     apply: "build",
     buildStart() {
+      requireTvAds(root + "public", tvAds);
       const missing = Object.values(contract.models).filter(
         (path) => !existsSync(root + "public" + path),
       );
@@ -55,13 +57,7 @@ export default defineConfig({
         ? readdirSync(root + "public/audio").filter((file) => /\.(mp3|ogg|m4a|wav)$/.test(file))
         : [],
     ),
-    __AD_FILES__: JSON.stringify(
-      existsSync(root + "public/ads")
-        ? readdirSync(root + "public/ads")
-            .filter((file) => /\.(webp|png|jpe?g|avif)$/i.test(file))
-            .sort()
-        : [],
-    ),
+    __AD_FILES__: JSON.stringify(tvAds),
   },
   server: { fs: { allow: [root] } },
   build: {

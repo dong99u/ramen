@@ -66,6 +66,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         play: {
           ring: game.playing.ring,
           request: game.playing.request,
+          offer: game.playing.offer,
           asking: game.playing.asking,
           staged: game.playing.staged,
           splashes: game.splashes.count,

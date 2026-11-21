@@ -18,12 +18,20 @@ import {
   readClientMessage,
   roomCodeFor,
   roomUrl,
+  sendable,
   socketUrl,
   tickHz,
   toServer,
 } from "../../shared/protocol.js";
 
 export { phrases };
+
+/**
+ * A room's rules as the page reads them, with the kinds the room takes beside
+ * them as `kinds`. The room says those apart from its rules, as `plays` in the
+ * welcome; one that says none (the first play round) leaves `kinds` out.
+ */
+const rulesOf = (rules, kinds) => (Array.isArray(kinds) ? { ...rules, kinds } : rules);
 
 export const defaultTuning = Object.freeze({
   delayMs: 120,
@@ -100,7 +108,8 @@ export function connectRoom(options = {}) {
   let state = emptyState();
   let alley = null;
   let ownId = null;
-  let rules = publicRules(createRoom().rules);
+  const unopened = createRoom();
+  let rules = rulesOf(publicRules(unopened.rules), sendable(unopened.plays));
   let link = null;
   let local = null;
   let closed = false;
@@ -135,7 +144,12 @@ export function connectRoom(options = {}) {
    * `calm` with an error nobody sees, so those are not sent to it.
    */
   const hasPlay = () => Number.isFinite(rules.askMs);
-  /** A room names the kinds it takes. One of the first play round names none and takes the first five. */
+  /**
+   * Whether the room knows this kind. A room names the kinds a guest can send
+   * in its welcome (`rules.kinds` here); the first build of the play round
+   * named none and knew `firstPlayKinds`. A kind it does not know would come
+   * back as that same error.
+   */
   const takes = (kind) => hasPlay() && (rules.kinds ?? firstPlayKinds).includes(kind);
 
   function emit(type, payload) {
@@ -280,7 +294,7 @@ export function connectRoom(options = {}) {
     }
 
     ownId ??= profile.id;
-    rules = publicRules(room.rules);
+    rules = rulesOf(publicRules(room.rules), sendable(room.plays));
     serverSkew = wallClock() - clock();
     stampGap = createClockGap();
     stampOffset = playOffset = null;
@@ -402,7 +416,7 @@ export function connectRoom(options = {}) {
       // The guest stands where the new cart put them, not where they stood in the old one.
       if (message.went) pose = null;
       wantedRoom = message.room;
-      rules = message.rules;
+      rules = rulesOf(message.rules, message.plays);
       serverSkew = message.serverTime - clock();
       stampGap = createClockGap();
       stampOffset = playOffset = null;

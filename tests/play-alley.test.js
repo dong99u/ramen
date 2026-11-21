@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAT, catAt, perches } from "../shared/cat.js";
 import { places, plays, whyNot } from "../shared/play.js";
-import { firstPlayKinds, playKinds, publicRules, readClientMessage, toClient, toServer } from "../shared/protocol.js";
+import { firstPlayKinds, publicRules, readClientMessage, sendable, toClient, toServer } from "../shared/protocol.js";
 import { createRoom, defaultRules, reduce, snapshot, stoolSpots, trace } from "../shared/room-core.js";
 
 const { world, clips } = JSON.parse(
@@ -135,11 +135,11 @@ test("골목의 종류: 자판기의 캔과 식어 버린 캔, 마시기, 건배
   for (const kind of mine) assert.ok(Object.isFrozen(plays[kind]), kind);
 
   assert.deepEqual(
-    playKinds.filter((kind) => mine.includes(kind)),
+    sendable(plays).filter((kind) => mine.includes(kind)),
     ["can", "drink", "cheers", "bench", "pet", "photo"],
     "손님이 보낼 수 있는 것",
   );
-  assert.deepEqual(playKinds.slice(0, 5), firstPlayKinds);
+  assert.deepEqual(sendable(plays).slice(0, 5), firstPlayKinds);
   assert.deepEqual(
     [defaultRules.canMs, defaultRules.catMs, defaultRules.cat],
     [180000, 150000, null],
@@ -830,11 +830,14 @@ test("열두 손님과 골목: 상태 메시지는 캔을 든 손님과 벤치�
   t.diagnostic("message bytes: " + sized.map(([name, size]) => `${name} ${size}`).join(", "));
   for (const [name, size] of sized) assert.ok(size <= 180, `${name}: ${size}`);
 
-  const { canMs, catMs, cat, kinds, ...before } = publicRules(defaultRules);
-  const welcome = (rules) =>
-    bytes(toClient.welcome({ id: ids[0], room: "alley", resumed: false, moved: false, rules, state: c.view }));
-  const grew = welcome(defaultRules) - bytes({ ...JSON.parse(JSON.stringify(toClient.welcome({ id: ids[0], room: "alley", resumed: false, moved: false, rules: defaultRules, state: c.view }))), rules: before });
-  t.diagnostic(`welcome grew by ${grew} bytes: canMs, catMs, cat and the ${kinds.length} kinds the room takes`);
+  // The room's kinds ride in the welcome once, beside its rules (`plays`): this slice adds its six to that list.
+  const { canMs, catMs, cat, ...before } = publicRules(defaultRules);
+  const kinds = sendable(plays);
+  const hello = { id: ids[0], room: "alley", resumed: false, moved: false, rules: defaultRules, state: c.view };
+  const sent = JSON.parse(JSON.stringify(toClient.welcome({ ...hello, plays: kinds })));
+  const six = ["can", "drink", "cheers", "bench", "pet", "photo"];
+  const grew = bytes(sent) - bytes({ ...sent, rules: before, plays: kinds.filter((kind) => !six.includes(kind)) });
+  t.diagnostic(`welcome grew by ${grew} bytes: canMs, catMs, cat and six of the ${kinds.length} kinds the room takes`);
   assert.ok(grew < 200, String(grew));
 });
 

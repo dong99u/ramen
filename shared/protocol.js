@@ -360,10 +360,14 @@ export function createClockGap({ drift = 0.25, snap = 500 } = {}) {
 export const poseTime = (msg, now, gapOf) =>
   msg.t === null ? now : msg.t + gapOf(now - msg.t);
 
-/** The kinds of the play table a guest can send. A room says which it takes, so a page never sends one its room would not know. */
-export const playKinds = Object.freeze(
-  Object.keys(plays).filter((kind) => !plays[kind].auto),
-);
+/**
+ * The kinds of a room's table that a guest can send. A room says which it
+ * takes in its welcome (`plays`), so a page never sends one its room would not
+ * know, and offers only those: the room client hands the list on as
+ * `client.rules.kinds`.
+ */
+export const sendable = (table) =>
+  Object.keys(table).filter((kind) => !table[kind].auto);
 
 /** What a room of the first play round takes: it did not say. */
 export const firstPlayKinds = Object.freeze([
@@ -385,6 +389,8 @@ export const publicRules = ({
   holdMs,
   askMs,
   pickMs,
+  rapLeadMs,
+  tellMs,
   canMs,
   catMs,
   cat,
@@ -399,14 +405,15 @@ export const publicRules = ({
   holdMs,
   askMs,
   pickMs,
+  rapLeadMs,
+  tellMs,
   canMs,
   catMs,
   cat,
-  kinds: playKinds,
 });
 
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, went, rules, state, alley = null }) => ({
+  welcome: ({ id, room, resumed, moved, went, rules, plays, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
@@ -415,6 +422,7 @@ export const toClient = {
     moved,
     ...(went ? { went } : {}),
     rules: publicRules(rules),
+    ...(plays ? { plays } : {}),
     serverTime: state.serverTime,
     alley,
     state,

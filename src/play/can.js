@@ -8,6 +8,12 @@ const { vending } = W.play;
 const CARRY = { standing: "hold_can", seated: "hold_can_seated" };
 /** The clips that do something with the can: while one plays, the can goes where the hand goes. */
 const USES = ["drink", "drink_seated", "cheers", "cheers_seated"];
+/**
+ * The clips of the whole body whose right hand carries food to the mouth: a
+ * mouthful's own, and `eat` again when it is a topping off the neighbour's
+ * bowl (steal.js). While one plays, the can stands on the counter.
+ */
+const FEEDS = ["eat", "sip"];
 /** Half the can's height: its origin is at its middle. */
 const HALF = 0.052;
 
@@ -41,7 +47,7 @@ const tilt = new THREE.Quaternion();
  *
  * since     seconds since it came out of the machine (Infinity for a can that was there before)
  * seated    the guest sits on a stool
- * eating    a mouthful has the right hand
+ * eating    the right hand has food in it: a mouthful, or a topping taken off the neighbour's bowl
  * own       the guest's own body is not drawn (the seat is seen through their eyes)
  * busy      a clip of the whole body needs both hands (a stroke of the cat)
  * using     a sip or a 건배 is on: the guest who sees no arm of theirs still
@@ -125,7 +131,7 @@ function mount(ctx) {
         const where = canPlace({
           since,
           seated,
-          eating: actor.eating,
+          eating: actor.eating || FEEDS.includes(actor.animator.state.shot),
           own: !actor.rig.model.visible,
           busy: actor.handsBusy,
           using: USES.includes(actor.animator.state.layer),
@@ -197,6 +203,8 @@ export default {
   label: "캔 뽑기",
   icon: "can",
   offer: "place",
+  clips: { guest: Object.values(CARRY) },
+  props: ["can_hot"],
   did: "자판기에서 따뜻한 캔을 뽑았어요.",
   available: (view) => allowed("can", view),
   spots: (view) => [

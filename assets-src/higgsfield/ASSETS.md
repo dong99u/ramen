@@ -4,7 +4,7 @@ Everything below was generated with the Higgsfield CLI (`higgsfield generate cre
 
 Sources live in this folder (`assets-src/higgsfield/`): untouched downloads in `raw/` and `audio-raw/`, which are kept out of the repository and exist only on the machine that generated them, verbatim image prompts in `prompts/`, and `tools/build_audio.py`, which rebuilds every mp3 listed here from `audio-raw/` (`uv run assets-src/higgsfield/tools/build_audio.py`).
 
-Total spent: 9.00 Higgsfield credits (6.5 images, 2.50 audio, of which 0.5 went on effect takes that were not used, 0.03 on voice auditions, and 0.92 on two Eleven v4 takes of the owner (voices Holden and Grady) that were tried on 2026-11-20 and not used: the owner of the game preferred the Qwen voice. Those takes are kept in `audio-raw/voice/owner-*_v4_*.wav`).
+Total spent: 9.05 Higgsfield credits (6.5 images, 2.55 audio, of which 0.5 went on effect takes that were not used, 0.03 on voice auditions, and 0.92 on two Eleven v4 takes of the owner (voices Holden and Grady) that were tried on 2026-11-20 and not used: the owner of the game preferred the Qwen voice. Those takes are kept in `audio-raw/voice/owner-*_v4_*.wav`).
 
 ## Images
 
@@ -49,6 +49,13 @@ Model `qwen_audio_tts` (Qwen Audio 3.0 TTS Flash), `--language ko`, preset voice
 | `owner-serve.mp3` | 맛있게 드세요! | 1.35 s | -17.9 LUFS | 0.01 |
 | `owner-thanks.mp3` | 감사합니다, 또 오세요! | 2.50 s | -17.9 LUFS | 0.01 |
 | `owner-clear.mp3` | 치워 드릴게요. | 1.08 s | -17.9 LUFS | 0.01 |
+| `owner-eat-up.mp3` | 식기 전에 얼른 드세요! | 2.14 s | -17.9 LUFS | 0.01 |
+| `owner-make-room.mp3` | 다 드셨으면 자리 좀 내 주세요~ | 2.06 s | -17.9 LUFS | 0.01 |
+| `owner-hands-off.mp3` | 남의 그릇에 손대면 안 돼요! | 2.02 s | -17.9 LUFS | 0.01 |
+| `owner-hush.mp3` | 줄에서 떠들지 마세요! | 1.84 s | -17.9 LUFS | 0.01 |
+| `owner-seat-please.mp3` | 주문하실 분께 자리 좀 부탁드릴게요. | 2.33 s | -17.9 LUFS | 0.01 |
+
+The last five lines were recorded on 2026-11-21 for the play round (the ladle, the scolding and the request for a seat), one take each, with the same model, voice and instruction. Three transcribe word for word. `owner-eat-up.mp3` is heard as "씻기 전에 얼른 드세요", which sounds the same as the script. `owner-make-room.mp3` is heard as "받으셨으면 자리 좀 내주세요": the first consonant of "다 드셨으면" may be soft or wrong, and the raw take starts 0.04 s into the file. Whisper heard it that way with silence added in front, at three beam sizes and at 0.8 speed, so this is in the audio and not a slip of the transcriber. Nobody has listened to it.
 
 Why this model: Inworld has native Korean voices but costs 2.0 credits per line, Eleven v4 costs 0.23 per line, Text to Speech V2 0.10 to 0.15. Three Qwen voices were auditioned on the welcome line (0.03 credits; Arthur, Harrison, Gideon). All three transcribed correctly; Harrison was chosen for a median pitch near 105 Hz and the least hurried delivery. All four final mp3s transcribe word for word with whisper.cpp (large-v3-turbo).
 

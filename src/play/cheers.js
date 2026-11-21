@@ -24,8 +24,9 @@ export default {
   offer: "ring",
   ask: "건배를",
   together: "건배했어요.",
+  clips: { guest: ["cheers", "cheers_seated"] },
   seconds: clip.duration,
-  hidden: (view) => view.me?.hold !== "can",
+  shown: (view) => view.me?.hold === "can",
   available: (view, target) => allowed("cheers", view, target),
   stage(ctx, event) {
     const pair = [event.id, event.to];

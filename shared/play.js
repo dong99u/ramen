@@ -1,5 +1,6 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
+import { dishById } from "./dishes.js";
 import { weatherAt } from "./weather.js";
 
 const { world, clips } = contract;
@@ -39,7 +40,9 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *   consent     the target is asked first and it happens when they say yes
  *   secret      with consent: after the yes each of the two picks one of this
  *               many, unseen, and `apply` gets both as `input.picks`
- *   prank       the target may opt out of it (`guest.calm`)
+ *   prank       the target may opt out of it (`guest.calm`), and takes only so
+ *               many of all such kinds together, whoever plays them (the
+ *               room's `prankRestMs` and `pranksPerMinute`)
  *   weather     the kind of sky it needs, by the shared weather at the room's time
  *   cooldownMs  how long before the same guest may do it again
  *   perMinute   how many of it one guest may do in a minute
@@ -74,32 +77,197 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *               nothing here; `weather`, `prank` and the conditions of a
  *               `target: { guest: true, who?, phase?, holds? }` hold as for any
  *               kind, and a guest whose socket is closed is passed over.
- *   owner       with auto: the owner does it, so only while he is free, one at a
- *               time, and nothing else of his follows for a moment
+ *   owner       with auto: the owner does it, so only with no order in hand, one
+ *               at a time, a moment after his last line, and never so that he
+ *               is still at it when he is about to stand a guest up
+ *   takes(room, input)
+ *               with owner: how many ms it keeps him. It is then a step of his
+ *               own like cooking: the snapshot's owner says { mode: <the kind>,
+ *               guestId: <the target>, until }, an order waits for it to end,
+ *               and nothing else of his starts meanwhile
+ *   unseen      what `apply` changes is `memory` only, so no snapshot is sent
  *   apply(room, actor, target, input)
  *               changes the room and answers what everyone hears: nothing or
  *               the numbers of the one `played` event, or a list in which an
  *               entry with a `kind` is another event. No clock but `room.now`.
  */
-export const plays = Object.freeze({
+const guestKinds = {
   clap: emote("clap"),
   bow: emote("bow"),
   laugh: emote("laugh"),
   rub_hands: emote("rub_hands"),
-  highfive: Object.freeze({
-    target: Object.freeze({ guest: true, who: "same", metres: 1.6, stools: 1 }),
+  highfive: {
+    target: { guest: true, who: "same", metres: 1.6, stools: 1 },
     consent: true,
     cooldownMs: 3000,
     perMinute: 6,
     needs: handFree,
-  }),
+  },
+};
 
-  // 골목: the vending machine and its can, the bench, the cat, the photo.
+const ownerClipMs = (name) => Math.round(clips.owner[name].duration * 1000);
+/** From the start of his `rap` clip to the ladle on the head. */
+const firstHitMs = Math.round(clips.owner.rap.marks.hits[0] * 1000);
 
-  /** 자판기: a hot can in the hand, free, one at a time. It stays in the hand on a stool, on the bench and in the line. */
-  can: Object.freeze({
+/** Someone stands in the line and is there to take a stool: not one who was called, not one whose socket dropped. */
+const someoneWaits = (room) => room.waiting.some((id) => !room.guests.get(id).gone);
+
+/** The guest has a place in the line or was called to a stool. Reads the room, and a snapshot on a page. */
+const inLine = (cart, id) =>
+  (cart.waiting ?? []).includes(id) || (cart.held ?? []).some((hold) => hold?.id === id);
+
+/** 재촉하기: what a guest in the line may shout at one on a stool. The heckler picks one by its number. */
+export const heckleLines = Object.freeze([
+  "빨리 먹고 나와!!!",
+  "언제까지 드실 거예요!!",
+  "뒤에 줄 있어요!!!",
+]);
+/** This many heckles inside a minute and the owner turns on the heckler. */
+const loudAfter = 3;
+
+/**
+ * 사장님의 국자: who is due for it now, a told-on thief first and then whoever
+ * is longest overdue. A guest's clock runs from the bowl being set down or
+ * their last bite, and for one who finished from that last bite; it starts
+ * over when the owner asks them for the stool and at each rap for being slow.
+ * A closed socket does not stop it: that guest is passed over while it is
+ * closed, and is due the moment they are back.
+ */
+function ladleDue(room) {
+  const { slowMs, slowHurriedMs, lingerMs, rapAgainMs } = room.rules;
+  const line = someoneWaits(room);
+  const due = [];
+  for (const guest of room.guests.values()) {
+    if (guest.told) {
+      due.push({ target: guest, why: "thief", hits: 2, late: Number.MAX_VALUE });
+      continue;
+    }
+    const { phase } = guest.visit;
+    const slow = phase === "served";
+    if (!slow && !(phase === "finished" && line)) continue;
+    const first = slow ? (line ? slowHurriedMs : slowMs) : lingerMs;
+    const still = Math.max(guest.restAt, guest.biteAt);
+    const from = Math.max(still, guest.rapAt, guest.askedAt ?? -Infinity);
+    const late = room.now - from - (guest.rapAt >= still ? rapAgainMs : first);
+    if (late >= 0)
+      due.push({ target: guest, why: slow ? "slow" : "done", hits: slow ? 2 : 1, late });
+  }
+  return due.sort((a, b) => b.late - a.late).map(({ late, ...rap }) => rap);
+}
+
+const ladleKinds = {
+  /**
+   * 사장님의 국자, for a slow eater, a guest who finished and keeps a stool
+   * someone waits for, and a thief who was told on. It is no prank: 장난 받지
+   * 않기 does not stop it. He says his line, walks over in `rapLeadMs` and
+   * plays `rap` (two hits) or `rap_once`.
+   */
+  rap: {
+    owner: true,
+    target: { guest: true, who: "seated" },
+    memory: { guest: { rapAt: -Infinity, told: false }, seat: { paysAt: -Infinity } },
+    takes: (room, { hits }) => room.rules.rapLeadMs + ownerClipMs(hits === 1 ? "rap_once" : "rap"),
+    auto: ladleDue,
+    apply(room, owner, target, { why, hits }) {
+      // A thief pays for the topping when the first hit lands, and still owes it if they are off the
+      // stool before that (room-core.js `release`). The clock of a slow eater is another matter.
+      if (why === "thief") {
+        target.told = false;
+        target.paysAt = room.now + room.rules.rapLeadMs + firstHitMs;
+      } else target.rapAt = room.now;
+      return { why, hits };
+    },
+  },
+  /** The owner turns on a guest who heckled `loudAfter` times inside a minute, while their hush still runs. */
+  scold: {
+    owner: true,
+    target: { guest: true },
+    takes: () => ownerClipMs("glare"),
+    auto: (room) =>
+      [...room.guests.values()]
+        .filter((guest) => guest.scold && room.now < guest.loudAt + room.rules.heckleHushMs)
+        .map((target) => ({ target })),
+    apply(room, owner, target) {
+      target.scold = false;
+    },
+  },
+  /** 재촉하기: from the line, at a guest on a stool, with one of the canned lines. */
+  heckle: {
     who: "standing",
-    target: Object.freeze({ place: "vending", metres: 0.8 }),
+    target: { guest: true, who: "seated" },
+    prank: true,
+    picks: heckleLines.length,
+    cooldownMs: 3000,
+    memory: { guest: { loudAt: -Infinity, scold: false } },
+    unseen: true,
+    needs: ({ actor, cart }) => (inLine(cart, actor.id) ? null : "line"),
+    apply(room, actor, target, { pick }) {
+      const since = actor.plays.filter(([kind, at]) => kind === "heckle" && at > actor.loudAt);
+      if (since.length >= loudAfter) {
+        Object.assign(actor, { loudAt: room.now, scold: true });
+        actor.playAt.heckle = room.now + room.rules.heckleHushMs;
+      }
+      return { line: pick };
+    },
+  },
+  /** 의자 흔들기: from behind a seated guest. It costs them nothing. */
+  shake: {
+    who: "standing",
+    target: { guest: true, who: "seated", metres: 1.1 },
+    prank: true,
+    cooldownMs: 5000,
+    perMinute: 4,
+  },
+  /**
+   * 토핑 뺏어 먹기: one topping off the neighbour's bowl, once a bowl. `lost` is
+   * its place in the dish's `toppings`, taken by a count of the room so that
+   * every page takes the same piece; the victim's bites are theirs.
+   */
+  steal: {
+    who: "seated",
+    target: { guest: true, who: "seated", phase: ["served"], stools: 1 },
+    prank: true,
+    cooldownMs: 10000,
+    perMinute: 3,
+    state: { bowl: { lost: null } },
+    memory: { bowl: { robber: null, robbedAt: 0 } },
+    needs: ({ target }) => (target.lost == null ? null : "robbed"),
+    apply(room, actor, target) {
+      const topping = room.rev % dishById[target.visit.dish].toppings.length;
+      Object.assign(target, { lost: topping, robber: actor.id, robbedAt: room.now });
+      return { topping };
+    },
+  },
+  /** 사장님한테 이르기: the robbed guest, within `tellMs` of the theft. The room knows the thief. */
+  tell: {
+    who: "seated",
+    cooldownMs: 1000,
+    unseen: true,
+    guard(room, actor) {
+      if (actor.robber === null) return "none";
+      if (room.now - actor.robbedAt > room.rules.tellMs) return "late";
+      return room.guests.has(actor.robber) ? null : "target";
+    },
+    apply(room, actor) {
+      const thief = room.guests.get(actor.robber);
+      actor.robber = null;
+      thief.told = true;
+      return { to: thief.id };
+    },
+  },
+};
+
+const frozen = (value) => {
+  if (value && typeof value === "object") Object.values(value).forEach(frozen);
+  return Object.freeze(value);
+};
+
+/** 골목: the vending machine and its can, the bench, the cat, the photo. */
+const alleyKinds = {
+  /** 자판기: a hot can in the hand, free, one at a time. It stays in the hand on a stool, on the bench and in the line. */
+  can: {
+    who: "standing",
+    target: { place: "vending", metres: 0.8 },
     cooldownMs: 3000,
     state: { guest: { hold: null } },
     memory: { guest: { holdUntil: 0 } },
@@ -108,9 +276,9 @@ export const plays = Object.freeze({
       Object.assign(actor, { hold: "can", holdUntil: room.now + room.rules.canMs });
       return { until: actor.holdUntil };
     },
-  }),
+  },
   /** The can has gone cold: it is gone from the hand. For a guest whose socket is closed, when they are back. */
-  can_cold: Object.freeze({
+  can_cold: {
     auto: (room) =>
       [...room.guests.values()]
         .filter((guest) => guest.hold === "can" && room.now >= guest.holdUntil)
@@ -118,25 +286,25 @@ export const plays = Object.freeze({
     apply(room, nobody, target) {
       Object.assign(target, { hold: null, holdUntil: 0 });
     },
-  }),
-  drink: Object.freeze({ holds: "can", cooldownMs: clipMs("drink"), perMinute: 10 }),
+  },
+  drink: { holds: "can", cooldownMs: clipMs("drink"), perMinute: 10 },
   /** 건배: two guests with a can each, on their feet near each other or on neighbouring stools. */
-  cheers: Object.freeze({
+  cheers: {
     holds: "can",
-    target: Object.freeze({ guest: true, who: "same", holds: "can", metres: 1.6, stools: 1 }),
+    target: { guest: true, who: "same", holds: "can", metres: 1.6, stools: 1 },
     consent: true,
     cooldownMs: 3000,
     perMinute: 6,
-  }),
+  },
   /**
    * 벤치: `pick` is the seat. The guest is still on their feet for the line,
    * a call and the stools, and stands in front of the seat as far as the room
    * goes: `bench` says which seat a page draws them on.
    */
-  bench: Object.freeze({
+  bench: {
     who: "standing",
-    phase: Object.freeze(["street"]),
-    target: Object.freeze({ place: "bench", metres: 0.9 }),
+    phase: ["street"],
+    target: { place: "bench", metres: 0.9 },
     picks: world.play.bench.seats.length,
     cooldownMs: 1500,
     perMinute: 10,
@@ -157,7 +325,7 @@ export const plays = Object.freeze({
       });
       return { seat: pick };
     },
-  }),
+  },
   /**
    * 고양이 쓰다듬기: at the spot beside the perch the cat sits on at that
    * moment. There is none while it comes or goes, in the last moments before
@@ -166,9 +334,9 @@ export const plays = Object.freeze({
    * beside it, and a stroke lasts as long as the kind's own pause, so the cat
    * is taken while another guest's pause runs.
    */
-  pet: Object.freeze({
+  pet: {
     who: "standing",
-    target: Object.freeze({ place: (now, rules) => catAt(now, rules).pet, metres: 0.6 }),
+    target: { place: (now, rules) => catAt(now, rules).pet, metres: 0.6 },
     cooldownMs: CAT.petMs,
     perMinute: 10,
     needs: afoot,
@@ -178,10 +346,13 @@ export const plays = Object.freeze({
       )
         ? "taken"
         : null,
-  }),
+  },
   /** 사진: the "찰칵" the guests of the cart hear when one of them starts the countdown. The picture never leaves the page. */
-  photo: Object.freeze({ cooldownMs: 10000, perMinute: 4 }),
-});
+  photo: { cooldownMs: 10000, perMinute: 4 },
+};
+
+/** One table: the first round, then the ladle and the pranks, then the alley. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

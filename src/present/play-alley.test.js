@@ -47,7 +47,9 @@ const stroke = (id, ago) => ({ play: "pet", id, to: null, t: NOW - ago });
 
 test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤치와 고양이는 골목의 자리, 사진은 제 단추, 마시기와 건배는 캔을 든 손님에게만", () => {
   assert.deepEqual(
-    Object.values(kinds).slice(5).map((kind) => [kind.kind, kind.label, kind.offer]),
+    Object.values(kinds)
+      .slice(Object.keys(kinds).indexOf("can"))
+      .map((kind) => [kind.kind, kind.label, kind.offer]),
     [
       ["can", "캔 뽑기", "place"],
       ["can_cold", "식은 캔", "auto"],

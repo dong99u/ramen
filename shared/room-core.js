@@ -43,6 +43,17 @@ export const defaultRules = Object.freeze({
   asksPerMinute: 4,
   askRestMs: 5000,
   playsPerMinute: 30,
+  pranksPerMinute: 6,
+  prankRestMs: 3000,
+  slowMs: 40000,
+  slowHurriedMs: 25000,
+  lingerMs: 30000,
+  rapAgainMs: 30000,
+  rapLeadMs: 1500,
+  rapClearMs: 5000,
+  ownerGapMs: 4000,
+  tellMs: 10000,
+  heckleHushMs: 30000,
   sky: null,
 });
 
@@ -262,6 +273,7 @@ export function createRoom({
     told: null,
     toldAt: -Infinity,
     choreUntil: -Infinity,
+    quietAt: -Infinity,
     voices: new Map(),
     alley: null,
     now: 0,
@@ -438,11 +450,13 @@ function release(room, guest) {
   guest.gaze = ahead;
   guest.newsAt = Infinity;
   guest.askedAt = null;
+  // 국자: a thief who is off the stool before the ladle falls still owes it (shared/play.js `rap`).
+  if (room.now < guest.paysAt) guest.told = true;
   startOver(room, guest, "seat", "bowl");
   leaveLine(room, guest.id);
   room.queue = room.queue.filter((id) => id !== guest.id);
-  const { owner } = room;
-  if (owner.guestId === guest.id && owner.mode !== "greeting")
+  // An order in hand is dropped with its guest. A greeting, or a rap already begun, he sees through.
+  if (room.owner.guestId === guest.id && room.owner.dish !== null)
     room.owner = idleOwner();
 }
 
@@ -612,7 +626,7 @@ function greetOnApproach(room, guest, events) {
   if (room.now - guest.greetedAt < room.rules.greetAgainMs) return;
   guest.greetedAt = room.now;
   emit(events, "greeted", guest.id, room.now);
-  if (room.owner.dish !== null || room.queue.length > 0) return;
+  if (!["idle", "greeting"].includes(room.owner.mode) || room.queue.length > 0) return;
   room.owner = {
     mode: "greeting",
     guestId: guest.id,
@@ -650,6 +664,48 @@ function restore(room, guest, carry, events) {
   restFrom(room, guest);
   if (guest.visit.phase !== "cooking") return;
   guestActs.order.effect(room, guest, null, events);
+}
+
+/** What the room counts on a guest for the play round: what they did, and what was asked of and played on them. */
+const tallies = ["plays", "playAt", "misses", "restUntil", "pranks"];
+
+/**
+ * What the room knows of a guest beyond the visit they carry, for a guest the
+ * server takes out and puts back in one breath: the page that played alone
+ * while its link was down comes back with the visit as it stands there
+ * (room.js `enter`). Hand it to the `join` that follows as `kept`.
+ */
+export function keepsake(room, id) {
+  const guest = room.guests.get(id);
+  if (!guest) return null;
+  return {
+    stool: guest.stool,
+    visit: { ...guest.visit },
+    fields: keptOn(room, guest, ofGuest, false),
+    ...Object.fromEntries(tallies.map((name) => [name, guest[name]])),
+  };
+}
+
+/**
+ * The guest of a `keepsake` is the guest they were. What the kinds kept on them
+ * comes along for as long as its life says: a guest's always (a can in the
+ * hand, with the time it has left), a seat's on the same stool, a bowl's when
+ * it is the same bowl, which is the same dish on that stool with no more left
+ * in it than there was, and a spot's never.
+ */
+function takeUp(room, guest, was) {
+  const sameSeat = guest.stool !== null && guest.stool === was.stool;
+  const sameBowl =
+    sameSeat &&
+    hadBowl(was.visit) &&
+    hadBowl(guest.visit) &&
+    guest.visit.dish === was.visit.dish &&
+    guest.visit.remaining <= was.visit.remaining;
+  // A spot (a seat of the bench) was given up when the socket closed: the guest is back on their feet.
+  const lasts = { guest: true, seat: sameSeat, bowl: sameBowl, spot: false };
+  for (const { name, life } of room.fields)
+    if (lasts[life] && Object.hasOwn(was.fields, name)) guest[name] = was.fields[name];
+  for (const name of tallies) guest[name] = was[name];
 }
 
 /**
@@ -760,6 +816,22 @@ function taken(room, actor, target) {
   return wait > 0 ? { reason: "rest", wait } : null;
 }
 
+/**
+ * A guest takes only so many pranks, whoever plays them: one in `prankRestMs`
+ * and `pranksPerMinute` in a minute. That is counted on the guest they land
+ * on, as requests are and for the same reason: the one who plays them may come
+ * back under another id, or be many.
+ */
+function pestered(room, target) {
+  const { prankRestMs, pranksPerMinute } = room.rules;
+  target.pranks = target.pranks.filter((at) => at > room.now - minute);
+  const wait = Math.max(
+    (target.pranks.at(-1) ?? -Infinity) + prankRestMs - room.now,
+    target.pranks.length >= pranksPerMinute ? target.pranks[0] + minute - room.now : 0,
+  );
+  return wait > 0 ? { reason: "rest", wait } : null;
+}
+
 /** News of a request goes to the two it is between and to nobody else at the cart. */
 function tellPair(events, room, kind, ask, detail) {
   for (const only of [ask.to, ask.from])
@@ -809,13 +881,20 @@ function perform(room, kind, actor, target, input, events) {
     ...(actor && target ? { to: target.id } : null),
     ...(rule.owner ? { by: "owner" } : null),
   };
+  const takes = rule.owner ? (rule.takes?.(room, input) ?? 0) : 0;
   const made = [rule.apply?.(room, actor, target, input) ?? {}].flat();
   for (const { kind: other, id, ...detail } of made) {
     if (other) emit(events, other, id ?? about, room.now, detail);
     else emit(events, "played", about, room.now, { ...told, ...detail });
   }
-  if (rule.owner) room.choreUntil = room.now + room.rules.newsHoldMs;
-  if (rule.apply) touch(room);
+  if (rule.owner) {
+    const { ownerGapMs } = room.rules;
+    if (takes > 0)
+      room.owner = { mode: kind, guestId: about, dish: null, until: room.now + takes };
+    room.quietAt = room.now + ownerGapMs;
+    room.choreUntil = room.now + Math.max(ownerGapMs, takes);
+  }
+  if ((rule.apply && !rule.unseen) || takes > 0) touch(room);
 }
 
 /** The asked guest answers. A yes is worth what the two may still do at that moment. */
@@ -863,6 +942,7 @@ const handlers = {
       playAt: {},
       misses: [],
       restUntil: -Infinity,
+      pranks: [],
       stool: null,
       gaze: ahead,
       visit: freshVisit(),
@@ -880,6 +960,7 @@ const handlers = {
       restAt: room.now,
       askedAt: null,
       gone: false,
+      backAt: -Infinity,
       from: null,
     };
     startOver(room, guest, "guest", "seat", "bowl", "spot");
@@ -890,6 +971,7 @@ const handlers = {
       carried: Boolean(input.at || input.carry),
     });
     if (input.carry) restore(room, guest, input.carry, events);
+    if (input.kept) takeUp(room, guest, input.kept);
     guest.near =
       Math.hypot(guest.x - cartSpot.x, guest.z - cartSpot.z) <=
       world.greetRadius;
@@ -962,7 +1044,9 @@ const handlers = {
 
   back(room, input) {
     const guest = room.guests.get(input.id);
-    if (guest) guest.gone = false;
+    if (!guest?.gone) return;
+    guest.gone = false;
+    guest.backAt = room.now;
   },
 
   act(room, input, events) {
@@ -1030,13 +1114,15 @@ const handlers = {
     const no =
       forbidden(room, rule, actor, target, input) ??
       tooOften(room, actor, kind, rule) ??
-      (rule.consent ? taken(room, actor, target) : null);
+      (rule.consent ? taken(room, actor, target) : null) ??
+      (rule.prank && target ? pestered(room, target) : null);
     if (no) {
       const { reason, ...detail } = no;
       return refuse(events, room, actor.id, "play", reason, { play: kind, ...detail });
     }
     actor.plays.push([kind, room.now]);
     actor.playAt[kind] = room.now + (rule.cooldownMs ?? 0);
+    if (rule.prank && target) target.pranks.push(room.now);
     if (!rule.consent) return perform(room, kind, actor, target, input, events);
     const ask = {
       n: (room.askCount += 1),
@@ -1150,10 +1236,12 @@ function tell(room, events) {
   emit(events, "news", listener.id, room.now, { stool: listener.stool, ...news });
 }
 
+/** A greeting is over, or something of his own from the play table. */
+const ownerRests = (room) => {
+  room.owner = idleOwner();
+};
+
 const ownerSteps = {
-  greeting(room) {
-    room.owner = idleOwner();
-  },
   cooking(room, events, at) {
     const guest = room.guests.get(room.owner.guestId);
     room.owner = {
@@ -1190,7 +1278,7 @@ function settle(room, events) {
       emit(events, "cooking", guest.id, at, order(guest));
     } else if (owner.until <= room.now) {
       at = owner.until;
-      ownerSteps[owner.mode](room, events, at);
+      (ownerSteps[owner.mode] ?? ownerRests)(room, events, at);
     } else return;
     touch(room);
   }
@@ -1281,15 +1369,53 @@ function lapseAsks(room, events) {
   }
 }
 
-/** The kinds nobody sends: each says who it is due for. What the owner does waits until he is free. */
+/** How soon the owner stands a guest up, of those he has asked for their stool. */
+function standsIn(room) {
+  let soonest = Infinity;
+  for (const guest of room.guests.values()) {
+    const rule = guest.askedAt === null ? null : stay(room, guest.visit);
+    if (rule) soonest = Math.min(soonest, guest.askedAt + rule.standMs - room.now);
+  }
+  return soonest;
+}
+
+/**
+ * The owner starts something of his own with no order in hand, a moment after
+ * his last line, and only when it will be over `rapClearMs` before he stands
+ * anyone up: the line's own times are never moved for it.
+ */
+const ownerMay = (room, takes) =>
+  ownerFree(room) &&
+  room.now >= room.quietAt &&
+  standsIn(room) >= takes + room.rules.rapClearMs;
+
+/** The kinds nobody sends: each says who it is due for. What the owner does waits until he may. */
 function selfStart(room, events) {
   for (const [kind, rule] of room.autos) {
     if (rule.owner && !ownerFree(room)) continue;
     for (const { target = null, ...input } of rule.auto(room)) {
       if (!mayStart(rule, { now: room.now, sky: room.rules.sky, target })) continue;
+      if (rule.owner && !ownerMay(room, rule.takes?.(room, input) ?? 0)) break;
       perform(room, kind, null, target, input, events);
       if (rule.owner) break;
     }
+  }
+}
+
+/**
+ * The owner says a line to each of these on the page. After one, what he starts
+ * by himself waits `ownerGapMs`; after standing a guest up, `rapClearMs`.
+ */
+const spoken = ["greeted", "ordered", "served", "called", "asked", "news"];
+
+function hearOwner(room, events) {
+  const { ownerGapMs, rapClearMs } = room.rules;
+  for (const event of events) {
+    const stoodUp = event.kind === "stood" && event.by === "owner";
+    const line =
+      stoodUp || spoken.includes(event.kind) || (event.kind === "cleared" && event.by === "sit");
+    if (line)
+      room.quietAt = Math.max(room.quietAt, event.t + (stoodUp ? rapClearMs : ownerGapMs));
   }
 }
 
@@ -1305,9 +1431,11 @@ export function reduce(room, input, now) {
   call(room, events);
   nudge(room, events);
   call(room, events);
+  hearOwner(room, events);
   selfStart(room, events);
   tidy(room, events);
   tell(room, events);
+  hearOwner(room, events);
   return events;
 }
 

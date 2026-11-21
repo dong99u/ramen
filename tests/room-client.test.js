@@ -7,7 +7,8 @@ import { WebSocketServer } from "ws";
 import { attachRoom } from "../room.js";
 import { connectRoom, phrases } from "../src/net/room-client.js";
 import { fullBowl } from "../shared/dishes.js";
-import { playKinds, publicRules, toClient } from "../shared/protocol.js";
+import { plays } from "../shared/play.js";
+import { publicRules, sendable, toClient } from "../shared/protocol.js";
 import { createRoom, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
 
 const quiet = { newsMs: 600000, mealNewsMs: 600000 };
@@ -1171,7 +1172,7 @@ test("혼자 도는 방의 골목: 캔을 뽑아 마시다 식고, 벤치에 앉
   await p.until(() => p.me(), "내 손님");
   const { canMs, catMs, cat, kinds } = p.client.rules;
   assert.deepEqual({ canMs, catMs, cat }, { canMs: 400, catMs: 150000, cat: "crate" });
-  assert.deepEqual(kinds, playKinds);
+  assert.deepEqual(kinds, sendable(plays), "혼자 도는 방도 받는 종류를 같은 자리에 둔다");
   const heard = () => p.of("played").map((event) => event.play);
   const still = (x, z) => p.client.move({ x, z, yaw: 0, moving: false });
 
@@ -1232,7 +1233,7 @@ test("골목을 모르는 지난 서버: 감정 표현은 보내고, 캔과 건�
       if (message.type !== "hello") return;
       reduce(room, { type: "join", id: "oldguest01", name: message.name, look: message.look }, Date.now());
       const welcome = toClient.welcome({ id: "oldguest01", room: "first", rules: room.rules, state: snapshot(room) });
-      for (const later of ["canMs", "catMs", "cat", "kinds"]) delete welcome.rules[later];
+      for (const later of ["canMs", "catMs", "cat"]) delete welcome.rules[later];
       send(welcome);
     });
   });
@@ -1309,4 +1310,134 @@ test("놀이를 모르는 예전 서버: 놀이와 장난 받지 않기를 보�
   await p.until(() => p.me()?.calm === true, "켜 둔 장난 받지 않기가 전해짐");
   p.client.play("clap");
   assert.equal((await p.event("played")).play, "clap");
+});
+
+test("혼자 도는 방의 국자: 먹지 않으면 사장님이 오고, 장난은 겨눌 손님이 없어 거절된다", async (t) => {
+  const port = await freePort();
+  const alone = { ...fast, slowMs: 150, rapAgainMs: 6e7, rapLeadMs: 20, ownerGapMs: 20 };
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "alone", rules: alone });
+  await p.status("offline");
+  assert.deepEqual([p.client.rules.rapLeadMs, p.client.rules.tellMs], [20, 10000], "화면이 알아야 할 국자의 시간");
+  await p.sit(1);
+  p.client.act("order");
+  const served = await p.event("served");
+  const rapped = await p.until(() => p.of("played").find((event) => event.play === "rap"), "국자");
+  assert.deepEqual(
+    (({ id, by, why, hits }) => ({ id, by, why, hits }))(rapped),
+    { id: p.client.id, by: "owner", why: "slow", hits: 2 },
+  );
+  assert.ok(rapped.t - served.t >= 150);
+  assert.deepEqual(p.client.state.owner, { mode: "rap", guestId: p.client.id, dish: null, until: rapped.t + 2520 });
+  await p.eat(1);
+  assert.equal(p.me().visit.remaining, fullBowl - 1, "맞는 동안에도 먹을 수 있다");
+
+  const reasons = [];
+  for (const [kind, detail] of [
+    ["steal", { target: "k3j2h1g0f9" }],
+    ["tell", undefined],
+    ["heckle", { target: "k3j2h1g0f9", pick: 0 }],
+    ["shake", { target: "k3j2h1g0f9" }],
+  ]) {
+    const before = p.of("refused").length;
+    p.client.play(kind, detail);
+    const { play, reason } = await p.until(() => p.of("refused")[before], kind + " 거절");
+    reasons.push([play, reason]);
+  }
+  assert.deepEqual(reasons, [
+    ["steal", "target"],
+    ["tell", "none"],
+    ["heckle", "pose"],
+    ["shake", "pose"],
+  ]);
+});
+
+test("국자와 장난을 모르는 앞 회차의 서버: 그 종류는 보내지 않고 까닭을 알려 주며, 아는 종류는 그대로 보낸다", async (t) => {
+  // The server of the first build of the play round: its welcome names no kinds, and one it does not know is an error.
+  const port = await freePort();
+  const got = [];
+  const first = new WebSocketServer({ port, host: "127.0.0.1" });
+  await once(first, "listening");
+  t.after(() => {
+    for (const socket of first.clients) socket.terminate();
+    first.close();
+  });
+  first.on("connection", (socket) => {
+    const room = createRoom({ code: "first" });
+    const send = (message) => socket.send(JSON.stringify(message));
+    socket.on("message", (data) => {
+      const message = JSON.parse(data);
+      got.push(message);
+      if (message.type === "ping") return send(toClient.pong(message.t, Date.now()));
+      if (message.type !== "hello") return;
+      reduce(room, { type: "join", id: "firstguest", name: message.name, look: message.look }, Date.now());
+      const { rapLeadMs, tellMs, ...rules } = publicRules(room.rules);
+      send(toClient.welcome({ id: "firstguest", room: "first", rules, state: snapshot(room) }));
+    });
+  });
+
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "first" });
+  await p.status("online");
+  p.client.play("heckle", { target: "k3j2h1g0f9", pick: 1 });
+  p.client.play("shake", { target: "k3j2h1g0f9" });
+  p.client.play("steal", { target: "k3j2h1g0f9" });
+  p.client.play("tell");
+  p.client.play("clap");
+  p.client.play("highfive", { target: "k3j2h1g0f9" });
+  assert.deepEqual(
+    p.of("refused").map(({ action, play, reason }) => ({ action, play, reason })),
+    ["heckle", "shake", "steal", "tell"].map((play) => ({ action: "play", play, reason: "noPlay" })),
+  );
+  await p.until(() => got.filter((message) => message.type === "play").length === 2, "아는 종류 둘");
+  assert.deepEqual(
+    got.filter((message) => message.type === "play").map((message) => message.kind),
+    ["clap", "highfive"],
+    "앞 회차의 서버가 오류로 답할 종류는 보내지 않는다",
+  );
+});
+
+test("국자와 장난까지 아는 서버: 인사에 실린 종류가 rules.kinds가 되고, 거기 없는 골목의 종류는 보내지 않고 까닭을 알려 준다", async (t) => {
+  // The server that was live before the alley round: its welcome names the nine kinds it takes, and knows no can.
+  const port = await freePort();
+  const got = [];
+  const live = new WebSocketServer({ port, host: "127.0.0.1" });
+  await once(live, "listening");
+  t.after(() => {
+    for (const socket of live.clients) socket.terminate();
+    live.close();
+  });
+  const knows = ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"];
+  live.on("connection", (socket) => {
+    const room = createRoom({ code: "live" });
+    const send = (message) => socket.send(JSON.stringify(message));
+    socket.on("message", (data) => {
+      const message = JSON.parse(data);
+      got.push(message);
+      if (message.type === "ping") return send(toClient.pong(message.t, Date.now()));
+      if (message.type !== "hello") return;
+      reduce(room, { type: "join", id: "liveguest1", name: message.name, look: message.look }, Date.now());
+      const { canMs, catMs, cat, ...rules } = publicRules(room.rules);
+      send(toClient.welcome({ id: "liveguest1", room: "live", rules, plays: knows, state: snapshot(room) }));
+    });
+  });
+
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "live" });
+  await p.status("online");
+  assert.deepEqual(p.client.rules.kinds, knows, "방이 받는 종류는 한 목록이고, 화면은 그것을 rules.kinds로 읽는다");
+  assert.deepEqual([p.client.rules.rapLeadMs, p.client.rules.canMs], [1500, undefined]);
+  const later = ["can", "drink", "cheers", "bench", "pet", "photo"];
+  for (const kind of later) p.client.play(kind, { target: "k3j2h1g0f9", pick: 0 });
+  p.client.play("heckle", { target: "k3j2h1g0f9", pick: 1 });
+  p.client.play("tell");
+  assert.deepEqual(
+    p.of("refused").map(({ action, play, reason }) => ({ action, play, reason })),
+    later.map((play) => ({ action: "play", play, reason: "noPlay" })),
+    "거절은 한 가지다: 그 방이 모르는 종류는 보내기 전에 noPlay",
+  );
+  await p.until(() => got.filter((message) => message.type === "play").length === 2, "아는 종류 둘");
+  await sleep(80);
+  assert.deepEqual(
+    got.filter((message) => message.type === "play").map((message) => message.kind),
+    ["heckle", "tell"],
+    "그 서버가 오류로 답할 종류는 하나도 보내지 않는다",
+  );
 });

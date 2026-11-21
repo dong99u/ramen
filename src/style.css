@@ -1036,6 +1036,27 @@ button.said:hover,
   width: 24px;
   height: 24px;
 }
+/* a kind with a choice: what to say, as a short list beside the guest */
+#ring-actions.picks {
+  position: absolute;
+  left: 44px;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateY(-50%);
+}
+#ring-actions.picks button {
+  position: static;
+  width: auto;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 23px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: none;
+}
 
 /* 놀이: a request from another guest takes the place of the bar's own text until it is answered */
 #ask {
@@ -1511,6 +1532,15 @@ button.said:hover,
     border-radius: 16px;
     transform: none;
     pointer-events: auto;
+  }
+  #ring-actions.picks {
+    position: static;
+    flex-direction: column;
+    align-items: flex-end;
+    transform: none;
+  }
+  #ring-actions.picks button {
+    height: 48px;
   }
   #side {
     right: calc(10px + var(--safe-r));

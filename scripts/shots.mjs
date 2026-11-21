@@ -13,6 +13,7 @@
 //   node scripts/shots.mjs alley   (a second cart, the owner's news, a typed line, the bowl left behind and the stack)
 //   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the cart sheet, and twelve guests in one cart)
 //   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the ring, the request prompt and 하이파이브)
+//   node scripts/shots.mjs ladle   (the owner's ladle on each of the four bodies, a stolen topping and the telling, a heckle, the scolding, a shaken stool)
 //
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
 //   node scripts/shots.mjs around-rain around-snow   (one sky)
@@ -31,7 +32,7 @@ import { chromium } from "@playwright/test";
 import { dishIds, fullBowl } from "../shared/dishes.js";
 import { WEATHER_KINDS } from "../shared/weather.js";
 import { lineSpot } from "../src/present/tables.js";
-import { joinBots } from "./bots.mjs";
+import { joinBot, joinBots } from "./bots.mjs";
 
 const out = process.env.SHOTS_OUT
   ? process.env.SHOTS_OUT.replace(/\/?$/, "/")
@@ -40,7 +41,9 @@ mkdirSync(out, { recursive: true });
 
 const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const runs = wanted.length ? wanted : ["solo-desktop", "solo-phone", "trio", "alley", "line", "play", "around", "food", "perf"];
+const runs = wanted.length
+  ? wanted
+  : ["solo-desktop", "solo-phone", "trio", "alley", "line", "play", "ladle", "around", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -839,6 +842,208 @@ async function play() {
   for (const page of pages) await page.context().close();
 }
 
+/**
+ * Holds a page still on the frame in which its next staging of `play` about guest `id` gets its
+ * `marks`th mark: for a rap, the frame the ladle is on the head.
+ */
+const holdAtMark = (page, play, id, marks) =>
+  page.evaluate(
+    ([name, guest, count]) =>
+      new Promise((resolve, reject) => {
+        const started = Date.now();
+        const since = window.__game.game.serverNow();
+        const timer = setInterval(() => {
+          const item = window.__game.game.playing.staged.findLast((entry) => entry.play === name && entry.id === guest && entry.t >= since);
+          if (item && item.marks.length >= count) window.__game.paused = true;
+          else if (Date.now() - started < 60000) return;
+          clearInterval(timer);
+          if (window.__game.paused) resolve();
+          else reject(new Error(`${name}의 표시 ${count}개를 보지 못했다`));
+        }, 4);
+      }),
+    [play, id, marks],
+  );
+
+/**
+ * 국자와 깽판: a desktop on the high tier and a 390 px phone on the low one, side by side at the
+ * counter. Bots of each of the four bodies sit beside them, do not eat and are rapped: each is shot
+ * on the frame the ladle lands, from the stool next to it on one device and from two stools away on
+ * the other. Then the two are rapped themselves, the desktop steals a topping from the phone, the
+ * phone tells, and with the cart full the desktop joins the line, heckles, is scolded and shakes
+ * the phone's stool. Last the phone's guest joins the line too, for the choice of lines at 390 px.
+ */
+async function ladle() {
+  const hour = 3600000;
+  const own = serve({ cookMs: 2500, slowMs: 6000, slowHurriedMs: 6000, lingerMs: hour, rapAgainMs: hour, idleAskMs: hour, doneAskMs: hour });
+  const bots = [];
+  try {
+    const base = await own.url;
+    const code = roomCode();
+    const desk = await open("ladle-desktop", DESKTOP, `room=${code}&quality=high`, base);
+    const phone = await open("ladle-phone", PHONE, `room=${code}&quality=low`, base);
+    await enter(desk, "동규", "c", 0);
+    await enter(phone, "하루", "a", 3);
+    await start(desk);
+    await start(phone);
+    const pages = [desk, phone];
+    const [deskStool, phoneStool] = [2, 3];
+    await sitAt(desk, deskStool);
+    await sitAt(phone, phoneStool);
+    const ringOpen = (page) => until(page, () => !document.getElementById("ring").hidden, null, { what: "고리" });
+    const ringButton = (page, label) => page.locator("#ring-actions").getByRole("button", { name: label, exact: true });
+    const pick = (page, id) => page.evaluate((target) => window.__game.game.pick(target), id);
+
+    // The four bodies under the ladle: a and c on the desktop's side, b and d on the phone's.
+    for (const [n, body] of ["a", "b", "c", "d"].entries()) {
+      const stool = n % 2 ? phoneStool + 1 : deskStool - 1;
+      const bot = await joinBot(base, code, `손님 ${body}`, n);
+      bots.push(bot);
+      await bot.sit(stool);
+      bot.act("order");
+      for (const page of pages) await glanceTo(page, n % 2 ? "right" : "left");
+      await Promise.all(pages.map((page) => holdAtMark(page, "rap", bot.id, 1)));
+      for (const page of pages) await plain(page, `rap-${body}-hit`);
+      await letGo(pages);
+      if (n === 0) {
+        await until(desk, (id) => window.__game.game.playing.staged.findLast((item) => item.play === "rap" && item.id === id).marks.length >= 3, bot.id, {
+          what: "별",
+        });
+        await sleep(450);
+        for (const page of pages) await shot(page, `rap-${body}-stars`);
+      }
+      await sleep(3200);
+      bot.leave();
+      bots.pop();
+      await until(desk, (id) => !window.__game.state.guests.some((guest) => guest.id === id), bot.id, { what: "손님이 떠남" });
+    }
+
+    // The two at the counter are served and rapped themselves: the ladle from under it.
+    for (const page of pages) await act(page, "glance");
+    await choose(desk, "miso");
+    await act(desk, "order");
+    await choose(phone, "shoyu");
+    await act(phone, "order");
+    for (const page of pages)
+      await until(page, () => window.__game.state.me.visit.phase === "served", null, { what: "라멘 나옴", timeout: 90000 });
+    await Promise.all(pages.map((page) => holdAtMark(page, "rap", phone.guestId, 1)));
+    await plain(phone, "rapped-own-view");
+    await plain(desk, "rapped-neighbour-closeup");
+    await letGo(pages);
+    await until(desk, (id) => window.__game.game.playing.staged.findLast((item) => item.play === "rap" && item.id === id)?.marks.length >= 3, desk.guestId, {
+      what: "두 손님 모두 국자를 맞음",
+      timeout: 90000,
+    });
+    await sleep(3000);
+
+    // 토핑 뺏어 먹기 and 사장님한테 이르기.
+    await glanceTo(desk, "right");
+    await pick(desk, phone.guestId);
+    await ringOpen(desk);
+    await sleep(200);
+    await shot(desk, "steal-ring");
+    await ringButton(desk, "토핑 뺏기").click();
+    await until(phone, (id) => window.__game.game.playing.staged.some((item) => item.play === "steal" && item.id === id), desk.guestId, { what: "뺏어 먹기" });
+    await sleep(430);
+    await shot(phone, "steal-leaving-bowl");
+    await until(phone, () => !document.getElementById("ask").hidden, null, { what: "이르기 알림" });
+    await sleep(900);
+    await shot(phone, "tell-prompt");
+    await glanceTo(phone, "left");
+    // The owner sets off the moment he is told, so the pages are set to hold before the telling.
+    const struck = Promise.all(pages.map((page) => holdAtMark(page, "rap", desk.guestId, 1)));
+    await phone.locator("#ask-yes").tap();
+    await struck;
+    await plain(phone, "thief-rapped");
+    await plain(desk, "thief-own-view");
+    await letGo(pages);
+    await sleep(4000);
+
+    // The cart fills. The desktop's guest gives up the stool, joins the line and heckles.
+    await act(desk, "stand");
+    await until(desk, () => window.__game.state.me.stool === null && window.__game.state.camera === "follow", null, { what: "일어서기" });
+    const filling = await joinBots(base, code, 5, "손님");
+    bots.push(...filling);
+    for (const [n, stool] of [0, 1, deskStool, 4, 5].entries()) await filling[n].sit(stool);
+    const spot = lineSpot(0);
+    await place(desk, spot.x, spot.z);
+    await desk.evaluate(() => window.__game.game.director.faceAlong(Math.PI + 0.5));
+    await press(desk, barButton(desk, "줄 서기"));
+    await until(desk, () => window.__game.state.waiting.includes(window.__game.state.me.id), null, { what: "줄 서기" });
+    await settle(desk);
+    await pick(desk, phone.guestId);
+    await ringOpen(desk);
+    await sleep(200);
+    await shot(desk, "line-ring");
+    await ringButton(desk, "재촉하기").click();
+    await desk.locator("#ring-actions.picks").waitFor();
+    await sleep(200);
+    await shot(desk, "heckle-lines");
+    const shouted = holdAtMark(desk, "heckle", desk.guestId, 1);
+    await ringButton(desk, "빨리 먹고 나와!!!").click();
+    await shouted;
+    await sleep(120);
+    await plain(desk, "heckle-shout");
+    await hold(desk, false);
+    await sleep(500);
+    await shot(phone, "heckled-own-view");
+    for (const line of [1, 2]) {
+      await sleep(3300);
+      await desk.evaluate(([id, said]) => window.__game.game.play("heckle", id, said), [phone.guestId, line]);
+    }
+    await until(desk, (id) => window.__game.game.playing.staged.some((item) => item.play === "scold" && item.id === id), desk.guestId, { what: "꾸중" });
+    await sleep(1100);
+    await shot(desk, "scolded");
+    await sleep(2500);
+
+    // 의자 흔들기, from behind the phone guest's stool.
+    await place(desk, [-1.75, -1.05, -0.35, 0.35, 1.05, 1.75][phoneStool] + 0.55, 1.15 + 0.75);
+    await desk.evaluate(() => window.__game.game.director.faceAlong(Math.PI - 0.6));
+    await settle(desk);
+    await pick(desk, phone.guestId);
+    await ringOpen(desk);
+    await sleep(200);
+    await shot(desk, "behind-ring");
+    await ringButton(desk, "의자 흔들기").click();
+    await until(desk, (id) => window.__game.game.playing.staged.some((item) => item.play === "shake" && item.id === id), desk.guestId, { what: "의자 흔들기" });
+    await sleep(140);
+    await shot(desk, "shake-first-swing");
+    await sleep(170);
+    await shot(phone, "shaken-own-view");
+    await sleep(60);
+    await shot(desk, "shake-second-swing");
+    await sleep(2500);
+
+    // The phone's guest in the line: the choice of lines on a 390 px screen. The stool it leaves is
+    // kept for the desktop's guest, who waits first, so the cart stays full.
+    await act(phone, "stand");
+    await until(phone, () => window.__game.state.me.stool === null && window.__game.state.camera === "follow", null, { what: "일어서기" });
+    const next = lineSpot(1);
+    await place(phone, next.x, next.z);
+    await phone.evaluate(() => window.__game.game.director.faceAlong(Math.PI + 0.5));
+    await press(phone, barButton(phone, "줄 서기"));
+    await until(phone, () => window.__game.state.waiting.includes(window.__game.state.me.id), null, { what: "줄 서기" });
+    await settle(phone);
+    await pick(phone, filling[3].id);
+    await ringOpen(phone);
+    await sleep(200);
+    await shot(phone, "line-ring");
+    await press(phone, ringButton(phone, "재촉하기"));
+    await phone.locator("#ring-actions.picks").waitFor();
+    await sleep(200);
+    await shot(phone, "heckle-lines");
+    const called = holdAtMark(phone, "heckle", phone.guestId, 1);
+    await press(phone, ringButton(phone, "뒤에 줄 있어요!!!"));
+    await called;
+    await sleep(120);
+    await plain(phone, "heckle-shout");
+    await hold(phone, false);
+    for (const page of pages) await page.context().close();
+  } finally {
+    for (const bot of bots) bot.leave();
+    own.child.kill();
+  }
+}
+
 /** A page's scene from any point, without its HUD and name tags: the frame loop is held while the camera is away. */
 async function freeShot(page, name, cam, at, fov = 45) {
   const data = await page.evaluate(
@@ -1488,6 +1693,7 @@ try {
   if (runs.includes("alley")) await alley();
   if (runs.includes("line")) await line();
   if (runs.includes("play")) await play();
+  if (runs.includes("ladle")) await ladle();
   for (const sky of ["rain", "snow"])
     if (runs.includes("around") || runs.includes(`around-${sky}`)) await around(sky);
   for (const run of runs) {

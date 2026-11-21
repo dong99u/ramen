@@ -11,7 +11,7 @@ const BODY_LABEL = { a: "하나", b: "두리", c: "세나", d: "네오" };
 const STORE = "ramen-guest";
 const CALM_STORE = "ramen-calm";
 /** Pixels from a picked guest to the middle of each button of the ring, and the degrees between two buttons. */
-const RING = { radius: 96, step: 46, edge: 12 };
+const RING = { radius: 96, step: 46, edge: 12, picks: 300 };
 const KEY_HINT = {
   Enter: "Enter",
   NumpadEnter: "Enter",
@@ -25,6 +25,9 @@ const KEY_HINT = {
   ArrowLeft: "←",
   ArrowRight: "→",
 };
+
+/** The words on the prompt's two buttons when what is asked names none of its own. */
+const ASK = { yes: "받기", no: "거절" };
 
 /** Enter talks when the action bar has no use for it; T always does. */
 const TALK_KEYS = ["Enter", "NumpadEnter", "KeyT"];
@@ -60,11 +63,12 @@ function readStored() {
  *
  * 놀이: the emote row, the ring around a picked guest and the request prompt
  * are drawn from what the play registry offers ({ kind, label, icon, off }),
- * so this file knows no kind. `onPlay(kind, guestId)` is a press on one of
- * them (guestId null from the emote row; a button that is `off` reports its
- * press too, so the guest can be told why), `onAnswer(n, yes)` the answer to
- * request `n`, `onCalm(on)` the 장난 받지 않기 switch, `onRingClose()` anything
- * that puts the ring away.
+ * so this file knows no kind. `onPlay(kind, guestId, pick)` is a press on one
+ * of them (guestId null from the emote row; `pick` the number of the choice
+ * of a kind that has several; a button that is `off` reports its press too,
+ * so the guest can be told why), `onAnswer(n, yes)` the answer to the prompt
+ * `n`, `onCalm(on)` the 장난 받지 않기 switch, `onRingClose()` anything that
+ * puts the ring away.
  */
 export function createHud({
   onStart,
@@ -372,34 +376,48 @@ export function createHud({
 
   let ringKey = "";
   let ringOf = null;
+  /** The kind of the ring whose choices are up in place of the ring's buttons, or null. */
+  let ringPicks = null;
+  let ringActions = [];
   /**
    * The ring of actions for a picked guest, or null for none.
    * { id, name, x, y, actions }: x, y are the guest's place on the canvas in
    * CSS pixels. On a wide screen the buttons stand on an arc beside the guest
    * and follow them; on a narrow one they are a row above the action bar,
-   * clear of the stick.
+   * clear of the stick. A kind with `picks` opens them when it is pressed: a
+   * short list of what to say, in the ring's place.
    */
   function setRing(model) {
     const el = $("ring");
     if (!model) {
       if (ringOf === null) return;
       ringOf = null;
+      ringPicks = null;
       ringKey = "";
       if (el.contains(document.activeElement)) focusWorld();
       el.hidden = true;
       return;
     }
-    const key = model.id + model.name + offerKey(model.actions);
+    if (model.id !== ringOf) ringPicks = null;
+    const choosing = model.actions.find((offer) => offer.kind === ringPicks && offer.picks && !offer.off) ?? null;
+    if (!choosing) ringPicks = null;
+    const key = model.id + model.name + offerKey(model.actions) + (ringPicks ?? "");
     if (key !== ringKey) {
       ringKey = key;
       ringOf = model.id;
+      ringActions = model.actions;
       $("ring-name").textContent = `${model.name || "손님"} 님`;
       const count = model.actions.length;
       const step = Math.min(RING.step, 360 / Math.max(1, count));
-      $("ring-actions").innerHTML = model.actions.map(playButton).join("");
-      [...$("ring-actions").children].forEach((button, i) =>
-        button.style.setProperty("--a", `${90 + (i - (count - 1) / 2) * step}deg`),
-      );
+      $("ring-actions").classList.toggle("picks", Boolean(choosing));
+      $("ring-actions").innerHTML = choosing
+        ? choosing.picks.map((label, i) => `<button type="button" data-play="${choosing.kind}" data-pick="${i}"></button>`).join("")
+        : model.actions.map(playButton).join("");
+      [...$("ring-actions").children].forEach((button, i) => {
+        // The choices are sentences of the game's own, set as text all the same.
+        if (choosing) button.textContent = choosing.picks[i];
+        else button.style.setProperty("--a", `${90 + (i - (count - 1) / 2) * step}deg`);
+      });
       el.hidden = false;
     }
     const frame = game.getBoundingClientRect();
@@ -410,13 +428,18 @@ export function createHud({
     }
     const reach = RING.radius + 40 + RING.edge;
     const floor = $("bar").hidden ? frame.height : $("bar").getBoundingClientRect().top - frame.top;
-    const x = Math.min(frame.width - reach, Math.max(reach, model.x));
+    const x = Math.min(frame.width - (choosing ? RING.picks : reach), Math.max(reach, model.x));
     const y = Math.min(floor - reach, Math.max(reach + 48, model.y));
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
   $("ring-actions").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-play]");
-    if (button && ringOf !== null) onPlay(button.dataset.play, ringOf);
+    if (!button || ringOf === null) return;
+    const kind = button.dataset.play;
+    const offer = ringActions.find((item) => item.kind === kind);
+    if (button.dataset.pick !== undefined) onPlay(kind, ringOf, Number(button.dataset.pick));
+    else if (offer?.picks && !offer.off) ringPicks = kind;
+    else onPlay(kind, ringOf);
   });
 
   /**
@@ -438,9 +461,10 @@ export function createHud({
 
   let askN = null;
   /**
-   * The request prompt, or null for none: { n, line, seconds }. It takes the
-   * place of the bar's own text, so the bar grows by no more than a line and
-   * nothing new lies over the scene.
+   * The one prompt, or null for none: { n, line, seconds, yes, no }. `yes`
+   * and `no` are the words of its two buttons, 받기 and 거절 when it names
+   * none. It takes the place of the bar's own text, so the bar grows by no
+   * more than a line and nothing new lies over the scene.
    */
   function setAsk(model) {
     const shown = Boolean(model);
@@ -452,6 +476,8 @@ export function createHud({
     askN = model?.n ?? null;
     if (!model) return;
     if ($("ask-line").textContent !== model.line) $("ask-line").textContent = model.line;
+    for (const [id, label] of [["ask-yes-label", model.yes ?? ASK.yes], ["ask-no-label", model.no ?? ASK.no]])
+      if ($(id).textContent !== label) $(id).textContent = label;
     const left = counted(Math.max(0, model.seconds));
     if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
   }

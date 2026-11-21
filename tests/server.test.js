@@ -167,13 +167,13 @@ test("server.js: ROOM_RULES로 캔이 식는 시간과 고양이가 머무는 �
   });
   const port = (await server.line(/localhost/)).match(/:(\d+)$/)[1];
   const guest = join_(`ws://127.0.0.1:${port}/room?room=lane`, "server-test-token-04");
-  const { rules } = await guest.until("welcome");
+  const { rules, plays } = await guest.until("welcome");
   assert.deepEqual(
     { canMs: rules.canMs, catMs: rules.catMs, cat: rules.cat },
     { canMs: 5000, catMs: 20000, cat: 2 },
     "화면은 환영 인사의 규칙으로 같은 고양이를 계산한다",
   );
-  assert.ok(["can", "drink", "cheers", "bench", "pet", "photo"].every((kind) => rules.kinds.includes(kind)));
+  assert.ok(["can", "drink", "cheers", "bench", "pet", "photo"].every((kind) => plays.includes(kind)));
   guest.ws.close();
 });
 

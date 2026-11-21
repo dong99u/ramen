@@ -17,8 +17,9 @@ export default {
   label: "벤치에 앉기",
   icon: "bench",
   offer: "place",
+  clips: { guest: ["sit_bench"] },
   did: "벤치에 앉았어요.",
-  available: (view, target, pick) => allowed("bench", view, null, pick),
+  available: (view, target, pick) => allowed("bench", view, null, { pick }),
   spots(view) {
     const shared = view.cart?.guests?.some((guest) => guest.bench != null) ?? false;
     return bench.seats.map((seat, pick) => ({
@@ -28,7 +29,7 @@ export default {
       stand: { x: seat.approach[0], z: seat.approach[2], yaw: seat.yaw },
       status: shared ? "벤치에 한 자리가 비어 있어요." : "벤치가 비어 있어요.",
       detail: "앉아서 쉬어 가세요. 줄을 서 있어도 순서는 그대로예요.",
-      off: allowed("bench", view, null, pick),
+      off: allowed("bench", view, null, { pick }),
     }));
   },
   /** What the bar reads while the guest sits there and has nothing more pressing. */

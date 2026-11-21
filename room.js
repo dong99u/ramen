@@ -3,6 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
 import {
   createRoom,
+  keepsake,
   openStools,
   reduce,
   snapshot,
@@ -18,6 +19,7 @@ import {
   poseTime,
   randomText,
   roomPath,
+  sendable,
   tickHz,
   toClient,
 } from "./shared/protocol.js";
@@ -335,6 +337,7 @@ export function attachRoom(server, options = {}) {
         id: seat.id,
         room: seat.hall.code,
         rules: seat.hall.core.rules,
+        plays: sendable(seat.hall.core.plays),
         state: snapshot(seat.hall.core),
         alley: seat.hall.alley,
         ...detail,
@@ -411,6 +414,8 @@ export function attachRoom(server, options = {}) {
     )
       return resume(conn, known);
     const hall = known?.hall ?? pickHall(conn.code);
+    // The guest goes out and comes in again with the visit their page has; what else the room knew of them goes with them.
+    const kept = known ? keepsake(hall.core, known.id) : null;
     if (known) retire(known);
     const id = msg.id && !guestIds.has(msg.id) ? msg.id : randomText(10);
     const seat = {
@@ -425,7 +430,7 @@ export function attachRoom(server, options = {}) {
     seats.set(seat.token, seat);
     guestIds.add(id);
     conn.seat = seat;
-    settleIn(seat, inputFor.hello(msg, id), {
+    settleIn(seat, { ...inputFor.hello(msg, id), ...(kept ? { kept } : null) }, {
       resumed: false,
       moved: conn.code !== null && conn.code !== hall.code,
     });

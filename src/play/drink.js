@@ -17,8 +17,9 @@ export default {
   icon: "drink",
   offer: "emote",
   handy: true,
+  clips: { guest: ["drink", "drink_seated"] },
   did: "따뜻한 캔을 한 모금 마셨어요.",
-  hidden: (view) => view.me?.hold !== "can",
+  shown: (view) => view.me?.hold === "can",
   available: (view) => allowed("drink", view),
   stage(ctx, event) {
     if (!ctx.perform(event.id, ctx.seated(event.id) ? "drink_seated" : "drink", { mouth: 0.3 })) return;

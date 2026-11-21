@@ -146,13 +146,14 @@ const FinalShader = {
  * with true when the browser takes the GL context away and with false once
  * three.js has it back.
  */
-export function createEngine(canvas, { onContext } = {}) {
+export function createEngine(canvas, { onContext, keepFrame = false } = {}) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
     alpha: false,
     stencil: false,
     powerPreference: "high-performance",
+    preserveDrawingBuffer: keepFrame,
   });
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;

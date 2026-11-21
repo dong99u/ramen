@@ -11,7 +11,9 @@ export default {
   label: "식은 캔",
   icon: "can",
   offer: "auto",
-  available: () => null,
+  clips: {},
+  /** Read out to the guest whose can it was; nobody else is told. */
+  line: (event, { myId }) => (event.id === myId ? COLD : null),
   stage(ctx, event) {
     if (event.id === ctx.me) ctx.toast(COLD);
   },

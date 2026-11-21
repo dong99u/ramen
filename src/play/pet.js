@@ -49,6 +49,8 @@ export default {
   label: "쓰다듬기",
   icon: "cat",
   offer: "place",
+  clips: { guest: [CROUCH.enter, CROUCH.clip, CROUCH.leave] },
+  props: ["cat", "fx_heart"],
   did: "고양이를 쓰다듬었어요.",
   available: free,
   spots(view) {

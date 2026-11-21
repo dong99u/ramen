@@ -107,6 +107,7 @@ export default {
   icon: "camera",
   offer: "tool",
   key: "P",
+  clips: {},
   did: "사진을 찍어요.",
   available: (view) => allowed("photo", view),
   stage(ctx, event) {
