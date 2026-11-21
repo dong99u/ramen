@@ -2,6 +2,7 @@ import contract from "./contract.json" with { type: "json" };
 import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
+import { presetIds } from "./fireworks.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
@@ -280,6 +281,11 @@ const parsers = {
     return ok({ type: "note", board: raw.board, text, tint: raw.tint ?? 0 });
   },
 
+  /** 불꽃놀이: one firework of a preset, launched in the show that is on. */
+  firework(raw) {
+    return presetIds.includes(raw.preset) ? ok({ type: "firework", preset: raw.preset }) : bad("preset");
+  },
+
   /** 금붕어 뜨기: what one round caught, by kind, and how long it lasted. The room judges whether it could be. */
   goldfish(raw) {
     const caught = readCatch(raw.caught);
@@ -476,6 +482,8 @@ export const toClient = {
   /** A note was put up on a board of the alley, or taken down: told to every cart, since the boards are the alley's. */
   note: (note) => ({ type: "note", note }),
   unnote: (id) => ({ type: "unnote", id }),
+  /** 불꽃놀이: a guest's firework, told to every cart, with the show's tally after it ({ tag, n } rows). */
+  firework: (launch, rows) => ({ type: "firework", launch, rows }),
   /** A festival game's standings tonight changed (alley.js `score`): told to every cart. */
   board: (game, standings) => ({ type: "board", game, standings }),
   error: (code) => ({ type: "error", code }),
@@ -526,6 +534,7 @@ export const toServer = {
   /** `{ cart: 2 }` for that cart of the chain, `{ open: true }` for one with a stool to sit on. */
   go: ({ cart, open }) => (open ? { type: "go", open: true } : { type: "go", cart }),
   note: (board, text, tint = 0) => ({ type: "note", board, text, tint }),
+  firework: (preset) => ({ type: "firework", preset }),
   goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),

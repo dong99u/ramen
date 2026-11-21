@@ -332,7 +332,7 @@ test("서버: 판정한 결과는 소속의 오늘 밤 기록이 되고, 모든 
   const neighbour = guest("gold-a", { name: "옆 손님" });
   const elsewhere = guest("gold-b", { name: "다른 포장마차" });
   await Promise.all([player.ready(), neighbour.ready(), elsewhere.ready()]);
-  assert.deepEqual((await (await http("/festival")).json()).leaderboards, {});
+  assert.equal((await (await http("/festival")).json()).leaderboards.goldfish, undefined);
 
   const start = await player.begin();
   assert.equal(start.event.kind, "played");
@@ -371,7 +371,7 @@ test("서버: 말이 안 되는 결과는 거절하고 손님을 일으키며 �
   const refused = await cheat.after(from, event("refused"));
   assert.deepEqual([refused.event.action, refused.event.reason], ["goldfish", "clock"]);
   await cheat.until(() => cheat.me()?.scoop === undefined, "거절 뒤에도 일어섬");
-  assert.deepEqual((await (await http("/festival")).json()).leaderboards, {});
+  assert.equal((await (await http("/festival")).json()).leaderboards.goldfish, undefined);
 
   await plain.begin();
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -379,7 +379,7 @@ test("서버: 말이 안 되는 결과는 거절하고 손님을 일으키며 �
   plain.send({ type: "goldfish", caught: { black: 1 }, ms: 100 });
   const scooped = await plain.after(mark, event("scooped"));
   assert.deepEqual([scooped.event.fish, scooped.event.rank], [1, null]);
-  assert.deepEqual((await (await http("/festival")).json()).leaderboards, {}, "소속이 없으면 순위에 없다");
+  assert.equal((await (await http("/festival")).json()).leaderboards.goldfish, undefined, "소속이 없으면 순위에 없다");
 });
 
 test("서버: 한 손님은 20초에 한 판이고, 그 한도는 주소가 아니라 손님마다 따로다", async (t) => {

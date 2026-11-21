@@ -15,6 +15,7 @@ export const EXPOSURE_KEY = {
   seat: 0.056,
   glance: 0.047,
   bowl: 0.045,
+  sky: 0.05,
 };
 export const EXPOSURE_RANGE = [0.08, 2.6];
 

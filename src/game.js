@@ -17,6 +17,7 @@ import { createEnvironment } from "./engine/environment.js";
 import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
 import { createFestival } from "./festival/index.js";
+import { createFireworks } from "./festival/fireworks.js";
 import { readFestAct } from "./festival/places.js";
 import { barWith, readPlayAct } from "./play/bar.js";
 import { createFx } from "./play/fx.js";
@@ -390,6 +391,20 @@ export function createGame({
     play: (kind) => doPlay(kind),
     serverNow,
     sound: (key, how) => audio.play(key, { priority: 3, ...how }),
+  });
+  /** 불꽃놀이: the shows over the alley and a guest's own firework (festival/fireworks.js). */
+  const fireworks = createFireworks({
+    scene,
+    hud,
+    audio,
+    quality,
+    camera,
+    moon: environment.moon,
+    serverNow,
+    address: festivalAddress,
+    track,
+    client: () => client,
+    me,
   });
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
@@ -1583,6 +1598,7 @@ export function createGame({
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url, calm, aff });
     festival.connect(client);
+    fireworks.connect(client);
     client.on("status", (next) => {
       if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
@@ -1760,6 +1776,7 @@ export function createGame({
       me: mine,
       glance: Boolean(glance),
       eating: Boolean(mine && actors.get(mine.id)?.eating),
+      sky: fireworks.skyward,
     });
     tickMeal(dt, mine);
     const headGap = camera.position.distanceTo(sceneView.head);
@@ -1867,6 +1884,7 @@ export function createGame({
       sceneView.sip = focusActor.sipLift();
     }
     sceneView.moving = Boolean(mine && loco.pose.moving);
+    sceneView.seated = Boolean(seated);
     sceneView.running = Boolean(mine && loco.pose.running);
     if (seated) {
       sceneView.seat = world.seats[mine.stool];
@@ -1890,6 +1908,7 @@ export function createGame({
 
     const focus = sceneView.avatar.position;
     followSky(dt);
+    fireworks.update({ seated, started: local.started, moving: sceneView.moving });
     world.update(dt, t, focus, mode === "bowl" ? sceneView.bowl : null);
     materials.update(dt, t);
     weather.update(dt, t);
@@ -2163,6 +2182,7 @@ export function createGame({
       return mounted?.describe() ?? {};
     },
     festival,
+    fireworks,
     splashes,
     props,
     fx,
@@ -2228,6 +2248,7 @@ export function createGame({
       window.removeEventListener("blur", offSpace);
       mounted?.dispose();
       festival.dispose();
+      fireworks.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();
       bowls.dispose();

@@ -68,6 +68,15 @@ const BOWL = {
   wide: { eye: 1.285, forward: 0.345, aim: 0.105, fov: 41, sip: 1.18 },
   tall: { eye: 1.39, forward: 0.265, aim: 0.125, fov: 56, sip: 1.18 },
 };
+/**
+ * 하늘 보기: the guest looks up the strip of sky over the alley at the show.
+ * From a stool the view leans out past the eave (`out` metres beyond the
+ * canopy's front), so the noren and the roof are behind it; on foot it is the
+ * guest's own eyes, never under the roof. It aims at `aim`, its x following
+ * the guest by `follow`, at least `ahead` metres down the alley. Fields of
+ * view on a wide and a tall screen, and how far up the head tilts for the others.
+ */
+const SKY = { eye: 1.3, out: 0.35, aim: [0, 27, 30], follow: 0.3, ahead: 10, fov: 70, tallFov: 84, tilt: 0.6 };
 /** Z the neighbour view aims at: between the faces and the bowls on a tall screen. */
 const GLANCE_AIM_Z = { wide: W.stoolZ - 0.24, tall: W.stoolZ - 0.43 };
 const LOOK_SPEED = 0.0052;
@@ -343,6 +352,17 @@ export function createDirector({ engine, world }) {
     peek(dt, scene, 0.7, 0.75, 0.1);
   }
 
+  function skyShot(dt, scene) {
+    if (scene.seated) shot.position.set(scene.seat.position.x, SKY.eye, W.canopy.maxZ + SKY.out);
+    else {
+      shot.position.copy(scene.head);
+      if (Math.abs(shot.position.x) < W.canopy.maxX) shot.position.z = Math.max(shot.position.z, W.canopy.maxZ + SKY.out);
+    }
+    shot.target.set(shot.position.x * SKY.follow + SKY.aim[0], SKY.aim[1], Math.max(SKY.aim[2], shot.position.z + SKY.ahead));
+    shot.fov = portrait() ? SKY.tallFov : SKY.fov;
+    peek(dt, scene, 0.9, 0.3, 0.4);
+  }
+
   function glance(dt, scene) {
     const tall = portrait();
     const side = scene.glanceSide;
@@ -370,10 +390,10 @@ export function createDirector({ engine, world }) {
    * back to level, so there only the turn to the side counts.
    */
   function readLook(scene) {
-    looking = scene.mode === "seat" || scene.mode === "bowl" || scene.mode === "glance";
+    looking = scene.mode === "seat" || scene.mode === "bowl" || scene.mode === "glance" || scene.mode === "sky";
     if (!looking) return;
     look.yaw = peekYaw;
-    look.pitch = scene.mode === "bowl" ? 0 : -peekPitch;
+    look.pitch = scene.mode === "bowl" ? 0 : scene.mode === "sky" ? -SKY.tilt - peekPitch : -peekPitch;
     if (scene.mode !== "glance") return;
     const anchor = scene.seat;
     const bearing =
@@ -387,6 +407,7 @@ export function createDirector({ engine, world }) {
     else if (scene.mode === "seat") seat(dt, scene);
     else if (scene.mode === "bowl") bowl(dt, t, scene);
     else if (scene.mode === "glance") glance(dt, scene);
+    else if (scene.mode === "sky") skyShot(dt, scene);
   }
 
   return {

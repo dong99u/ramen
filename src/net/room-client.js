@@ -104,6 +104,7 @@ export function connectRoom(options = {}) {
     alley: new Set(),
     note: new Set(),
     unnote: new Set(),
+    firework: new Set(),
     board: new Set(),
   };
   const tracks = new Map();
@@ -462,6 +463,8 @@ export function connectRoom(options = {}) {
     /** 후기 판과 소원 판: a note put up anywhere in the alley, or taken down. */
     note: (message) => emit("note", message.note),
     unnote: (message) => emit("unnote", message.id),
+    /** 불꽃놀이: a guest's firework anywhere in the alley, with its show's tally. */
+    firework: (message) => emit("firework", { launch: message.launch, rows: message.rows }),
     /** 반 순위: a festival game's standings tonight, { game, standings }. */
     board: (message) => emit("board", message),
     /**
@@ -696,6 +699,15 @@ export function connectRoom(options = {}) {
     note(board, text, tint = 0) {
       if (local) return refused("note", "offline", { board });
       if (!post(toServer.note(board, text, tint))) refused("note", "connecting", { board });
+    },
+    /**
+     * 불꽃놀이: one firework of `preset` in the show that is on. The room
+     * answers `launched` or `refused` (action "firework"); the firework
+     * itself comes to everyone as a `firework`. Alone there is no show to join.
+     */
+    firework(preset) {
+      if (local) return refused("firework", "offline");
+      if (!post(toServer.firework(preset))) refused("firework", "connecting");
     },
     /**
      * 금붕어 뜨기: the catch of the round this guest began at the tub, by kind,
