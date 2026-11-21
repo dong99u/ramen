@@ -27,9 +27,10 @@ export const PLAY_REFUSAL = {
   away: "잠깐 자리를 비운 손님이에요.",
   far: "조금 더 가까이 가 주세요.",
   calm: "이 손님은 조용히 드시고 싶대요.",
-  full: ({ of, play }) => {
-    if (of === "them") return "그 손님은 손에 캔을 들고 있어요.";
-    return play === "can" ? "캔은 하나씩만 들 수 있어요." : "캔을 든 손으로는 할 수 없어요.";
+  full: ({ of, play, held = "can" }) => {
+    const thing = HELD[held] ?? HELD.can;
+    if (of === "them") return `그 손님은 손에 ${thing} 들고 있어요.`;
+    return play === "can" && held === "can" ? "캔은 하나씩만 들 수 있어요." : `${thing} 든 손으로는 할 수 없어요.`;
   },
   taken: ({ play }) => TAKEN[play] ?? "누가 앉아 있는 자리예요.",
   tooSoon: "조금 쉬었다 해 주세요.",
@@ -47,6 +48,8 @@ export const PLAY_REFUSAL = {
   ahead: "줄에서 바로 앞 손님에게만 할 수 있어요.",
   queued: "줄에 서 있는 동안은 제자리를 지켜 주세요.",
   robbed: "이미 누가 하나 집어 갔어요.",
+  tray: "타코야키는 한 배씩만 들 수 있어요.",
+  cooking: "아직 굽고 있어요. 조금만 기다려 주세요.",
   none: "사장님께 이를 일이 없어요.",
   late: "이미 늦었어요.",
 };
@@ -78,7 +81,18 @@ export const KIND_REFUSAL = {
     pose: { me: "자리에서 일어나면 이를 수 없어요." },
     target: "그 손님은 벌써 갔어요.",
   },
+  takoyaki: {
+    pose: { me: "일어서서 포장마차 앞으로 가 주세요." },
+    far: "타코야키 포장마차 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 사러 갈 수 없어요. 줄 밖의 친구가 나눠 줄 수 있어요.",
+    taken: "앞 손님 타코야키를 굽는 중이에요. 잠깐만요.",
+  },
+  takoyaki_eat: { hold: { me: "타코야키가 없어요." } },
+  takoyaki_share: { hold: { me: "타코야키를 들고 있어야 나눠 줄 수 있어요." } },
 };
+
+/** What a guest has in the hand, as a full hand's sentence names it (`held` of the refusal; absent, the can). */
+const HELD = { can: "캔을", tako: "타코야키를" };
 
 /** What `target` means for a kind that is done at a place: the place is not there right now. */
 const NOT_THERE = { pet: "고양이가 지금은 손이 닿지 않아요." };
@@ -148,11 +162,16 @@ export function declinedLine(event, { myId, names }) {
   return playRefusal({ reason: event.why, of, play: event.play });
 }
 
-/** The request prompt's line: "하루 님이 하이파이브를 청해요". `ask` is the kind's own word for what is asked. */
-export const requestLine = (event, names, ask) => `${named(names, event.id)}이 ${ask} 청해요`;
+/**
+ * The request prompt's line: "하루 님이 하이파이브를 청해요". `ask` is the kind's own word for what is asked,
+ * or for a request that is no asking, `ask(who, event, names)` the whole line for "asked" and "asker".
+ */
+export const requestLine = (event, names, ask) =>
+  typeof ask === "function" ? ask("asked", event, names) : `${named(names, event.id)}이 ${ask} 청해요`;
 
 /** Told to the guest whose request is out. */
-export const requestedLine = (event, names, ask) => `${named(names, event.to)}께 ${ask} 청했어요.`;
+export const requestedLine = (event, names, ask) =>
+  typeof ask === "function" ? ask("asker", event, names) : `${named(names, event.to)}께 ${ask} 청했어요.`;
 
 /**
  * Line for the live region when a play happened. `kind` is the page's entry

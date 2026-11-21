@@ -55,14 +55,16 @@ const fromRoom = {
   // What the owner does is about the guest it is done to: the event carries their id.
   played: (event, view) => {
     if (event.by) return onMe(event);
-    const did = [
-      "played",
-      {
-        play: event.play,
-        with_other: Boolean(event.to),
-        ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
-      },
-    ];
+    const did = Object.hasOwn(fromPlay, event.play)
+      ? fromPlay[event.play](event)
+      : [
+          "played",
+          {
+            play: event.play,
+            with_other: Boolean(event.to),
+            ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
+          },
+        ];
     return asksFirst(event.play) ? [did, ended(event, "asker", "yes")] : did;
   },
   declined: (event) => ended(event, "asker", event.why),
@@ -85,6 +87,12 @@ const fromRoom = {
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
   // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
   scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
+};
+
+/** A kind of the play table that is an analytics event of its own, by kind. */
+const fromPlay = {
+  takoyaki: () => ["takoyaki_bought", {}],
+  takoyaki_share: (event) => ["takoyaki_shared", { hot: Boolean(event.hot) }],
 };
 
 /**
