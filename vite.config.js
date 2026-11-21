@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { requireTvAds } from "./scripts/check-tv-ads.mjs";
@@ -52,6 +52,15 @@ export default defineConfig({
       existsSync(root + "public/models")
         ? readdirSync(root + "public/models").filter((file) => file.endsWith(".glb"))
         : [],
+    ),
+    __MODEL_BYTES__: JSON.stringify(
+      existsSync(root + "public/models")
+        ? Object.fromEntries(
+            readdirSync(root + "public/models")
+              .filter((file) => file.endsWith(".glb"))
+              .map((file) => [file, statSync(root + "public/models/" + file).size]),
+          )
+        : {},
     ),
     __AUDIO_FILES__: JSON.stringify(
       existsSync(root + "public/audio")

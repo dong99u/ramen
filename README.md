@@ -50,7 +50,7 @@ npm run dev
 | 벤치에서 일어나기 | 걷기 | 걷기 |
 | 사진 찍기 | P | 오른쪽 위 사진기 버튼 |
 
-화질은 기기에 맞춰 자동으로 정해지고 위쪽 **화질** 버튼으로 낮음, 보통, 높음을 고를 수 있습니다. `?quality=low` 처럼 주소로도 정할 수 있습니다. 식사 중에 바꾸면 해상도, 그림자, 등불 수는 바로 바뀌고 비와 김, 표면의 결은 다음 방문부터 바뀝니다. 휴대폰을 세로로 들면 옆자리가 화면에 들어오지 않아서, 옆 손님이 라멘을 받거나 첫 입을 먹거나 인사하면 화면이 잠깐 그쪽으로 돌아갑니다.
+화질은 기기에 맞춰 자동으로 정해지고 위쪽 **화질** 버튼으로 낮음, 보통, 높음을 고를 수 있습니다. `?quality=low` 처럼 주소로도 정할 수 있습니다. 식사 중에 바꾸면 해상도, 그림자, 등불 수는 바로 바뀌고 비와 김, 표면의 결은 다음 방문부터 바뀝니다. 휴대폰에서 화질을 자동으로 두면 골목, 포장마차, 라멘을 가벼운 판으로 받아서 표면의 그림이 컴퓨터보다 조금 흐립니다. 휴대폰을 세로로 들면 옆자리가 화면에 들어오지 않아서, 옆 손님이 라멘을 받거나 첫 입을 먹거나 인사하면 화면이 잠깐 그쪽으로 돌아갑니다.
 
 ## 골목에서 생기는 일
 
@@ -120,7 +120,7 @@ npm start
 
 서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. 배포할 HEAD의 파일은 최신 `origin/main`과 같아야 합니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 이미지는 `DATA_DIR=/data`로 뜨고 배포 스크립트가 Docker 볼륨 `bambi-ramen-data`를 `/data`에 붙이므로 골목 기록은 컨테이너를 바꿔 끼워도 남습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다. 게임은 https://bambiramen.com 에 있고, 도메인은 `scripts/domain.sh <ssh 호스트> <도메인>`이 붙입니다. 인증서를 받고 nginx가 게임을 그 도메인으로 내보내며, `www`와 예전 주소 `k15f107.p.ssafy.io`는 그리로 301로 보냅니다. Cloudflare DNS는 프록시를 끈 DNS only로 둡니다. 프록시를 켜면 모든 손님이 Cloudflare 주소로 들어와 접속 제한을 함께 쓰게 됩니다.
 
-`npm run build`는 `shared/contract.json`에 적힌 모델 아홉 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
+`npm run build`는 `shared/contract.json`에 적힌 모델 아홉 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 손님과 사장님의 `_low`는 Blender 스크립트가 만들고, 골목, 포장마차, 라멘의 `_low`(`alley_low.glb`, `yatai_low.glb`, `ramen_low.glb`)는 `npm run assets:low`가 원래 모델에서 만듭니다. 그림은 한 변 512 px 이하로 줄이고, 메시는 gltfpack으로 덜어 내되 글씨가 있는 간판과 건물, 자전거처럼 가는 모양은 그대로 둡니다(`tools/make-low.mjs`의 `LOW_RECIPES`). `cwebp`가 있어야 합니다. 원래 모델을 다시 만들었다면 이것도 다시 돌려 주세요. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
 ## 광고 TV
 
