@@ -1,5 +1,5 @@
 import "./style.css";
-import { createAnalytics, wantsTracking } from "./analytics.js";
+import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
@@ -23,6 +23,7 @@ const bootAt = performance.now();
 const params = new URLSearchParams(location.search);
 const analytics = createAnalytics({
   canvas: !isPhone(),
+  team: isTeam({ search: location.search, store: () => localStorage }),
   enabled: wantsTracking({
     search: location.search,
     hostname: location.hostname,
