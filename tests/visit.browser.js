@@ -33,6 +33,7 @@
 //   RAMEN_ONLY=ladle         only 국자와 깽판, for a quick look at that part
 //   RAMEN_ONLY=join          only the cart where 국자와 깽판 meets 골목
 //   RAMEN_ONLY=festival      only 축제: the review wall, the ema board and the omikuji
+//   RAMEN_ONLY=fireworks     only 불꽃놀이: the countdown, the show, a firework each and the winner
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -96,9 +97,9 @@ const only = process.env.RAMEN_ONLY ?? null;
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
 const servers = [];
 /** A game server of our own with these rules, on a port it picks. `address()` resolves to where it listens. */
-function startServer(rules) {
+function startServer(rules, env = {}) {
   const child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules), ...env },
     stdio: ["ignore", "pipe", "inherit"],
   });
   servers.push(child);
@@ -1651,6 +1652,100 @@ async function festivalRound() {
   assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "축제: 콘솔 오류가 없어야 한다");
 }
 
+async function fireworksRound() {
+  // A show of its own, a little more than a minute off, so the chip counts down before it.
+  const start = Date.now() + 80000;
+  const showMs = 45000;
+  const base = await startServer({ ...RULES }, { FESTIVAL_SHOWS: JSON.stringify({ at: [start], ms: showMs }) }).address();
+  assert.ok(base, "불꽃놀이 서버 주소를 읽지 못했다");
+  const tail = `&weather=rain${software ? "&quality=low" : ""}`;
+  const near = "fw-" + Math.random().toString(36).slice(2, 8);
+  const far = "fw-" + Math.random().toString(36).slice(2, 8);
+  const a = await openGuest("데스크톱 A (불꽃)", desktop, { address: `${base}/?room=${near}${tail}` });
+  const b = await openGuest("데스크톱 B (불꽃)", desktop, { address: `${base}/?room=${near}${tail}` });
+  const c = await openGuest("휴대폰 C (불꽃, 다른 포장마차)", phone, { address: `${base}/?room=${far}${tail}` });
+  await Promise.all([
+    enter(a, "하루", "a", 1, { aff: ["서울", "3"] }),
+    enter(b, "동규", "c", 2, { aff: ["서울", "3"] }),
+    enter(c, "민지", "d", 3),
+  ]);
+  const fw = (page) => page.evaluate(() => window.__game.state.fireworks);
+  const pages = [a, b, c];
+  const clock = new Date(start + 9 * HOUR).toISOString().slice(11, 16);
+
+  for (const page of pages)
+    await until(page, (at) => new RegExp(`^불꽃놀이 ${at} · (\\d+분 전|곧 시작)$`).test(window.__game.state.fireworks.chip ?? ""), clock, { what: "불꽃놀이 칩" });
+  assert.equal((await fw(a)).launch, null, "시작 전에는 쏠 수 없다");
+  await shot(a, "50-fireworks-soon-desktop");
+  await shot(c, "50-fireworks-soon-phone");
+  pass(`불꽃놀이 10분 전부터 칩이 "불꽃놀이 ${clock} · N분 전"으로 센다`);
+
+  // A waits on a stool, B stands in the alley, C is in another cart.
+  const stool = 2;
+  await teleport(a, contract.world.stoolX[stool], contract.world.stoolZ + 0.7);
+  await game(a, (index) => window.__game.act("sit", { stool: index }), stool);
+  await until(a, (index) => window.__game.state.me.stool === index, stool, { what: "A 앉기" });
+  for (const page of pages)
+    await until(page, () => window.__game.state.fireworks.phase === "on" && window.__game.state.fireworks.burning > 0, null, {
+      timeout: 120000,
+      what: "불꽃놀이 시작",
+    });
+  const shows = await Promise.all(pages.map(fw));
+  assert.deepEqual(shows.map((one) => one.show.start), [start, start, start], "모든 포장마차가 같은 불꽃놀이");
+  const planned = shows.map((one) => one.planned);
+  assert.ok(Math.max(...planned) - Math.min(...planned) <= 2, `같은 순간에 같은 불꽃까지 띄운다: ${planned}`);
+  await toastSays(b, "불꽃놀이가 시작됐어요");
+  pass("불꽃놀이가 서버 시계로 모든 포장마차에서 같은 순간에 시작하고, 같은 계획의 불꽃이 뜬다");
+
+  // 하늘 보기 from the stool, then A's firework.
+  await a.locator(".fw-sky").click();
+  await until(a, () => window.__game.state.camera === "sky", null, { what: "하늘 보기" });
+  await a.locator(".fw-launch").click();
+  await until(a, () => document.getElementById("sheet").dataset.kind === "fireworks" && !document.getElementById("sheet").hidden, null, { what: "불꽃 고르기" });
+  assert.equal(await a.locator(".fw-preset").count(), 6);
+  assert.match(await a.locator("#sheet .fest-lede").innerText(), /서울 3반/);
+  await shot(a, "51-fireworks-picker-desktop");
+  await a.locator('.fw-preset[data-preset="heart"]').click();
+  await toastSays(a, "불꽃을 쏘아 올렸어요");
+  for (const page of pages)
+    await until(page, () => window.__game.state.fireworks.rows[0]?.tag === "서울 3반" && window.__game.state.fireworks.guests.length === 1, null, { what: "A의 불꽃" });
+  assert.deepEqual((await fw(a)).launch, { disabled: true, label: "한 발 쐈어요" });
+  await sleep(2200);
+  await shot(a, "52-fireworks-sky-desktop");
+  pass("자리에서 하늘 보기로 올려다보고, 고른 하트 불꽃이 소속을 달고 다른 포장마차까지 모두에게 뜨며, 한 발 뒤에는 버튼이 닫힌다");
+
+  // B from the alley with the keyboard, C on the phone without a 소속.
+  await b.locator("#world").focus();
+  await b.keyboard.press("KeyB");
+  await until(b, () => document.getElementById("sheet").dataset.kind === "fireworks" && !document.getElementById("sheet").hidden, null, { what: "B 불꽃 고르기" });
+  await b.locator('.fw-preset[data-preset="hoshi"]').click();
+  await c.locator(".fw-launch").tap();
+  await c.locator('.fw-preset[data-preset="ring"]').tap();
+  for (const page of pages)
+    await until(page, () => window.__game.state.fireworks.guests.length === 3, null, { what: "세 발" });
+  assert.deepEqual((await fw(c)).rows, [{ tag: "서울 3반", n: 2 }], "소속 없는 불꽃은 세지 않는다");
+  await c.locator(".fw-sky").tap();
+  await until(c, () => window.__game.state.camera === "sky", null, { what: "C 하늘 보기" });
+  await sleep(2000);
+  await shot(c, "52-fireworks-sky-phone");
+  pass("골목에 선 손님은 B 키로, 다른 포장마차의 휴대폰은 눌러서 한 발씩 쏘고, 소속별로 센다");
+
+  // The end: the winner on every page, and GET /festival keeps the day's tally.
+  for (const page of pages)
+    await until(page, () => window.__game.state.fireworks.chip === "이번 불꽃 1등: 서울 3반 (2발)", null, { timeout: showMs + 20000, what: "불꽃 1등" });
+  assert.equal((await state(a)).camera, "seat", "끝나면 하늘 보기를 거둔다");
+  await settle(a);
+  await settle(c);
+  await shot(a, "53-fireworks-winner-desktop");
+  await shot(c, "53-fireworks-winner-phone");
+  const board = (await (await fetch(base + "/festival")).json()).leaderboards.fireworks;
+  assert.deepEqual(board.shows.map(({ start: at, launches, rows }) => [at, launches, rows]), [[start, 3, [{ tag: "서울 3반", n: 2 }]]]);
+  pass("끝나면 모든 화면에 \"이번 불꽃 1등: 서울 3반 (2발)\"이 뜨고, GET /festival에 오늘의 집계가 남는다");
+
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "불꽃놀이: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "불꽃놀이: 콘솔 오류가 없어야 한다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -1659,13 +1754,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -3865,6 +3960,9 @@ try {
     // 13. 축제, on a fourth server.
     for (const page of guests.splice(0)) await page.context().close();
     await festivalRound();
+    // 14. 불꽃놀이, on a fifth server with a show scheduled a minute ahead.
+    for (const page of guests.splice(0)) await page.context().close();
+    await fireworksRound();
   }
 } finally {
   await finish();
