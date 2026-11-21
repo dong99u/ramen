@@ -46,14 +46,15 @@ import {
   greetingFor,
   hushed,
   leftBowl,
-  lineBadge,
   lineOf,
   lineSpot,
+  nameBadge,
   ownerVoice,
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
+import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -89,6 +90,8 @@ const TEXTURE_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  */
 const OWN_BODY = { hideWithin: 0.85, showBeyond: 0.5 };
 const BITE_ANSWER_MS = 700;
+/** Seconds from a bowl's last bite to its stamp card: the sip is down and the sigh is out. */
+const STAMP_AFTER = 3.6;
 /** A free stool within this many metres of the tap's line is the stool tapped. */
 const STOOL_REACH = 0.34;
 /** Metres beyond which a picked guest is too far to do anything with, so the ring closes. */
@@ -193,6 +196,20 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
    * `pressed`: the pointer whose long press was already taken as a press.
    */
   const meal = { servedAt: new Map(), blown: 0, blow: null, space: false, pressed: null };
+  /**
+   * 단골 도장 (src/regular.js): this browser's record, and what it remembered
+   * when the visit began (`memory`: visits with this one counted and the dish
+   * of an earlier visit), which the owner's line on sitting down reads once a
+   * visit (`greeted`).
+   */
+  const regular = { record: null, memory: null, greeted: false };
+  const storage = () => {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -1325,6 +1342,11 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       meal.blown = 0;
       meal.blow = null;
     }
+    if (event.kind === "sat" && mine && !regular.greeted && regular.memory) {
+      regular.greeted = true;
+      owner.speak("regular", { id: event.id, ...regular.memory });
+    }
+    if (event.kind === "finished" && mine && regular.record) stamp(event);
     if ((event.kind === "sat" || event.kind === "stood") && actor)
       audio.play("stool", {
         at: mine ? null : actor.rig.object.position.clone().setY(0.4),
@@ -1344,7 +1366,31 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (event.kind === "left") names.delete(event.id);
   }
 
+  /** 단골 도장: a bowl finished. The card slides in once the last sip is down, with its stamp; a full card earns the ★. */
+  function stamp(event) {
+    const result = ate(regular.record, event.dish, Date.now());
+    regular.record = result.record;
+    saveRegular(storage(), result.record);
+    const card = stampCard(result.record, result.stamped, event.dish);
+    timeline.push({
+      at: frameTime + STAMP_AFTER,
+      run: () => {
+        hud.showStamps(card);
+        hud.announce(card.caption);
+        if (!result.filled) return;
+        owner.speak("stampFull", { id: event.id });
+        client?.star?.();
+      },
+    });
+  }
+
   function start({ name, look, room, url, calm = false }) {
+    const begun = visit(loadRegular(storage()), Date.now());
+    regular.record = begun.record;
+    regular.memory = { visits: begun.record.visits, lastDish: begun.record.lastDish };
+    regular.greeted = false;
+    saveRegular(storage(), regular.record);
+    if (isFull(regular.record)) look = { ...look, star: true };
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url, calm });
     client.on("status", (next) => {
@@ -1525,7 +1571,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         lookTarget,
         hideTag: Boolean(guest.preview),
         hideLift: own && mode !== "bowl",
-        badge: lineBadge(snapshot, guest.id),
+        badge: nameBadge(snapshot, guest),
       });
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
@@ -1916,6 +1962,10 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     },
     get local() {
       return local;
+    },
+    /** 단골 도장: this browser's record as it stands. */
+    get regular() {
+      return regular.record;
     },
     /** 먹는 순간의 리듬 of this guest's own bowl: its heat, band and whether a blow is on. */
     get meal() {

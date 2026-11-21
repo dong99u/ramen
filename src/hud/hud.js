@@ -162,6 +162,37 @@ export function createHud({
     node.className = `show ${tone}`.trim();
   }
 
+  let stampTimer;
+  /**
+   * 단골 도장: the card slides in with a slot per dish (src/regular.js
+   * `stampCard`), the stamp that just landed thuds down, and it slides out
+   * again by itself or at a tap.
+   */
+  function showStamps(card) {
+    const node = $("stamps");
+    $("stamp-slots").innerHTML = card.slots
+      .map(
+        (slot) =>
+          `<li class="${slot.stamped ? "stamped" : ""}${slot.fresh ? " fresh" : ""}"><span class="seal" aria-hidden="true">${slot.stamped ? "밤비" : ""}</span><span class="dish">${slot.label}</span></li>`,
+      )
+      .join("");
+    $("stamp-caption").textContent = card.caption;
+    node.classList.toggle("full", card.full);
+    node.hidden = false;
+    node.classList.remove("in");
+    void node.offsetWidth;
+    node.classList.add("in");
+    clearTimeout(stampTimer);
+    stampTimer = setTimeout(hideStamps, 7000);
+  }
+  function hideStamps() {
+    clearTimeout(stampTimer);
+    const node = $("stamps");
+    node.classList.remove("in");
+    stampTimer = setTimeout(() => (node.hidden = true), 450);
+  }
+  $("stamps").addEventListener("click", hideStamps);
+
   game.addEventListener("click", (event) => {
     if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
   });
@@ -723,6 +754,8 @@ export function createHud({
     },
     toast,
     pop,
+    showStamps,
+    hideStamps,
     setBar,
     setEmotes,
     setRing,

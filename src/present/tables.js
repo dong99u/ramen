@@ -2,13 +2,14 @@
 // room snapshot and its events through the functions in this file. Nothing
 // here keeps state, so the same snapshot always draws the same cart.
 //
-// Guest  { id, name, look:{body,scarf}, x, z, yaw, moving, stool, visit:{phase,dish,remaining} }
+// Guest  { id, name, look:{body,scarf,star?}, x, z, yaw, moving, stool, visit:{phase,dish,remaining} }
 // Owner  { mode, guestId, dish, until }
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
 import { dishById, fullBowl } from "../../shared/dishes.js";
 import { playLine } from "../play/index.js";
 import { answerRefusal, playRefusal } from "../play/words.js";
+import { FULL_LINE, regularLine } from "../regular.js";
 
 const clips = contract.clips;
 
@@ -252,6 +253,9 @@ export const OWNER_LINE = {
   goodbye: () => "감사합니다, 또 오세요!",
   clearing: () => "치워 드릴게요.",
   news: ownerNews,
+  // 단골 도장 (src/regular.js): said by this page to its own guest, in turn with his other lines.
+  regular: regularLine,
+  stampFull: () => FULL_LINE,
 };
 
 /**
@@ -561,6 +565,12 @@ export function lineBadge(state, id) {
   if (place) return String(place);
   return (state?.held ?? []).some((hold) => hold.id === id) ? CALLED_BADGE : null;
 }
+
+/** The plate at the head of a guest's name tag: their place in the line, else the ★ of a full stamp card (단골 도장). */
+export function nameBadge(state, guest) {
+  return lineBadge(state, guest.id) ?? (guest.look?.star ? STAR_BADGE : null);
+}
+export const STAR_BADGE = "★";
 
 /**
  * Where "포장마차로 걸어가기" takes a guest who has no stool to walk to: a place

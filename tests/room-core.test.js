@@ -393,6 +393,17 @@ test("한 입은 2.4초에 한 번만, 마지막 한 입은 국물 마시기다"
   assert.equal(bites.at(-1).kind, "finished");
 });
 
+test("단골 도장: 별 소식을 들은 손님의 모습에 ★이 붙고, 처음부터 ★을 달고 온 손님은 그대로다", () => {
+  const c = cart();
+  c.join("ha");
+  assert.equal(c.guest("ha").look.star, undefined);
+  assert.equal(c.feed({ type: "star", id: "ha" }).length, 0, "상태일 뿐 소식은 없다");
+  assert.deepEqual(c.guest("ha").look, { ...look, star: true });
+  c.feed({ type: "star", id: "nobody" });
+  c.join("ho", { look: { ...look, star: true } });
+  assert.equal(c.guest("ho").look.star, true);
+});
+
 test("먹는 순간의 리듬: 분 한입과 후루룩은 한입 소식에 실려 모두에게 가고, 한입은 똑같이 센다", () => {
   const c = cart();
   c.serve("ha");

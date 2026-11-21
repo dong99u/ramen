@@ -225,6 +225,15 @@ test("행동은 앉아서 하는 여섯 가지와 줄에 관한 세 가지뿐이
     rejected({ type: "act", action }, "action");
 });
 
+test("단골 도장: 꽉 찬 카드의 ★은 모습에 실리고, 별 소식은 켜기만 한다", () => {
+  assert.equal(accepted({ type: "hello", name: "a", look: { body: "a", star: true }, token }).look.star, true);
+  for (const star of [false, "yes", 1, undefined])
+    assert.equal("star" in accepted({ type: "hello", name: "a", look: { body: "a", star }, token }).look, false);
+  assert.deepEqual(accepted({ type: "star", on: false }), { type: "star" });
+  assert.deepEqual(accepted(toServer.star()), { type: "star" });
+  assert.deepEqual(inputFor.star(accepted(toServer.star()), "g1"), { type: "star", id: "g1" });
+});
+
 test("먹는 순간의 리듬: 한입은 '불고'와 '후루룩'만 싣고, 모르는 말은 그냥 한입이 된다", () => {
   for (const how of ["blow", "slurp"]) {
     assert.deepEqual(accepted({ type: "act", action: "eat", how }), { type: "act", action: "eat", how });
@@ -477,8 +486,8 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   assert.ok(JSON.stringify(toClient.alley(alley)).length < 300);
   assert.deepEqual(
     Object.keys(inputFor),
-    ["hello", "move", "play", "answer", "calm", "gaze", "act", "say"],
-    "손님 메시지에서 만들어지는 방 입력은 여덟 가지뿐이다",
+    ["hello", "move", "play", "answer", "calm", "star", "gaze", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 아홉 가지뿐이다",
   );
 });
 

@@ -40,6 +40,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         blending: game.director.blending,
         glance: game.local.glance,
         meal: game.meal,
+        regular: game.regular,
         lastTap: game.local.lastTap ?? null,
         pose: { ...game.loco.pose },
         walking: game.loco.routing,
