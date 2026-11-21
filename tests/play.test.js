@@ -181,6 +181,8 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "bench",
     "pet",
     "photo",
+    "goldfish",
+    "goldfish_done",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(
@@ -214,6 +216,7 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
       { x: 4.18, z: -1.12 },
     ],
     snowman: [{ x: -3.35, z: 1.93 }],
+    goldfish: [{ x: -1.42, z: 16.95 }],
   });
 });
 

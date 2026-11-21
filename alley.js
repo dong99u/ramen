@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { dishIds } from "./shared/dishes.js";
 import { graphemes } from "./shared/chat.js";
 import { NOTE, readNote } from "./shared/festival.js";
+import { addRound, rankOf, readTally, standings } from "./shared/leaderboard.js";
 import { readTrace } from "./shared/room-core.js";
 
 const hour = 3600000;
@@ -81,6 +82,7 @@ function readMemory(value, night, now) {
     recent: [],
     carts: new Map(),
     notes: readNotes(value?.notes, now),
+    games: {},
   };
   if (!value || typeof value !== "object" || !Number.isInteger(value.night))
     return memory;
@@ -96,6 +98,8 @@ function readMemory(value, night, now) {
     if (typeof bowl.cart !== "string") continue;
     memory.recent.push({ dish: bowl.dish, at: bowl.at, cart: bowl.cart });
   }
+  for (const [game, kept] of Object.entries(value.games ?? {}))
+    if (/^[a-z]{1,16}$/.test(game)) memory.games[game] = readTally(kept);
   for (const [key, kept] of Object.entries(value.carts ?? {})) {
     const trace = readTrace(kept);
     if (trace && !isBare(trace)) memory.carts.set(key, trace);
@@ -159,6 +163,7 @@ export function createAlley(options = {}) {
       recent: memory.recent,
       carts: Object.fromEntries(memory.carts),
       notes: memory.notes,
+      games: memory.games,
     });
     try {
       writeFileSync(file + ".tmp", text, ownerOnly);
@@ -182,7 +187,7 @@ export function createAlley(options = {}) {
     const night = tonight();
     if (night === memory.night) return false;
     memory.yesterday = night === memory.night + 1 ? memory.bowls : 0;
-    Object.assign(memory, { night, bowls: 0, dishes: {} });
+    Object.assign(memory, { night, bowls: 0, dishes: {}, games: {} });
     memory.carts.clear();
     writers.clear();
     touch();
@@ -314,6 +319,28 @@ export function createAlley(options = {}) {
         if (graphemes(text).length <= NOTE.quoteLength) return { text, bowls };
       }
       return null;
+    },
+    /**
+     * 반 순위: one round of a festival game (`game`, "goldfish") for the
+     * class `aff`, worth `points`, tonight. Answers the class's `rank` and
+     * the game's new `standings`.
+     */
+    score(game, aff, points) {
+      roll();
+      memory.games[game] ??= {};
+      addRound(memory.games[game], aff, points);
+      touch();
+      const now = standings(memory.games[game]);
+      return { rank: rankOf(now, aff), standings: now };
+    },
+    /** Tonight's standings of every festival game anyone played, by game. */
+    leaderboards() {
+      roll();
+      return Object.fromEntries(
+        Object.entries(memory.games)
+          .filter(([, tally]) => Object.keys(tally).length > 0)
+          .map(([game, tally]) => [game, standings(tally)]),
+      );
     },
     save,
   };
