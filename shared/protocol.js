@@ -3,11 +3,15 @@ import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
+import { GOLDFISH, readCatch } from "./goldfish.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
 
 export { phrases, guestActions };
+
+/** How a bite was taken, besides a plain one: blown on first, or a big slurp in the sweet spot (src/ramen/heat.js). */
+export const biteHows = Object.freeze(["blow", "slurp"]);
 
 export const protocolVersion = 1;
 export const tickHz = 12;
@@ -103,6 +107,8 @@ export function cleanLook(value, seed) {
     scarf: scarves.includes(value?.scarf)
       ? value.scarf
       : scarves[(h >>> 8) % scarves.length],
+    // 단골 도장: a guest whose stamp card is full wears a ★ on the name tag.
+    ...(value?.star === true ? { star: true } : {}),
   };
 }
 
@@ -193,6 +199,8 @@ const parsers = {
       if (!dishIds.includes(raw.dish)) return bad("dish");
       msg.dish = raw.dish;
     }
+    // Only a known word: anything else is a plain bite, never a refusal.
+    if (raw.action === "eat" && biteHows.includes(raw.how)) msg.how = raw.how;
     return ok(msg);
   },
 
@@ -245,6 +253,11 @@ const parsers = {
       : bad("calm");
   },
 
+  /** 단골 도장: the stamp card has just filled. It only ever turns the ★ on. */
+  star() {
+    return ok({ type: "star" });
+  },
+
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
   go(raw) {
     if (raw.open === true && raw.cart === undefined)
@@ -271,6 +284,14 @@ const parsers = {
   /** 불꽃놀이: one firework of a preset, launched in the show that is on. */
   firework(raw) {
     return presetIds.includes(raw.preset) ? ok({ type: "firework", preset: raw.preset }) : bad("preset");
+  },
+
+  /** 금붕어 뜨기: what one round caught, by kind, and how long it lasted. The room judges whether it could be. */
+  goldfish(raw) {
+    const caught = readCatch(raw.caught);
+    if (!caught) return bad("caught");
+    if (!Number.isInteger(raw.ms) || raw.ms < 0 || raw.ms > GOLDFISH.roundMs + GOLDFISH.slackMs) return bad("ms");
+    return ok({ type: "goldfish", caught, ms: raw.ms });
   },
 
   ping(raw) {
@@ -355,6 +376,7 @@ export const inputFor = {
   }),
   answer: (msg, id) => ({ type: "answer", id, n: msg.n, yes: msg.yes, pick: msg.pick }),
   calm: (msg, id) => ({ type: "calm", id, on: msg.on }),
+  star: (msg, id) => ({ type: "star", id }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -362,6 +384,7 @@ export const inputFor = {
     action: msg.action,
     stool: msg.stool,
     dish: msg.dish,
+    ...(msg.how ? { how: msg.how } : {}),
   }),
   say: (msg, id) =>
     msg.text === undefined
@@ -461,6 +484,8 @@ export const toClient = {
   unnote: (id) => ({ type: "unnote", id }),
   /** 불꽃놀이: a guest's firework, told to every cart, with the show's tally after it ({ tag, n } rows). */
   firework: (launch, rows) => ({ type: "firework", launch, rows }),
+  /** A festival game's standings tonight changed (alley.js `score`): told to every cart. */
+  board: (game, standings) => ({ type: "board", game, standings }),
   error: (code) => ({ type: "error", code }),
 };
 
@@ -500,6 +525,7 @@ export const toServer = {
       ? { type: "answer", n, yes: reply }
       : { type: "answer", n, pick: reply },
   calm: (on) => ({ type: "calm", on }),
+  star: () => ({ type: "star" }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */
@@ -509,6 +535,7 @@ export const toServer = {
   go: ({ cart, open }) => (open ? { type: "go", open: true } : { type: "go", cart }),
   note: (board, text, tint = 0) => ({ type: "note", board, text, tint }),
   firework: (preset) => ({ type: "firework", preset }),
+  goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

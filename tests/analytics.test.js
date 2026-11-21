@@ -5,9 +5,12 @@ import {
   createAnalytics,
   eventFor,
   isTeam,
+  viewOf,
+  receiptEvent,
   wantsTracking,
   whenHuman,
 } from "../src/analytics.js";
+import { receiptOf } from "../src/receipt.js";
 
 const me = "me";
 const view = { guests: 3 };
@@ -28,8 +31,27 @@ test("a guest's own visit becomes the funnel's steps", () => {
   ]);
   assert.deepEqual(eventFor({ kind: "played", id: me, play: "highfive", to: "you" }, me, view), [
     "played",
-    { play: "highfive", with_other: true },
+    { play: "highfive", with_other: true, with_regular: false },
   ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "clap" }, me, view), [
+    "played",
+    { play: "clap", with_other: false },
+  ]);
+});
+
+test("단골은 손님 수에 들지 않고, 단골과 논 것은 그렇게 적힌다", () => {
+  const guests = [{ id: me }, { id: "you" }, { id: "taxi", regular: true }, { id: "nurse", regular: true }];
+  const cart = viewOf(guests);
+  assert.equal(cart.guests, 2);
+  assert.deepEqual(eventFor({ kind: "joined", id: me, carried: false }, me, cart), [
+    "joined_cart",
+    { others: 1, carried: false },
+  ]);
+  assert.deepEqual(eventFor({ kind: "played", id: me, play: "steal", to: "taxi" }, me, cart), [
+    "played",
+    { play: "steal", with_other: true, with_regular: true },
+  ]);
+  assert.equal(viewOf(undefined).guests, 1);
 });
 
 test("a note put up is counted by board and bowls, never by what it says", () => {
@@ -105,6 +127,16 @@ test("a browser that refuses storage still honours ?team=1 for this visit", () =
   };
   assert.equal(isTeam({ search: "?team=1", store }), true);
   assert.equal(isTeam({ search: "", store }), false);
+});
+
+test("영수증 카드: 보여 줬을 때와 건넸을 때를 세고, 옆자리 이름은 보내지 않는다", () => {
+  const receipt = receiptOf({ at: new Date(2026, 10, 21, 21), sky: null, bowls: ["miso"], bites: 5, neighbours: ["민지"], stamps: 2 });
+  const shown = receiptEvent("shown", { receipt });
+  assert.deepEqual(shown, ["receipt_shown", { bowls: 1, bites: 5, neighbours: 1, stamps: 2 }]);
+  assert.equal(JSON.stringify(shown).includes("민지"), false);
+  assert.deepEqual(receiptEvent("shared", { via: "share" }), ["receipt_shared", { via: "share" }]);
+  assert.deepEqual(receiptEvent("shared", { via: "download" }), ["receipt_shared", { via: "download" }]);
+  assert.equal(receiptEvent("other"), null);
 });
 
 function memoryStore() {

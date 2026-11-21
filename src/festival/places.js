@@ -55,6 +55,17 @@ export const PLACES = Object.freeze([
     detail: "오늘의 운세를 뽑아 보세요. 하루에 한 장이에요.",
     open: (festival) => festival.open("omikuji"),
   },
+  {
+    id: "goldfish",
+    label: "금붕어 뜨기",
+    icon: "fish",
+    stand: standAt(F.goldfish.use),
+    at: [(F.goldfish.tub.minX + F.goldfish.tub.maxX) / 2, F.goldfish.tub.y, (F.goldfish.tub.minZ + F.goldfish.tub.maxZ) / 2],
+    reach: (F.goldfish.tub.maxZ - F.goldfish.tub.minZ) / 2,
+    status: "금붕어 뜨기 수조예요.",
+    detail: "포이로 금붕어를 떠 보세요. 소속을 고르면 반 순위에 올라가요.",
+    open: (festival) => festival.open("goldfish"),
+  },
 ]);
 
 export const placeById = Object.freeze(Object.fromEntries(PLACES.map((place) => [place.id, place])));

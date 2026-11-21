@@ -14,6 +14,7 @@ export const places = Object.freeze({
   vending: [ground(world.play.vending.stand.at)],
   bench: world.play.bench.seats.map((seat) => ground(seat.approach)),
   snowman: [ground(world.play.snowman.build.at)],
+  goldfish: [ground(world.festival.goldfish.use.at)],
 });
 
 const clipMs = (name) => Math.round(clips.guest[name].duration * 1000);
@@ -371,8 +372,55 @@ const alleyKinds = {
   photo: { cooldownMs: 10000, perMinute: 4 },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds });
+/** 축제: the games of the festival corner that the room takes part in. */
+const festivalKinds = {
+  /**
+   * 금붕어 뜨기: a round at the tub. The guest crouches at its long side
+   * (`scoop`) until the room has the round's catch or they walk off, and the
+   * room keeps when the round began (`scoopAt`). One guest begins a round
+   * every `goldfishGapMs`.
+   */
+  goldfish: {
+    who: "standing",
+    target: { place: "goldfish", metres: 1 },
+    cooldownMs: 1000,
+    state: { spot: { scoop: false } },
+    memory: { spot: { scoopAt: 0 } },
+    needs: afoot,
+    apply(room, actor) {
+      actor.playAt.goldfish = room.now + room.rules.goldfishGapMs;
+      Object.assign(actor, {
+        ...places.goldfish[0],
+        yaw: world.festival.goldfish.use.yaw,
+        moving: false,
+        running: false,
+        posedAt: room.now,
+        scoop: true,
+        scoopAt: room.now,
+      });
+      return { next: actor.playAt.goldfish };
+    },
+  },
+  /**
+   * The catch of the round, once the room has judged it (room.js
+   * `goldfish`), never from a page: a page's play carries no `judged`. The
+   * guest gets up; everyone at the cart hears how many fish, and the guest
+   * alone hears the points by kind and their class's rank. A catch the room
+   * would not count ends the round with nothing to hear.
+   */
+  goldfish_done: {
+    cooldownMs: 1000,
+    guard: (room, actor, target, input) => (input.judged ? null : "judge"),
+    apply(room, actor, target, { fish, score, caught, rank }) {
+      Object.assign(actor, { scoop: false, scoopAt: 0 });
+      if (fish === undefined) return [];
+      return [{ fish, score }, { kind: "scooped", only: actor.id, fish, score, caught, rank }];
+    },
+  },
+};
+
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

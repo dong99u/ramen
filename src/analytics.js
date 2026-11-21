@@ -6,6 +6,7 @@
  * datacenter scanners that open every new address leave before that, so they
  * never become visitors. What happened before then waits and goes after.
  */
+import { isCheckRoom } from "../shared/carts.js";
 
 const KEY = "phc_tPFaFd9kqHzzY4pFpn2YZXJjZvLK6xqKQYFte7586DyX";
 const HOST = "https://us.i.posthog.com";
@@ -19,19 +20,49 @@ const fromRoom = {
   finished: (event) => ["ate", { dish: event.dish }],
   waited: (event) => ["queued", { place: event.place }],
   unwaited: (event) => (event.why === "self" ? ["left_queue", {}] : null),
-  played: (event) => ["played", { play: event.play, with_other: Boolean(event.to) }],
+  played: (event, view) => [
+    "played",
+    {
+      play: event.play,
+      with_other: Boolean(event.to),
+      ...(event.to ? { with_regular: view.regulars?.has(event.to) ?? false } : null),
+    },
+  ],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
   // 불꽃놀이: the preset and whether a 소속 went up with it, never which.
   launched: (event) => ["firework_launched", { preset: event.preset, tagged: Boolean(event.tagged) }],
+  // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
+  scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
 };
+
+/**
+ * What a page counts of the cart: the people in it, never the regulars the
+ * server seats itself (regulars.js), and which guests those regulars are.
+ */
+export function viewOf(guests = []) {
+  const regulars = new Set(guests.filter((guest) => guest.regular).map((guest) => guest.id));
+  return { guests: guests.length - regulars.size || 1, regulars };
+}
 
 /** The analytics event a room event makes for the guest `myId`, or null. */
 export function eventFor(event, myId, view) {
   if (event.id !== myId || !Object.hasOwn(fromRoom, event.kind)) return null;
   return fromRoom[event.kind](event, view);
+}
+
+/**
+ * 영수증 카드 (src/receipt.js): offered when a guest who ate stands up, and
+ * handed on. `via` is "share" (the share sheet) or "download". Only counts
+ * leave, never the names on it.
+ */
+export function receiptEvent(stage, { receipt = null, via = null } = {}) {
+  if (stage === "shown")
+    return ["receipt_shown", { bowls: receipt.items.length, bites: receipt.bites, neighbours: receipt.neighbours.length, stamps: receipt.stamps }];
+  if (stage === "shared") return ["receipt_shared", { via }];
+  return null;
 }
 
 /** Tracking runs on the public site only, unless the address asks with ?track=1 or ?track=0. */
@@ -170,7 +201,7 @@ export function createBootNote({ store, now = Date.now }) {
 export function isTeam({ search, store }) {
   const params = new URLSearchParams(search);
   const asked = params.get("team");
-  const checking = asked !== "0" && (params.has("track") || /^(ph|tv-|test-)/.test(params.get("room") ?? ""));
+  const checking = asked !== "0" && (params.has("track") || isCheckRoom(params.get("room")));
   try {
     const storage = store();
     if (asked === "1" || checking) storage.setItem(TEAM_KEY, "1");
@@ -279,7 +310,7 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
     /** Follows one room connection: this guest's own events, and the moments it drops. */
     watch(client) {
       client.on("event", (event) => {
-        const made = eventFor(event, client.id, { guests: client.state?.guests.length ?? 1 });
+        const made = eventFor(event, client.id, viewOf(client.state?.guests));
         if (made) capture(...made);
       });
       client.on("status", (status) => {

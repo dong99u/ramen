@@ -26,6 +26,7 @@ import camera from "lucide-static/icons/camera.svg?raw";
 import note from "lucide-static/icons/sticky-note.svg?raw";
 import wish from "lucide-static/icons/scroll-text.svg?raw";
 import omikuji from "lucide-static/icons/sparkles.svg?raw";
+import fish from "lucide-static/icons/fish.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
 import close from "lucide-static/icons/x.svg?raw";
 
@@ -58,6 +59,7 @@ export const icons = {
   note,
   wish,
   omikuji,
+  fish,
   copy,
   close,
 };

@@ -38,6 +38,7 @@ const options = Object.fromEntries(
     maxSocketsPerAddress: numberFromEnv("MAX_SOCKETS_PER_ADDRESS"),
     dataDir: process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : undefined,
     shows: process.env.FESTIVAL_SHOWS ? JSON.parse(process.env.FESTIVAL_SHOWS) : undefined,
+    regulars: process.env.ROOM_REGULARS !== "0",
   }).filter(([, value]) => value !== undefined),
 );
 

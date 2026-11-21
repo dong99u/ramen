@@ -105,6 +105,7 @@ export function connectRoom(options = {}) {
     note: new Set(),
     unnote: new Set(),
     firework: new Set(),
+    board: new Set(),
   };
   const tracks = new Map();
 
@@ -464,6 +465,8 @@ export function connectRoom(options = {}) {
     unnote: (message) => emit("unnote", message.id),
     /** 불꽃놀이: a guest's firework anywhere in the alley, with its show's tally. */
     firework: (message) => emit("firework", { launch: message.launch, rows: message.rows }),
+    /** 반 순위: a festival game's standings tonight, { game, standings }. */
+    board: (message) => emit("board", message),
     /**
      * The clock is set from the answers that came back about as fast as this link
      * can. One that sat in a stalled link or a busy page for `lateMs` longer says
@@ -705,6 +708,24 @@ export function connectRoom(options = {}) {
     firework(preset) {
       if (local) return refused("firework", "offline");
       if (!post(toServer.firework(preset))) refused("firework", "connecting");
+    },
+    /**
+     * 금붕어 뜨기: the catch of the round this guest began at the tub, by kind,
+     * and how long it lasted. The room answers this guest with `scooped` or
+     * `refused` (action "goldfish"). Playing alone nothing is counted.
+     */
+    goldfish(caught, ms) {
+      if (local) return refused("goldfish", "offline");
+      if (!post(toServer.goldfish(caught, ms))) refused("goldfish", "connecting");
+    },
+    /**
+     * 단골 도장: the stamp card filled. The look keeps the ★ for a reconnect and
+     * the next hello; the room is told now. A room of an older build answers
+     * with an error nobody sees.
+     */
+    star() {
+      profile.look = { ...(profile.look ?? {}), star: true };
+      post(toServer.star());
     },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {

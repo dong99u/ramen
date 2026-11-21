@@ -253,8 +253,9 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
   const size = shape.surfaceR / 0.095;
   const emitter = steam?.emitter?.({ parent: steamAnchor, kind: "bowl", scale: size }) ?? null;
 
-  const state = { level: 1, noodle: 1, steam: 1, taken: 0 };
-  const goal = { level: 1, noodle: 1, steam: 1, taken: 0 };
+  // `heat` scales the steam by how hot the bowl is (src/ramen/heat.js `steamOf`); 1 when nobody says.
+  const state = { level: 1, noodle: 1, steam: 1, taken: 0, heat: 1 };
+  const goal = { level: 1, noodle: 1, steam: 1, taken: 0, heat: 1 };
   let primed = false;
   let tilt = 0;
   let taken = 0;
@@ -359,6 +360,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     state.noodle += (goal.noodle - state.noodle) * k;
     state.steam += (goal.steam - state.steam) * k;
     state.taken += (goal.taken - state.taken) * k;
+    state.heat += (goal.heat - state.heat) * k;
     if (goal.steam === 0 && state.steam < 0.02) state.steam = 0;
     for (const topping of toppings) {
       if (topping.held) continue;
@@ -366,7 +368,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       if (away && topping.gone < 1) topping.gone = Math.min(1, topping.gone + dt / 0.2);
       else if (!away && topping.gone > 0) topping.gone = Math.max(0, topping.gone - dt / 0.25);
     }
-    emitter?.setRate(state.steam);
+    emitter?.setRate(state.steam * state.heat);
     apply();
   }
 
@@ -400,7 +402,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       primed = true;
       Object.assign(state, goal);
       for (const topping of toppings) topping.gone = topping.eaten || topping.stolen ? 1 : 0;
-      emitter?.setRate(state.steam);
+      emitter?.setRate(state.steam * state.heat);
       apply();
     }
   }
@@ -435,7 +437,7 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
       Object.assign(state, goal);
       for (const topping of toppings)
         if (!topping.held) topping.gone = topping.eaten || topping.stolen ? 1 : 0;
-      emitter?.setRate(state.steam);
+      emitter?.setRate(state.steam * state.heat);
       apply();
     },
     /**
@@ -512,6 +514,10 @@ export function createBowl({ ramen, materials = null, steam = null, dishId } = {
     },
     setSteam(active) {
       emitter?.setActive(active);
+    },
+    /** How strong the steam is for the bowl's heat, against its usual rate (heat.js `steamOf`). It eases there. */
+    setHeat(scale) {
+      goal.heat = Math.max(0, scale);
     },
     dispose() {
       emitter?.dispose();

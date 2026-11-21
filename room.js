@@ -2,7 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
-import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, publicNumber } from "./shared/carts.js";
+import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, isCheckRoom, publicNumber } from "./shared/carts.js";
+import { createRegulars } from "./regulars.js";
 import {
   createRoom,
   defaultRules,
@@ -16,6 +17,7 @@ import {
 } from "./shared/room-core.js";
 import { affiliationLabel } from "./shared/festival.js";
 import { readShows, showAround, takesLaunch } from "./shared/fireworks.js";
+import { judge } from "./shared/goldfish.js";
 import { LINE } from "./shared/line.js";
 import {
   closeCodes,
@@ -56,6 +58,7 @@ export const defaultOptions = Object.freeze({
   awayGapMs: 180000,
   goMs: 1500,
   shows: undefined,
+  regulars: false,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -104,8 +107,9 @@ const sameSecret = (given, secret) => {
 
 /**
  * /festival: `GET /festival` answers the alley's boards, newest note first,
- * and the leaderboards of the festival games (불꽃놀이: the show on or next,
- * and today's tallies). With `adminToken`
+ * and the leaderboards of the festival games: tonight's standings of the
+ * ones anyone played, and 불꽃놀이 (the show on or next, and today's
+ * tallies). With `adminToken`
  * set, `DELETE /festival/notes/<id>` and `Authorization: Bearer <token>` takes
  * a note down. Without it there is no way to delete through the server.
  */
@@ -208,6 +212,7 @@ export function attachRoom(server, options = {}) {
       alleyText: null,
       awayAt: -Infinity,
       awayBowlAt: -Infinity,
+      checking: isCheckRoom(root),
     };
     halls.set(code, hall);
     link(hall, root, n);
@@ -221,7 +226,25 @@ export function attachRoom(server, options = {}) {
     unlink(hall);
   }
 
-  const hasRoom = (hall) => hall.core.guests.size < hall.core.rules.capacity;
+  /** 단골: the server's own guests at a cart where few people are (regulars.js), when the server keeps them. */
+  const crew = config.regulars
+    ? createRegulars({
+        newId() {
+          let id;
+          do id = randomText(10);
+          while (guestIds.has(id));
+          guestIds.add(id);
+          return id;
+        },
+        freeId: (id) => guestIds.delete(id),
+      })
+    : null;
+
+  /** The people at a cart: its guests but the regulars. */
+  const peopleIn = (core) => [...core.guests.values()].filter((guest) => !guest.regular).length;
+
+  /** A regular never keeps a person out: one gives up its place to them as they come in (`settleIn`). */
+  const hasRoom = (hall) => peopleIn(hall.core) < hall.core.rules.capacity;
 
   function overflowCode(code, n) {
     const suffix = "-" + n;
@@ -283,7 +306,7 @@ export function attachRoom(server, options = {}) {
     const rules = core?.rules ?? { ...defaultRules, ...config.rules };
     const seats = core?.stools.length ?? stoolSpots.length;
     const kept = core ? core.held.filter(Boolean).length : 0;
-    const guests = core?.guests.size ?? 0;
+    const guests = core ? peopleIn(core) : 0;
     return {
       n,
       code,
@@ -320,7 +343,7 @@ export function attachRoom(server, options = {}) {
     const { stools, rules } = hall.core;
     const entry = (n, core) => ({
       cart: n,
-      guests: core?.guests.size ?? 0,
+      guests: core ? peopleIn(core) : 0,
       seated: core ? core.stools.filter((holder) => holder !== null).length : 0,
       waiting: core ? core.waiting.length + core.held.filter(Boolean).length : 0,
     });
@@ -399,6 +422,7 @@ export function attachRoom(server, options = {}) {
       if (event.only) deliver(hall.seats.get(event.only), event, text);
       else for (const seat of hall.seats.values()) deliver(seat, event, text);
     }
+    crew?.hear(hall.core, events, config.now());
   }
 
   function feed(hall, input) {
@@ -440,9 +464,16 @@ export function attachRoom(server, options = {}) {
     feed(seat.hall, { type: "leave", id: seat.id });
   }
 
+  /** A cart closes when its last person is gone. Its regulars go with them. */
+  function closeIfEmpty(hall) {
+    if (hall.seats.size > 0) return;
+    crew?.dismiss(hall.core, (input) => feed(hall, input));
+    closeHall(hall);
+  }
+
   function drop(seat) {
     retire(seat);
-    if (seat.hall.core.guests.size === 0) closeHall(seat.hall);
+    closeIfEmpty(seat.hall);
   }
 
   function resume(conn, seat) {
@@ -521,6 +552,8 @@ export function attachRoom(server, options = {}) {
   /** The guest joins the cart their seat names: the others see the cart with them in it, then they are welcomed. */
   function settleIn(seat, input, detail) {
     const { hall } = seat;
+    if (crew && hall.core.guests.size >= hall.core.rules.capacity)
+      crew.makeRoom(hall.core, (regular) => feed(hall, regular));
     const events = reduce(hall.core, input, config.now());
     offerBowl(hall);
     brief(hall);
@@ -580,7 +613,7 @@ export function attachRoom(server, options = {}) {
     const { name, look, calm, aff } = here.core.guests.get(seat.id);
     here.seats.delete(seat.id);
     feed(here, { type: "leave", id: seat.id });
-    if (here.core.guests.size === 0) closeHall(here);
+    closeIfEmpty(here);
     Object.assign(seat, { hall: there, missed: [], wentAt: now });
     settleIn(
       seat,
@@ -650,6 +683,29 @@ export function attachRoom(server, options = {}) {
     broadcast(toClient.firework({ show: show.start, n: result.n, preset: msg.preset, tag, at: now }, result.rows));
   }
 
+  /**
+   * 금붕어 뜨기: the catch of the round the guest began at the tub, judged
+   * against when the room saw it begin (shared/goldfish.js `judge`). A catch
+   * that could be counts for the guest's 소속 tonight and every cart hears the
+   * new standings; one that could not is refused. Either way the round is
+   * over and the guest gets up.
+   */
+  function goldfish(conn, msg) {
+    const { seat } = conn;
+    const guest = seat.hall.core.guests.get(seat.id);
+    const now = config.now();
+    const judged = judge({ ...msg, startedAt: guest.scoop ? guest.scoopAt : 0, now });
+    const done = { type: "play", id: seat.id, kind: "goldfish_done", judged: true };
+    if (judged.reason) {
+      tell(conn, toClient.event({ kind: "refused", id: seat.id, t: now, only: seat.id, action: "goldfish", reason: judged.reason }));
+      if (guest.scoop) feed(seat.hall, done);
+      return;
+    }
+    const ranked = guest.aff ? alley.score("goldfish", guest.aff, judged.score) : null;
+    feed(seat.hall, { ...done, ...judged, caught: msg.caught, rank: ranked?.rank ?? null });
+    if (ranked) broadcast(toClient.board("goldfish", ranked.standings));
+  }
+
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
@@ -666,6 +722,8 @@ export function attachRoom(server, options = {}) {
     calm: relay,
     note,
     firework,
+    goldfish,
+    star: relay,
     go,
     bye(conn) {
       const { seat } = conn;
@@ -802,7 +860,11 @@ export function attachRoom(server, options = {}) {
 
   const ticker = setInterval(() => {
     for (const hall of halls.values()) {
-      const events = reduce(hall.core, { type: "tick" }, config.now());
+      // What the regulars do in a turn goes out with the turn: one snapshot, not one for each step they take.
+      const events = [];
+      if (!hall.checking)
+        crew?.tick(hall.core, (input) => events.push(...reduce(hall.core, input, config.now())), config.now());
+      events.push(...reduce(hall.core, { type: "tick" }, config.now()));
       publishState(hall);
       publishEvents(hall, events);
     }
@@ -864,7 +926,7 @@ export function attachRoom(server, options = {}) {
     carts: cartList,
     festival: () => ({
       boards: alley.boards(),
-      leaderboards: { fireworks: { show: showAround(config.now(), shows), ...alley.fireworks() } },
+      leaderboards: { ...alley.leaderboards(), fireworks: { show: showAround(config.now(), shows), ...alley.fireworks() } },
     }),
     unnote(id) {
       if (!alley.unnote(id)) return false;
@@ -875,6 +937,14 @@ export function attachRoom(server, options = {}) {
     stats: () => ({
       rooms: halls.size,
       guests: seats.size,
+      ...(crew
+        ? {
+            regulars: [...halls.values()].reduce(
+              (sum, hall) => sum + hall.core.guests.size - peopleIn(hall.core),
+              0,
+            ),
+          }
+        : null),
       sockets: conns.size,
     }),
   });

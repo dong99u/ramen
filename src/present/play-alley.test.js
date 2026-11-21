@@ -58,6 +58,8 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
       ["bench", "벤치에 앉기", "place"],
       ["pet", "쓰다듬기", "place"],
       ["photo", "사진", "tool"],
+      ["goldfish", "금붕어 뜨기", "place"],
+      ["goldfish_done", "금붕어 결과", "place"],
     ],
   );
   const row = (list) => list.map((offer) => [offer.kind, offer.off?.reason ?? null]);
@@ -80,7 +82,7 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
   );
   assert.deepEqual(
     places(view()).map((spot) => [spot.kind, spot.pick ?? null]),
-    [["can", null], ["bench", 0], ["bench", 1], ["pet", null], ["fest_review", null], ["fest_ema", null], ["fest_omikuji", null]],
+    [["can", null], ["bench", 0], ["bench", 1], ["pet", null], ["fest_review", null], ["fest_ema", null], ["fest_omikuji", null], ["fest_goldfish", null]],
     "골목에서 누를 수 있는 것들. 축제 자리는 맨 뒤에",
   );
   for (const spot of places(view())) {
