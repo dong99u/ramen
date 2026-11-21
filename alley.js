@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { dishIds } from "./shared/dishes.js";
+import { graphemes } from "./shared/chat.js";
+import { NOTE, readNote } from "./shared/festival.js";
 import { readTrace } from "./shared/room-core.js";
 
 const hour = 3600000;
@@ -56,7 +58,21 @@ const isCount = (value) => Number.isInteger(value) && value >= 0;
 const isBare = (trace) =>
   trace.stack === 0 && !trace.told && !trace.last && trace.left.length === 0 && !trace.kept;
 
-function readMemory(value, night) {
+/** The notes of each board as a file kept them: well formed and not too old, oldest first, at most `NOTE.keep`. */
+function readNotes(value, now) {
+  const notes = Object.fromEntries(NOTE.boards.map((board) => [board, []]));
+  for (const board of NOTE.boards) {
+    const kept = Array.isArray(value?.[board]) ? value[board] : [];
+    notes[board] = kept
+      .map(readNote)
+      .filter((note) => note && note.board === board && now - note.at < NOTE.keepMs)
+      .sort((a, b) => a.at - b.at)
+      .slice(-NOTE.keep);
+  }
+  return notes;
+}
+
+function readMemory(value, night, now) {
   const memory = {
     night,
     bowls: 0,
@@ -64,6 +80,7 @@ function readMemory(value, night) {
     dishes: {},
     recent: [],
     carts: new Map(),
+    notes: readNotes(value?.notes, now),
   };
   if (!value || typeof value !== "object" || !Number.isInteger(value.night))
     return memory;
@@ -122,7 +139,9 @@ export function createAlley(options = {}) {
     }
   }
 
-  const memory = readMemory(load(), tonight());
+  const memory = readMemory(load(), tonight(), config.now());
+  /** 후기와 소원: who wrote how many notes tonight and when they last wrote on each board, by the guest's token. Never saved. */
+  const writers = new Map();
   const secret = readSecret(file);
   /** Carts are remembered under this instead of their code, so the saved file names no room. */
   const cartKey = (code) =>
@@ -139,6 +158,7 @@ export function createAlley(options = {}) {
       dishes: memory.dishes,
       recent: memory.recent,
       carts: Object.fromEntries(memory.carts),
+      notes: memory.notes,
     });
     try {
       writeFileSync(file + ".tmp", text, ownerOnly);
@@ -164,8 +184,20 @@ export function createAlley(options = {}) {
     memory.yesterday = night === memory.night + 1 ? memory.bowls : 0;
     Object.assign(memory, { night, bowls: 0, dishes: {} });
     memory.carts.clear();
+    writers.clear();
     touch();
     return true;
+  }
+
+  /** Takes down the notes that are older than the boards keep them. */
+  function prune() {
+    const oldest = config.now() - NOTE.keepMs;
+    for (const board of NOTE.boards) {
+      const kept = memory.notes[board].filter((note) => note.at > oldest);
+      if (kept.length === memory.notes[board].length) continue;
+      memory.notes[board] = kept;
+      touch();
+    }
   }
 
   function top() {
@@ -221,6 +253,68 @@ export function createAlley(options = {}) {
       touch();
     },
     recall: (code) => memory.carts.get(cartKey(code)) ?? null,
+    /**
+     * 후기 판과 소원 판: puts up a note for the guest whose token is `writer`.
+     * A review needs a bowl the room counted (`bowls`, `dish`). Answers
+     * { note } or { reason, wait? }: "noBowl", "tooSoon" (one per board every
+     * `NOTE.gapMs`) or "tooMany" (`NOTE.perNight` a night).
+     */
+    write({ board, text, tint = 0, name, tag = null, bowls = 0, dish = null, writer }) {
+      prune();
+      if (board === "review" && !(bowls >= 1 && dishIds.includes(dish))) return { reason: "noBowl" };
+      const now = config.now();
+      const night = tonight();
+      const kept = writers.get(writer);
+      const mine = kept?.night === night ? kept : { night, count: 0, at: {} };
+      if (mine.count >= NOTE.perNight) return { reason: "tooMany" };
+      const wait = (mine.at[board] ?? -Infinity) + NOTE.gapMs - now;
+      if (wait > 0) return { reason: "tooSoon", wait };
+      const note = {
+        id: randomBytes(6).toString("base64url"),
+        board,
+        text,
+        name,
+        tag,
+        ...(board === "review" ? { bowls, dish } : null),
+        tint,
+        at: now,
+      };
+      const list = memory.notes[board];
+      list.push(note);
+      while (list.length > NOTE.keep) list.shift();
+      writers.set(writer, { night, count: mine.count + 1, at: { ...mine.at, [board]: now } });
+      touch();
+      return { note: { ...note } };
+    },
+    /** Every board's notes, newest first. */
+    boards() {
+      prune();
+      return Object.fromEntries(
+        NOTE.boards.map((board) => [board, memory.notes[board].map((note) => ({ ...note })).reverse()]),
+      );
+    },
+    /** Takes a note down by its id: true when there was one. */
+    unnote(id) {
+      for (const board of NOTE.boards) {
+        const list = memory.notes[board];
+        const at = list.findIndex((note) => note.id === id);
+        if (at < 0) continue;
+        list.splice(at, 1);
+        touch();
+        return true;
+      }
+      return false;
+    },
+    /** The newest short review of the last `NOTE.quoteMs`, for the owner to pass on: { text, bowls }, or null. */
+    quote() {
+      const since = config.now() - NOTE.quoteMs;
+      for (let n = memory.notes.review.length - 1; n >= 0; n -= 1) {
+        const { text, bowls, at } = memory.notes.review[n];
+        if (at < since) return null;
+        if (graphemes(text).length <= NOTE.quoteLength) return { text, bowls };
+      }
+      return null;
+    },
     save,
   };
 }

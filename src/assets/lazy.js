@@ -9,8 +9,9 @@ const isBody = (name) => name.startsWith("guest_");
 
 /**
  * What the start card waits for before "골목으로 들어가기" can be pressed: the
- * alley, the cart, the owner, the ramen and the one body the guest starts in.
- * Every other body is read when a guest wearing it is in the room, or when
+ * alley, the cart, the festival corners, the owner, the ramen and the one body
+ * the guest starts in. The festival stays here: its goldfish booth stands 2 m
+ * from the spawn, behind the guest on the card. Every other body is read when a guest wearing it is in the room, or when
  * the guest picks it on the card.
  */
 export function firstModels(names, body) {

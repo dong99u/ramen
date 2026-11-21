@@ -29,6 +29,8 @@ const fromRoom = {
   ],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
+  // 축제: which board and how many bowls, never what was written.
+  noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
 };
 
 /**

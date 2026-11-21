@@ -1,6 +1,7 @@
 import contract from "./contract.json" with { type: "json" };
 import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
+import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -143,6 +144,8 @@ const parsers = {
     if (raw.adopt !== undefined && typeof raw.adopt !== "boolean")
       return bad("adopt");
     if (raw.calm !== undefined && typeof raw.calm !== "boolean") return bad("calm");
+    // 소속 is optional: anything that is not one of the campuses and classes is no 소속 at all.
+    const aff = readAffiliation(raw.aff);
     return ok({
       type: "hello",
       token: raw.token,
@@ -153,6 +156,7 @@ const parsers = {
       carry,
       adopt: raw.adopt === true,
       ...(raw.calm ? { calm: true } : {}),
+      ...(aff ? { aff } : {}),
     });
   },
 
@@ -264,6 +268,17 @@ const parsers = {
     return known ? ok({ type: "go", open: false, cart: raw.cart }) : bad("cart");
   },
 
+  /** 후기 판과 소원 판: a note for one board, its text cleaned as the alley keeps it, on paper of colour `tint`. */
+  note(raw) {
+    if (!NOTE.boards.includes(raw.board)) return bad("board");
+    if (typeof raw.text !== "string") return bad("text");
+    const text = cleanNote(raw.text);
+    if (!text) return bad("empty");
+    if (raw.tint !== undefined && !(Number.isInteger(raw.tint) && raw.tint >= 0 && raw.tint < NOTE.tints))
+      return bad("tint");
+    return ok({ type: "note", board: raw.board, text, tint: raw.tint ?? 0 });
+  },
+
   ping(raw) {
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("ping");
     return ok({ type: "ping", t: raw.t ?? 0 });
@@ -325,6 +340,7 @@ export const inputFor = {
     at: msg.at,
     carry: msg.carry,
     ...(msg.calm ? { calm: true } : {}),
+    ...(msg.aff ? { aff: msg.aff } : {}),
   }),
   move: (msg, id, at) => ({
     type: "move",
@@ -448,11 +464,14 @@ export const toClient = {
   alley: (alley) => ({ type: "alley", alley }),
   event: (event) => ({ type: "event", event }),
   pong: (t, serverTime) => ({ type: "pong", t, serverTime }),
+  /** A note was put up on a board of the alley, or taken down: told to every cart, since the boards are the alley's. */
+  note: (note) => ({ type: "note", note }),
+  unnote: (id) => ({ type: "unnote", id }),
   error: (code) => ({ type: "error", code }),
 };
 
 export const toServer = {
-  hello: ({ name, look, token, id, at, carry, adopt, calm }) => ({
+  hello: ({ name, look, token, id, at, carry, adopt, calm, aff }) => ({
     type: "hello",
     v: protocolVersion,
     name,
@@ -463,6 +482,7 @@ export const toServer = {
     ...(carry ? { carry } : {}),
     ...(adopt ? { adopt } : {}),
     ...(calm ? { calm: true } : {}),
+    ...(aff ? { aff } : {}),
   }),
   move: ({ x, z, yaw, moving, running, t }) => ({
     type: "move",
@@ -494,6 +514,7 @@ export const toServer = {
     typeof said === "string" ? { type: "say", text: said } : { type: "say", phrase: said },
   /** `{ cart: 2 }` for that cart of the chain, `{ open: true }` for one with a stool to sit on. */
   go: ({ cart, open }) => (open ? { type: "go", open: true } : { type: "go", cart }),
+  note: (board, text, tint = 0) => ({ type: "note", board, text, tint }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

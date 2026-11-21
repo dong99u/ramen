@@ -28,9 +28,14 @@ function requireRealAssets() {
 function room() {
   const attach = async (server) => {
     if (!server.httpServer) return;
-    const { answerCarts, attachRoom } = await import("./room.js");
+    const { answerCarts, answerFestival, attachRoom } = await import("./room.js");
     const rooms = attachRoom(server.httpServer);
     server.middlewares.use("/carts", (request, response) => answerCarts(rooms, response));
+    server.middlewares.use((request, response, next) => {
+      const path = request.url?.split("?")[0];
+      if (path !== "/festival" && !path?.startsWith("/festival/")) return next();
+      answerFestival(rooms, request, response, { path, adminToken: process.env.ADMIN_TOKEN || null });
+    });
   };
   return {
     name: "ramen-room",

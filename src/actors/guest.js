@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { affiliationLabel } from "../../shared/festival.js";
 import { AVATAR, contract, fullBowl, world as W } from "../config.js";
 import {
   GAZE,
@@ -65,7 +66,7 @@ export function createGuestActor({ guest, model, ctx }) {
     loops: contract.clips.guest,
     label,
   });
-  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, regularMark(guest));
+  const tag = ctx.labels.nameTag(rig.sockets.socket_head_top, guest.name, guest.look.scarf, affiliationLabel(guest.aff), regularMark(guest));
   const breath = ctx.steam.emitter({
     parent: rig.sockets.socket_mouth,
     kind: "breath",

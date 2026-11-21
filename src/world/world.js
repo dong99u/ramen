@@ -150,26 +150,34 @@ function takeColliders(model) {
 }
 
 /**
- * World: the alley and the cart assembled from their GLBs, with everything the
- * rest of the game reads by contract name. `dispose` leaves the models as they
- * were loaded, so the world can be assembled again for another quality tier.
+ * World: the alley, the cart and the festival corners around it assembled
+ * from their GLBs, with everything the rest of the game reads by contract
+ * name. `dispose` leaves the models as they were loaded, so the world can be
+ * assembled again for another quality tier.
  */
 export function assembleWorld({ engine, models, materials }) {
   const root = new THREE.Group();
   root.name = "world";
   const alley = models.alley.scene;
   const yatai = models.yatai.scene;
-  root.add(alley, yatai);
+  const festival = models.festival.scene;
+  root.add(alley, yatai, festival);
   engine.scene.add(root);
   root.updateWorldMatrix(true, true);
 
-  const colliders = [...takeColliders(models.alley), ...takeColliders(models.yatai)];
+  const colliders = [
+    ...takeColliders(models.alley),
+    ...takeColliders(models.yatai),
+    ...takeColliders(models.festival),
+  ];
   const unknown = [
     ...(materials.upgrade(alley) ?? []),
     ...(materials.upgrade(yatai) ?? []),
+    ...(materials.upgrade(festival) ?? []),
   ];
   prepare(alley);
   prepare(yatai);
+  prepare(festival);
   const toned = new Set();
   yatai.traverse((node) => {
     for (const material of [node.material].flat()) {
@@ -213,7 +221,7 @@ export function assembleWorld({ engine, models, materials }) {
     if (node.isMesh) swayNoren(node, sway);
   });
 
-  const anchors = [...readLightAnchors(alley), ...readLightAnchors(yatai)];
+  const anchors = [...readLightAnchors(alley), ...readLightAnchors(yatai), ...readLightAnchors(festival)];
   matchFlickerChannels(anchors, root);
   const lights = createLightRig({
     scene: engine.scene,
@@ -228,7 +236,7 @@ export function assembleWorld({ engine, models, materials }) {
     return THREE.MathUtils.smoothstep(edge, -0.25, 0.55);
   }
 
-  const lean = propsUnder(yatai, MIRROR_SKIP.low, propsUnder(alley, MIRROR_SKIP.low, []));
+  const lean = [alley, yatai, festival].reduce((into, model) => propsUnder(model, MIRROR_SKIP.low, into), []);
   const small = lean.filter((item) => item.radius < MIRROR_SKIP.all);
   const mirrorSkip = small.map((item) => item.node);
   const mirrorSkipLow = lean.map((item) => item.node);
@@ -325,6 +333,7 @@ export function assembleWorld({ engine, models, materials }) {
     adScreen,
     alley,
     yatai,
+    festival,
     seats,
     bowls,
     potSteam,
@@ -370,7 +379,7 @@ export function assembleWorld({ engine, models, materials }) {
       for (const mesh of merged) mesh.visible = true;
       // The parts share their vertices with the merged meshes, so their geometries are left for the collector.
       for (const pivot of stools?.pivots ?? []) pivot.removeFromParent();
-      root.remove(alley, yatai);
+      root.remove(alley, yatai, festival);
       engine.scene.remove(root);
     },
   };
