@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAnalytics, eventFor, wantsTracking } from "../src/analytics.js";
+import { createAnalytics, eventFor, isTeam, wantsTracking } from "../src/analytics.js";
 
 const me = "me";
 const view = { guests: 3 };
@@ -68,4 +68,27 @@ test("a page that does not track sends nothing, and follows a room without error
   handlers.event({ kind: "sat", id: me });
   handlers.status("offline");
   analytics.capture("entered", {});
+});
+
+test("a builder's browser stays marked once ?team=1 says so, until ?team=0", () => {
+  const kept = new Map();
+  const storage = {
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
+  const store = () => storage;
+  assert.equal(isTeam({ search: "", store }), false);
+  assert.equal(isTeam({ search: "?team=1", store }), true);
+  assert.equal(isTeam({ search: "?room=a", store }), true);
+  assert.equal(isTeam({ search: "?team=0", store }), false);
+  assert.equal(isTeam({ search: "", store }), false);
+});
+
+test("a browser that refuses storage still honours ?team=1 for this visit", () => {
+  const store = () => {
+    throw new Error("blocked");
+  };
+  assert.equal(isTeam({ search: "?team=1", store }), true);
+  assert.equal(isTeam({ search: "", store }), false);
 });

@@ -36,6 +36,25 @@ export function wantsTracking({ search, hostname, prod, webdriver }) {
   return prod && !webdriver && !local;
 }
 
+const TEAM_KEY = "ramen.team";
+
+/**
+ * Whether this browser belongs to someone who builds the game. `?team=1` marks it
+ * once and the mark stays; `?team=0` clears it. Marked visits are still sent,
+ * tagged `team`, so the project's internal-traffic filter can leave them out.
+ */
+export function isTeam({ search, store }) {
+  const asked = new URLSearchParams(search).get("team");
+  try {
+    const storage = store();
+    if (asked === "1") storage.setItem(TEAM_KEY, "1");
+    if (asked === "0") storage.removeItem(TEAM_KEY);
+    return storage.getItem(TEAM_KEY) === "1";
+  } catch {
+    return asked === "1";
+  }
+}
+
 function gpuName(gl) {
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
@@ -46,7 +65,7 @@ function gpuName(gl) {
  * needs the renderer to keep each frame (preserveDrawingBuffer) and uploads
  * about 3.5 MB a minute at 1280×800, so phones leave it out and replay the HUD only.
  */
-export function createAnalytics({ enabled, canvas = false }) {
+export function createAnalytics({ enabled, canvas = false, team = false }) {
   const queue = [];
   let posthog = null;
 
@@ -73,6 +92,7 @@ export function createAnalytics({ enabled, canvas = false }) {
         captureCanvas: { recordCanvas: canvas, canvasFps: 1, canvasQuality: "0.3" },
       },
     });
+    if (team) posthog.register({ team: true });
     for (const [name, props] of queue.splice(0)) posthog.capture(name, props);
   }
 
