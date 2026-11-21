@@ -1208,8 +1208,15 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         mode,
         now,
       });
+      // Our idea of the server's clock is one trip late, so a fresh request would read a
+      // second longer than it lasts.
+      const full = Math.round((client?.rules?.askMs ?? Infinity) / 1000);
       hud.setAsk(
-        shown.ask && { n: shown.ask.n, line: shown.ask.line, seconds: Math.ceil((shown.ask.until - now) / 1000) },
+        shown.ask && {
+          n: shown.ask.n,
+          line: shown.ask.line,
+          seconds: Math.min(full, Math.ceil((shown.ask.until - now) / 1000)),
+        },
       );
       // The ring stands at the guest's chest and goes when they are out of sight or out of reach.
       const actor = shown.ring ? actors.get(shown.ring) : null;
