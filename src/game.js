@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
+import { LINE, calledSpot, lineSlot } from "../shared/line.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
 import { AVATAR, bodies, contract, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
@@ -47,8 +48,9 @@ import {
   hushed,
   leftBowl,
   lineBadge,
+  freeElsewhere,
+  lineHold,
   lineOf,
-  lineSpot,
   ownerVoice,
 } from "./present/tables.js";
 import { gazeToSteps, glances } from "./present/gaze.js";
@@ -119,6 +121,8 @@ const onSpot = (guest) => SPOT_FIELDS.some((name) => guest?.[name] != null);
 const PLACE_TAP = { far: 14, reach: 0.3 };
 /** A second tap this soon after "줄 서기" is the same press: "줄에서 나가기" takes that button's place under the finger. */
 const SAME_PRESS_MS = 700;
+/** Milliseconds between two reminders that a guest in the line stays in their place. */
+const LINE_HINT_MS = 4000;
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -181,7 +185,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
   /** Guests this viewer chose not to hear. Kept for the visit and nowhere else. */
   const hidden = new Set();
   const events = [];
-  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false };
+  const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
   let snapshot = null;
@@ -388,7 +392,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
   }
 
   /** Where this guest stands with the stools and the line, from the snapshot. */
-  const myLine = () => lineOf(snapshot, client?.id);
+  const myLine = () => lineOf(snapshot, client?.id, client?.rules?.lineMax);
 
   /**
    * The stool nearest `pose` that the room would let this guest sit on, or
@@ -454,9 +458,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     };
   }
 
-  /** Waypoints to the `n`th place of the line outside the right-hand post, by the way a stool is walked to. */
+  /**
+   * Waypoints to place `n` of the line (shared/line.js), which runs from outside the
+   * right-hand post back down the right side of the alley: round the cart from behind it,
+   * through the alley's mouth from the pocket, straight along the alley from in it.
+   */
   function routeToLine(n) {
-    const spot = lineSpot(n);
+    const [x, , z] = lineSlot(n).at;
+    const spot = { x, z };
     const pose = loco.pose;
     const points = [];
     const mouth = W.pocket.maxZ;
@@ -464,10 +473,53 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const lane = k.maxX + 1.2;
     const back = k.minZ - 0.6;
     if (pose.z < k.minZ + 0.5 && pose.x < lane - 0.3)
-      points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back });
+      points.push({ x: pose.x, z: Math.min(pose.z, back) }, { x: lane, z: back }, { x: lane, z: k.maxZ + 1.6 });
     else if (pose.z > mouth + 0.5 && spot.z < mouth) points.push({ x: spot.x * 0.6, z: mouth + 0.3 });
+    else if (pose.z < mouth && spot.z > mouth && Math.abs(pose.x) > 2)
+      points.push({ x: Math.sign(pose.x) * 1.8, z: mouth - 0.4 });
     points.push(spot);
     return points;
+  }
+
+  /**
+   * 줄: a guest in the line walks to their place in it whenever it changes, and back to it
+   * when they are not there (a page that came back, a teleport of the test), and turns to
+   * face the cart. A guest who is called steps out of the line to just outside the noren,
+   * in front of the stool kept for them, so the guest behind can move up.
+   */
+  function keepPlace(line) {
+    const place = line.place - 1;
+    if (place < 0) {
+      local.linePlace = -1;
+      const { call } = line;
+      if (call && !call.accepted && local.steppedFor !== call.until) {
+        local.steppedFor = call.until;
+        const spot = calledSpot(call.stool);
+        loco.walkTo([...routeToStool(call.stool).slice(0, -1), { x: spot.at[0], z: spot.at[2] }], null, spot.yaw);
+      }
+      return;
+    }
+    const slot = lineSlot(place);
+    const away = Math.hypot(loco.pose.x - slot.at[0], loco.pose.z - slot.at[2]);
+    if (local.linePlace === place && (loco.routing || away <= LINE.reach)) return;
+    local.linePlace = place;
+    loco.walkTo(routeToLine(place), null, slot.yaw);
+  }
+
+  /** Movement asked of a guest who stands in the line: none, with a word now and then on how to leave it. */
+  function holdStill(intent, touch) {
+    if (local.linePlace < 0 || Math.hypot(intent.x, intent.z) <= 0.05) return intent;
+    remindOfLine(touch);
+    return { x: 0, z: 0, run: false };
+  }
+
+  function remindOfLine(touch = matchMedia("(pointer: coarse)").matches) {
+    const now = performance.now();
+    if (now - (local.lineHintAt ?? -Infinity) < LINE_HINT_MS) return;
+    local.lineHintAt = now;
+    const line = lineHold(touch);
+    hud.toast(line);
+    hud.announce(line);
   }
 
   /**
@@ -490,14 +542,15 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const offered = readPlayAct(id);
     if (offered) return doPlay(offered.kind, null, offered.pick);
     if (id === "walk") {
+      const line = myLine();
+      if (line.place) return remindOfLine(), false;
       if (loco.routing) {
         loco.stop();
         return true;
       }
-      const line = myLine();
       const stool = nearestFreeStool(loco.pose, Infinity, line.stools);
-      // With no stool to walk to, the walk ends where a line would form.
-      if (stool === null) loco.walkTo(routeToLine(line.place ? line.place - 1 : line.count));
+      // With no stool to walk to, the walk ends at the back of the line.
+      if (stool === null) loco.walkTo(routeToLine(line.waiting), null, lineSlot(line.waiting).yaw);
       else loco.walkTo(routeToStool(stool));
       return true;
     }
@@ -719,7 +772,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       loco.walkTo(routeToStool(stool), sitOnArrival(stool));
     } else if (action === "walk") {
       local.lastTap.stool = null;
-      loco.walkTo([{ x: hit.x, z: hit.z }]);
+      if (local.linePlace >= 0) remindOfLine();
+      else loco.walkTo([{ x: hit.x, z: hit.z }]);
     }
   }
 
@@ -913,12 +967,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
           pair[i].faceTo({ ...place, seconds: seconds - late }),
         );
       },
-      turn(id, to, { swivel = 0, seconds, clip = null }) {
+      /** Turns `id` toward `to` for `seconds`; `away` radians more turns them that far off it instead. */
+      turn(id, to, { swivel = 0, seconds, clip = null, away = 0 }) {
         const [actor, other] = [shown(id), actors.get(to)];
         if (!actor || !other || late >= seconds) return;
         const [from, at] = [drawn(actor), drawn(other)];
         const [place] = meeting(from, at, { gap: Math.hypot(at.x - from.x, at.z - from.z), swivel });
-        actor.faceTo({ yaw: place.yaw, seconds: seconds - late, clip });
+        actor.faceTo({ yaw: place.yaw + away, seconds: seconds - late, clip });
+        (record.notes.turned ??= {})[id] = place.yaw + away;
       },
       glance(id, at, seconds) {
         if (late < seconds) shown(id)?.glanceAt({ target: { head: at }, delay: 0, duration: seconds - late });
@@ -1266,10 +1322,11 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (event.kind === "left") names.delete(event.id);
   }
 
-  function start({ name, look, room, url, calm = false }) {
+  function start({ name, look, room, url, calm = false, onFull = null }) {
     const connect = modules.net.connectRoom;
     client = connect({ name, look, room, url, calm });
     client.on("status", (next) => {
+      if (next === "full") return turnAway(look, onFull);
       if (next === "online") newRoom = true;
       status = next;
       hud.setGuests(snapshot?.guests.length ?? 1, status);
@@ -1286,6 +1343,26 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     hud.setChips(client.phrases);
     hud.showGame();
     reconcile();
+  }
+
+  /**
+   * The cart was full when the guest reached its door: nothing of the visit was
+   * begun, so the page goes back to the start card and its preview guest.
+   */
+  function turnAway(look, onFull) {
+    client?.close();
+    client = null;
+    snapshot = null;
+    joined = false;
+    newRoom = true;
+    lastOwnStool = null;
+    Object.assign(local, { started: false, linePlace: -1, steppedFor: undefined, elsewhere: null, glance: null, peek: null });
+    play.ring = play.request = play.offer = play.asking = null;
+    loco.stop();
+    labels.hushAll();
+    hud.setAlley(null);
+    setPreview(look);
+    onFull?.();
   }
 
   function bowlSpecs() {
@@ -1400,7 +1477,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     controls.setArrowsMove(!seated);
 
     if (mine && !seated) {
-      loco.update(dt, intent, director.heading);
+      keepPlace(myLine());
+      loco.update(dt, holdStill(intent), director.heading);
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1656,6 +1734,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
         ahead = index >= 0 ? index + (busy ? 1 : 0) : 0;
       }
       const line = myLine();
+      // A guest in the line hears once of another public cart with a stool free right now.
+      const elsewhere = line.place ? freeElsewhere(client?.alley) : null;
+      if (elsewhere && elsewhere !== local.elsewhere) {
+        const hint = `${elsewhere}에 빈 자리가 있어요. 위쪽 서버 버튼으로 옮길 수 있어요.`;
+        hud.toast(hint);
+        hud.announce(hint);
+      }
+      local.elsewhere = elsewhere;
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       hud.setBar(
         barWith(actionBar({
@@ -1677,6 +1763,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
             local.glance === "left" && local.sides?.right.length,
           ),
           queueAhead: ahead,
+          elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
         }), mine && !seated ? barOffers(view) : {}),
       );

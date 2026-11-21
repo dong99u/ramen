@@ -1,5 +1,6 @@
 import "./style.css";
 import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
+import { publicNumber } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
@@ -18,6 +19,7 @@ import {
 } from "./engine/quality.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud/hud.js";
+import { serverRows, turnedAway } from "./present/tables.js";
 
 const bootAt = performance.now();
 const params = new URLSearchParams(location.search);
@@ -51,7 +53,40 @@ function roomFor(typed) {
 }
 
 const room = roomFor(params.get("room"));
+/** A link to a private cart is the cart it invites to; a link to a public one only picks that one in the list. */
+const invite = params.has("room") && !publicNumber(room) ? room : null;
+const linked = params.has("room") && publicNumber(room) ? room : null;
 const boot = { stage: "loading", error: null };
+
+/** GET /carts of the room server: the page's own, or the one `?server=` points at. */
+function cartsAddress() {
+  const server = params.get("server");
+  const url = new URL(server ?? "/carts", location.href);
+  if (!server) return url.href;
+  url.protocol = { "wss:": "https:", "ws:": "http:" }[url.protocol] ?? url.protocol;
+  url.pathname = "/carts";
+  url.search = "";
+  return url.href;
+}
+
+/** 서버 고르기: the start card's list, fetched every few seconds while the card is up. */
+const CARTS_EVERY_MS = 3000;
+let cartsTimer = null;
+async function refreshCarts() {
+  let carts = null;
+  try {
+    const response = await fetch(cartsAddress(), { cache: "no-store" });
+    if (response.ok) carts = (await response.json()).carts ?? null;
+  } catch {}
+  hud.setServers(serverRows({ carts, invite, chosen: hud.chosenServer ?? linked, fallback: DEFAULT_ROOM }));
+}
+function watchCarts(on) {
+  clearInterval(cartsTimer);
+  cartsTimer = null;
+  if (!on) return;
+  refreshCarts();
+  cartsTimer = setInterval(refreshCarts, CARTS_EVERY_MS);
+}
 
 function copyByHand(text) {
   const field = document.createElement("textarea");
@@ -73,11 +108,25 @@ const hud = createHud({
   onLook(look) {
     game?.setPreview(look);
   },
-  async onStart({ name, look }) {
+  async onStart({ name, look, room: picked }) {
     if (!muted) audio.unlock().then(renderSound);
-    game.start({ name, look, room, url: params.get("server") ?? undefined, calm: hud.calm });
+    const code = picked ?? room;
+    watchCarts(false);
+    game.start({
+      name,
+      look,
+      room: code,
+      url: params.get("server") ?? undefined,
+      calm: hud.calm,
+      // The cart filled up before the guest got to its door: back to the list, which says so.
+      onFull() {
+        boot.stage = "start";
+        hud.showStart({ message: turnedAway(code, publicNumber(code)) });
+        watchCarts(true);
+      },
+    });
     analytics.watch(game.client);
-    analytics.capture("entered", { invited: params.has("room"), calm: hud.calm });
+    analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm });
     boot.stage = "play";
     renderSound();
   },
@@ -275,6 +324,7 @@ async function main() {
   }
   hud.setLoading(1, "어서 오세요.");
   hud.showStart();
+  watchCarts(true);
   boot.stage = "start";
   analytics.loaded({
     startedAt: bootAt,
