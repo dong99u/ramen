@@ -21,6 +21,7 @@ import {
   readAffiliation,
 } from "../shared/festival.js";
 import { readClientMessage } from "../shared/protocol.js";
+import { connectRoom } from "../src/net/room-client.js";
 import { stoolSpots } from "../shared/room-core.js";
 
 const minute = 60000;
@@ -201,6 +202,11 @@ async function openServer(t, { adminToken = null } = {}) {
     rooms.shutdown();
     server.close();
   });
+  const client = (room, options = {}) => {
+    const made = connectRoom({ url: `ws://${base}/room`, room, name: "하루", WebSocket, ...options });
+    t.after(() => made.close());
+    return made;
+  };
   function guest(room, hello = {}) {
     const ws = new WebSocket(`ws://${base}/room?room=${room}`);
     sockets.push(ws);
@@ -227,7 +233,7 @@ async function openServer(t, { adminToken = null } = {}) {
     return seen;
   }
   const http = (path, init) => fetch(`http://${base}${path}`, init);
-  return { guest, http };
+  return { guest, http, client };
 }
 
 /** Sits on stool `stool`, orders the first dish and eats it to the bottom. */
@@ -285,6 +291,31 @@ test("서버: 다 비운 그릇이 있어야 후기를 받고, 후기는 서버�
   writer.send({ type: "note", board: "ema", text: "합격하게 해 주세요" });
   const wish = await reader.until((msg) => msg.type === "note" && msg.note.board === "ema");
   assert.equal(wish.note.text, "합격하게 해 주세요");
+});
+
+test("방 연결: 소속을 hello에 싣고, 쪽지를 보내면 모든 손님에게 note로 오며, 혼자 있는 방에서는 쪽지를 거절한다", async (t) => {
+  const { client } = await openServer(t);
+  const a = client("fest-rc", { aff: { campus: "구미", cls: 1 } });
+  const b = client("fest-rc-2");
+  const notes = [];
+  b.on("note", (note) => notes.push(note));
+  for (const one of [a, b])
+    await new Promise((resolve) => (one.status === "online" ? resolve() : one.on("status", (status) => status === "online" && resolve())));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(a.state.guests.find((guest) => guest.id === a.id).aff, { campus: "구미", cls: 1 });
+  const answers = [];
+  a.on("event", (event) => ["noted", "refused"].includes(event.kind) && answers.push(event));
+  a.note("ema", "합격 기원", 1);
+  for (let n = 0; n < 100 && !notes.length; n += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([notes[0]?.text, notes[0]?.tag, answers[0]?.kind], ["합격 기원", "구미 1반", "noted"]);
+
+  const alone = connectRoom({ name: "혼자", room: "solo", WebSocket: undefined });
+  t.after(() => alone.close());
+  const refused = [];
+  alone.on("event", (event) => event.kind === "refused" && refused.push(event));
+  await new Promise((resolve) => (alone.status === "offline" ? resolve() : alone.on("status", (status) => status === "offline" && resolve())));
+  alone.note("review", "혼자 먹어도 맛있다");
+  assert.deepEqual(refused.map(({ action, reason }) => [action, reason]), [["note", "offline"]]);
 });
 
 test("서버: ADMIN_TOKEN이 있을 때만 그 토큰으로 쪽지를 지우고, 모든 손님의 판에서도 내려간다", async (t) => {

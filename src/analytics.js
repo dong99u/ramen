@@ -20,6 +20,8 @@ const fromRoom = {
   played: (event) => ["played", { play: event.play, with_other: Boolean(event.to) }],
   said: (event) => ["chatted", { preset: event.phrase !== null && event.phrase !== undefined }],
   went: () => ["changed_cart", {}],
+  // 축제: which board and how many bowls, never what was written.
+  noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
 };
 
 /** The analytics event a room event makes for the guest `myId`, or null. */
