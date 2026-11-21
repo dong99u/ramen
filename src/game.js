@@ -55,6 +55,8 @@ import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
 import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
+import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
+import { receiptEvent } from "./analytics.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -137,7 +139,7 @@ const onLine = new THREE.Vector3();
  * local input that is not game state (predicted street pose, camera glance,
  * menu hover). `snapshot` is whatever the room last sent; nothing here edits it.
  */
-export function createGame({ engine, hud, audio, models, modules, quality, loadProps }) {
+export function createGame({ engine, hud, audio, models, modules, quality, loadProps, track = () => {} }) {
   const { scene, camera } = engine;
   const environment = createEnvironment({ renderer: engine.renderer, scene });
   const materials = modules.materials.createMaterialLibrary({
@@ -203,6 +205,13 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
    * visit (`greeted`).
    */
   const regular = { record: null, memory: null, greeted: false };
+  /**
+   * 영수증 카드 (src/receipt.js): what this guest did on the stool they sit
+   * on, from their own `sat`: the dishes served, the bites taken and the names
+   * of the guests seated alongside meanwhile. `open` is true while the receipt
+   * is the picture card.
+   */
+  const sitting = { bowls: [], bites: 0, neighbours: new Set(), open: false };
   const storage = () => {
     try {
       return localStorage;
@@ -1347,6 +1356,7 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
       owner.speak("regular", { id: event.id, ...regular.memory });
     }
     if (event.kind === "finished" && mine && regular.record) stamp(event);
+    noteSitting(event, mine);
     if ((event.kind === "sat" || event.kind === "stood") && actor)
       audio.play("stool", {
         at: mine ? null : actor.rig.object.position.clone().setY(0.4),
@@ -1364,6 +1374,69 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     if (line && event.kind !== "greeted") hud.announce(line);
     if (line && !mine && ["joined", "left"].includes(event.kind)) hud.toast(line);
     if (event.kind === "left") names.delete(event.id);
+  }
+
+  /** 영수증 카드: keeps the sitting up to date, and hands its receipt to a guest who ate as they stand up. */
+  function noteSitting(event, mine) {
+    const own = me();
+    const nameOf = (id) => (id !== client?.id && !hidden.has(id) ? names.get(id) : null);
+    if (event.kind === "sat" && mine) {
+      Object.assign(sitting, { bowls: [], bites: 0, neighbours: new Set() });
+      for (const guest of snapshot?.guests ?? []) if (SEATED(guest) && nameOf(guest.id)) sitting.neighbours.add(nameOf(guest.id));
+    } else if (event.kind === "sat" && own && SEATED(own) && nameOf(event.id)) sitting.neighbours.add(nameOf(event.id));
+    if (!mine) return;
+    if (event.kind === "served") sitting.bowls.push(event.dish);
+    if (event.kind === "bite") sitting.bites += 1;
+    if (event.kind === "stood" && sitting.bites > 0) offerReceipt();
+  }
+
+  function offerReceipt() {
+    const at = new Date();
+    const receipt = receiptOf({
+      at,
+      sky: weatherAt(serverNow(), skyPin),
+      bowls: sitting.bowls,
+      bites: sitting.bites,
+      neighbours: [...sitting.neighbours],
+      stamps: regular.record?.stamps.length ?? 0,
+    });
+    Object.assign(sitting, { bowls: [], bites: 0 });
+    drawReceipt(receiptRows(receipt), undefined, receipt.seed).toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], receiptName(at), { type: "image/png" });
+      const url = URL.createObjectURL(blob);
+      // The share sheet where the browser shares files, else a download.
+      const press = () => {
+        if (navigator.canShare?.({ files: [file] })) {
+          navigator
+            .share({ files: [file], title: `${RECEIPT.shop} 영수증`, text: RECEIPT.url })
+            .then(() => track(...receiptEvent("shared", { via: "share" })))
+            .catch(() => {});
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        hud.toast("영수증을 저장했어요.");
+        track(...receiptEvent("shared", { via: "download" }));
+      };
+      hud.hideStamps();
+      hud.showPicture({
+        url,
+        label: "공유",
+        alt: "오늘의 영수증",
+        press,
+        close: () => {
+          sitting.open = false;
+          URL.revokeObjectURL(url);
+        },
+      });
+      sitting.open = true;
+      track(...receiptEvent("shown", { receipt }));
+    }, "image/png");
   }
 
   /** 단골 도장: a bowl finished. The card slides in once the last sip is down, with its stamp; a full card earns the ★. */
@@ -1523,6 +1596,8 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
     const seated = mine ? SEATED(mine) : false;
     controls.setArrowsMove(!seated);
 
+    // 영수증 카드: it never holds a guest up. Setting off on foot puts it away.
+    if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       loco.update(dt, intent, director.heading);
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.

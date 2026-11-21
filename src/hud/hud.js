@@ -385,6 +385,8 @@ export function createHud({
     if ($("picture").contains(document.activeElement) && !model) focusWorld();
     if (!model) return $("picture-image").removeAttribute("src");
     $("picture-image").src = model.url;
+    $("picture-image").alt = model.alt ?? "방금 찍은 사진";
+    $("picture").setAttribute("aria-label", model.alt ?? "방금 찍은 사진");
     $("picture-keep").textContent = model.label;
     pictureLeft = 12000;
     pictureSince = null;
