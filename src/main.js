@@ -1,5 +1,5 @@
 import "./style.css";
-import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
+import { createAnalytics, isTeam, wantsTracking, whenHuman } from "./analytics.js";
 import { publicNumber } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { firstModels } from "./assets/lazy.js";
@@ -27,6 +27,7 @@ const params = new URLSearchParams(location.search);
 const analytics = createAnalytics({
   canvas: !isPhone(),
   team: isTeam({ search: location.search, store: () => localStorage }),
+  human: () => whenHuman({ win: window, doc: document, store: () => localStorage }),
   enabled: wantsTracking({
     search: location.search,
     hostname: location.hostname,
@@ -297,14 +298,17 @@ async function build(tier) {
   const built = createGame({ engine, hud, audio, models, modules, quality: tier, loadProps, loadModel });
   built.setPreview(hud.look);
   built.frame(1 / 60, 0);
+  const warming = performance.now();
   await built.warm();
+  performance.measure("warm", { start: warming });
   return built;
 }
 
 /**
  * The set of model files a tier reads. A phone-sized screen left on automatic
- * takes the light characters on every tier, so a step down after the boot
- * benchmark never downloads people twice.
+ * takes the light files (people, and the alley, cart and ramen with small
+ * textures) on every tier, so a step down after the boot benchmark never
+ * downloads anything twice, and a phone's memory holds the visit.
  */
 function filesFor(tier) {
   return quality.choice === "auto" && isPhone() ? "low" : tier;
@@ -332,7 +336,9 @@ async function main() {
   });
 
   hud.setLoading(0.94, "등불을 켜는 중…");
+  const building = performance.now();
   game = await build(start);
+  performance.measure("build", { start: building });
 
   hud.setLoading(0.96, "국물을 데우는 중…");
   if (quality.choice === "auto") {
@@ -361,6 +367,7 @@ async function main() {
       game = await build(result.tier);
     }
   }
+  performance.measure("ready", { start: building });
   hud.setLoading(1, "어서 오세요.");
   hud.setReady();
   boot.stage = "start";
