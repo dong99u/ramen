@@ -99,7 +99,7 @@ npm start
 
 서버에 올릴 때는 `npm run deploy -- <ssh 호스트>`를 씁니다. 배포할 HEAD의 파일은 최신 `origin/main`과 같아야 합니다. HEAD 커밋을 서버로 보내 Docker 이미지를 만들고 `bambi-ramen` 컨테이너를 바꿔 끼운 뒤 `/healthz`가 답할 때까지 기다립니다. 컨테이너는 서버 안쪽 `127.0.0.1:4173`에만 열리므로 HTTPS는 앞단 프록시가 맡습니다. 이미지는 `DATA_DIR=/data`로 뜨고 배포 스크립트가 Docker 볼륨 `bambi-ramen-data`를 `/data`에 붙이므로 골목 기록은 컨테이너를 바꿔 끼워도 남습니다. 떠 있는 서버는 `RAMEN_URL=https://주소 npm run test:browser`로 세 브라우저 방문 테스트를 그대로 돌려 확인할 수 있습니다. 게임은 https://bambiramen.com 에 있고, 도메인은 `scripts/domain.sh <ssh 호스트> <도메인>`이 붙입니다. 인증서를 받고 nginx가 게임을 그 도메인으로 내보내며, `www`와 예전 주소 `k15f107.p.ssafy.io`는 그리로 301로 보냅니다. Cloudflare DNS는 프록시를 끈 DNS only로 둡니다. 프록시를 켜면 모든 손님이 Cloudflare 주소로 들어와 접속 제한을 함께 쓰게 됩니다.
 
-`npm run build`는 `shared/contract.json`에 적힌 모델 아홉 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
+`npm run build`는 `shared/contract.json`에 적힌 모델 열 개가 `public/models/`에 모두 있어야 성공합니다. 하나라도 없으면 빠진 파일 이름을 대고 멈춥니다. 모델 옆에 `guest_a_low.glb`처럼 `_low`가 붙은 파일이 있으면 낮은 화질과 휴대폰에서 그 파일을 대신 내려받습니다. 빌드 끝에 `scripts/compress.mjs`가 `dist`의 html, js, css, svg, json 옆에 `.br`과 `.gz` 압축본을 만들어 두고 서버가 그것을 보냅니다.
 
 ## 광고 TV
 
@@ -117,7 +117,7 @@ node scripts/optimize-tv-video.mjs "source.mp4" "public/ads/03-next.mp4"
 
 ## 모델과 소리
 
-모델은 Blender 스크립트로 만듭니다. `npm run assets`가 다섯 스크립트를 차례로 돌리고, 스크립트마다 끝에 gltfpack으로 메시를 압축해 내려받는 크기를 절반쯤으로 줄입니다. `npm run check:assets`가 결과를 계약과 대조합니다. 저장소의 GLB는 압축된 상태이고 Blender 5.3은 그대로 읽습니다. 소품 모델 `props.glb`(캔, 눈덩이, 눈사람, 고양이 등)는 첫 화면에 쓰이지 않아서 로딩 중에는 받지 않고, 처음 쓰일 때 한 번만 내려받습니다(`src/play/props.js`). 생성한 그림과 소리의 출처는 `assets-src/higgsfield/ASSETS.md`에, 녹음 소리와 라디오 음악의 출처는 `public/audio/ATTRIBUTION.md`에 있습니다. 배경 음악은 PeriTune의 피아노 곡 Hanadoki, Minamo, Hanagoyomi2 (CC BY 4.0)이고, 방 시계에 맞춰 틀기 때문에 어느 포장마차에서나 같은 순간에 같은 곡이 들립니다.
+모델은 Blender 스크립트로 만듭니다. `npm run assets`가 여섯 스크립트를 차례로 돌리고, 스크립트마다 끝에 gltfpack으로 메시를 압축해 내려받는 크기를 절반쯤으로 줄입니다. `npm run check:assets`가 결과를 계약과 대조합니다. 저장소의 GLB는 압축된 상태이고 Blender 5.3은 그대로 읽습니다. 소품 모델 `props.glb`(캔, 눈덩이, 눈사람, 고양이 등)는 첫 화면에 쓰이지 않아서 로딩 중에는 받지 않고, 처음 쓰일 때 한 번만 내려받습니다(`src/play/props.js`). 축제 모델 `festival.glb`(왼쪽 공터의 타코야키 포장마차, 골목 왼쪽의 금붕어 뜨기, 오른쪽 공터의 작은 신사와 오미쿠지, 에마 걸이, 포장마차 왼쪽 앞기둥의 맛집 후기 판)는 `npm run assets:festival`이 만들고, 같은 숫자로 `shared/contract.json`의 `world.festival`(서는 자리, 철판 구멍, 수조, 에마 고리, 후기 판의 사각형)을 적습니다. `tools/blender/run.sh tools/blender/festival/verify.py`가 그 자리들이 모델과 맞는지, 스폰에서 걸어갈 수 있는지 확인하고 화면을 `assets-src/renders/festival/`에 남깁니다. 생성한 그림과 소리의 출처는 `assets-src/higgsfield/ASSETS.md`에, 녹음 소리와 라디오 음악의 출처는 `public/audio/ATTRIBUTION.md`에 있습니다. 배경 음악은 PeriTune의 피아노 곡 Hanadoki, Minamo, Hanagoyomi2 (CC BY 4.0)이고, 방 시계에 맞춰 틀기 때문에 어느 포장마차에서나 같은 순간에 같은 곡이 들립니다.
 
 ## 검증
 

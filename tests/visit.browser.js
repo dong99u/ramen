@@ -232,7 +232,7 @@ async function enter(page, name, body, scarf) {
       .filter(([name]) => !LAZY_MODELS.includes(name))
       .map(([, path]) => path)
       .sort(),
-    "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 여덟 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
+    "계약에 적힌 GLB 가운데 첫 화면에 쓰이는 아홉 개를, 낮은 화질에서는 가벼운 판으로 내려받고, 소품은 아직 받지 않아야 한다",
   );
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });

@@ -9,7 +9,8 @@
     "guest_b": "/models/guest_b.glb",
     "guest_c": "/models/guest_c.glb",
     "guest_d": "/models/guest_d.glb",
-    "props": "/models/props.glb"
+    "props": "/models/props.glb",
+    "festival": "/models/festival.glb"
   },
   "modelsLow": {
     "owner": "/models/owner_low.glb",
@@ -81,7 +82,7 @@
       "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js."
     },
     "play": {
-      "note": "Where the play round puts things, in world coordinates (metres). `yaw` is the rotation about +Y the game gives a root: 0 faces +Z and positive turns toward +X, the same yaw as the walking pose. Every stand, approach, pet and build point clears the col_ boxes by the avatar radius (0.27 m) and can be walked to from the spawn; tools/blender/props/verify.py checks that, and that each surface is where this says, against alley.glb and yatai.glb.",
+      "note": "Where the play round puts things, in world coordinates (metres). `yaw` is the rotation about +Y the game gives a root: 0 faces +Z and positive turns toward +X, the same yaw as the walking pose. Every stand, approach, pet and build point clears the col_ boxes by the avatar radius (0.27 m) and can be walked to from the spawn; tools/blender/props/verify.py checks that, and that each surface is where this says, against alley.glb, yatai.glb and festival.glb.",
       "vending": {
         "node": "prop_vending",
         "collider": "col_vending",
@@ -234,6 +235,392 @@
           "yaw": -2.812
         },
         "note": "Open paving left of the cart, 0.6 m outside the canopy and off the line from the alley mouth to the noren, in view of the stools. `yaw` turns its face to the stools. `build` is one free spot to crouch at while adding to it; any point 0.75 m from `at` on the side away from the cart works. `radius` is what to keep clear around it once it stands."
+      }
+    },
+    "festival": {
+      "note": "The matsuri corners of festival.glb, in world coordinates (metres), `yaw` as in play. Every vendor, customer, use and pray spot clears the col_ boxes of alley.glb, yatai.glb and festival.glb by the avatar radius (0.27 m) and can be walked to from the spawn. tools/blender/festival/build.py writes this section from the numbers it builds with, and tools/blender/festival/verify.py checks it against the exported models. Each `node` is the empty that parents that place's meshes.",
+      "takoyaki": {
+        "node": "takoyaki",
+        "collider": "col_takoyaki",
+        "vendor": {
+          "at": [
+            -3.8,
+            0,
+            2.42
+          ],
+          "yaw": 0.0
+        },
+        "customer": {
+          "at": [
+            -3.85,
+            0,
+            4.05
+          ],
+          "yaw": 3.1416
+        },
+        "griddle": {
+          "at": [
+            -3.8,
+            0.99,
+            3.24
+          ],
+          "rows": 4,
+          "cols": 8,
+          "pitch": 0.052,
+          "wellRadius": 0.0208,
+          "wells": [
+            [
+              -3.982,
+              0.99,
+              3.162
+            ],
+            [
+              -3.93,
+              0.99,
+              3.162
+            ],
+            [
+              -3.878,
+              0.99,
+              3.162
+            ],
+            [
+              -3.826,
+              0.99,
+              3.162
+            ],
+            [
+              -3.774,
+              0.99,
+              3.162
+            ],
+            [
+              -3.722,
+              0.99,
+              3.162
+            ],
+            [
+              -3.67,
+              0.99,
+              3.162
+            ],
+            [
+              -3.618,
+              0.99,
+              3.162
+            ],
+            [
+              -3.982,
+              0.99,
+              3.214
+            ],
+            [
+              -3.93,
+              0.99,
+              3.214
+            ],
+            [
+              -3.878,
+              0.99,
+              3.214
+            ],
+            [
+              -3.826,
+              0.99,
+              3.214
+            ],
+            [
+              -3.774,
+              0.99,
+              3.214
+            ],
+            [
+              -3.722,
+              0.99,
+              3.214
+            ],
+            [
+              -3.67,
+              0.99,
+              3.214
+            ],
+            [
+              -3.618,
+              0.99,
+              3.214
+            ],
+            [
+              -3.982,
+              0.99,
+              3.266
+            ],
+            [
+              -3.93,
+              0.99,
+              3.266
+            ],
+            [
+              -3.878,
+              0.99,
+              3.266
+            ],
+            [
+              -3.826,
+              0.99,
+              3.266
+            ],
+            [
+              -3.774,
+              0.99,
+              3.266
+            ],
+            [
+              -3.722,
+              0.99,
+              3.266
+            ],
+            [
+              -3.67,
+              0.99,
+              3.266
+            ],
+            [
+              -3.618,
+              0.99,
+              3.266
+            ],
+            [
+              -3.982,
+              0.99,
+              3.318
+            ],
+            [
+              -3.93,
+              0.99,
+              3.318
+            ],
+            [
+              -3.878,
+              0.99,
+              3.318
+            ],
+            [
+              -3.826,
+              0.99,
+              3.318
+            ],
+            [
+              -3.774,
+              0.99,
+              3.318
+            ],
+            [
+              -3.722,
+              0.99,
+              3.318
+            ],
+            [
+              -3.67,
+              0.99,
+              3.318
+            ],
+            [
+              -3.618,
+              0.99,
+              3.318
+            ]
+          ],
+          "empty": [
+            6,
+            7,
+            14,
+            23,
+            24
+          ]
+        },
+        "trays": [
+          -4.35,
+          0.977,
+          3.24
+        ],
+        "light": "light_takoyaki",
+        "note": "A yatai in the left pocket in front of the corner shop's shutter, facing +Z. `griddle.at` is the middle of the cast-iron plate's top. `wells` are the centres of its round wells at the plate's top, row by row from the vendor's side, each row left to right as the vendor sees it; the model sets a ball 0.003 m above each one except the wells listed in `empty` (indices into `wells`). `trays` is the top of the stack of boat trays to the vendor's left of the griddle. The vendor stands behind the counter facing the alley mouth, the customer in front of it facing the stall."
+      },
+      "goldfish": {
+        "node": "goldfish",
+        "collider": "col_goldfish",
+        "use": {
+          "at": [
+            -1.42,
+            0,
+            16.95
+          ],
+          "yaw": -1.5708
+        },
+        "tub": {
+          "minX": -2.43,
+          "maxX": -1.95,
+          "minZ": 16.46,
+          "maxZ": 17.44,
+          "y": 0.39
+        },
+        "light": "light_goldfish",
+        "note": "A low stall against the left wall of the alley run, facing +X, with a nobori at its near end. `tub` is the water surface of the shallow blue tub (a M_glass sheet); nine static fish swim 0.035 to 0.08 m under it. `use` is where a guest crouches at the tub's long side, facing it; the tub's near rim is 0.49 m ahead and the water 0.53 m."
+      },
+      "shrine": {
+        "node": "shrine",
+        "collider": "col_shrine",
+        "pray": {
+          "at": [
+            4.05,
+            0,
+            2.2
+          ],
+          "yaw": 1.5708
+        },
+        "omikuji": [
+          4.52,
+          1.13,
+          2.37
+        ],
+        "light": "light_shrine",
+        "note": "A hokora on a post in front of the right pocket's sliding door, facing -X. `pray` faces its doors. `omikuji` is the top of the red hexagonal box on the ledge, to the left of a guest at `pray` and within reach of it."
+      },
+      "ema": {
+        "node": "ema_rack",
+        "collider": "col_ema",
+        "use": {
+          "at": [
+            3.6,
+            0,
+            3.33
+          ],
+          "yaw": 3.1416
+        },
+        "hooks": [
+          [
+            3.18,
+            1.512,
+            2.9
+          ],
+          [
+            3.42,
+            1.512,
+            2.9
+          ],
+          [
+            3.54,
+            1.512,
+            2.9
+          ],
+          [
+            3.78,
+            1.512,
+            2.9
+          ],
+          [
+            4.02,
+            1.512,
+            2.9
+          ],
+          [
+            3.18,
+            1.212,
+            2.9
+          ],
+          [
+            3.3,
+            1.212,
+            2.9
+          ],
+          [
+            3.54,
+            1.212,
+            2.9
+          ],
+          [
+            3.66,
+            1.212,
+            2.9
+          ],
+          [
+            3.9,
+            1.212,
+            2.9
+          ],
+          [
+            4.02,
+            1.212,
+            2.9
+          ]
+        ],
+        "hung": [
+          [
+            3.3,
+            1.512,
+            2.9
+          ],
+          [
+            3.66,
+            1.512,
+            2.9
+          ],
+          [
+            3.9,
+            1.512,
+            2.9
+          ],
+          [
+            3.42,
+            1.212,
+            2.9
+          ],
+          [
+            3.78,
+            1.212,
+            2.9
+          ]
+        ],
+        "plaque": {
+          "width": 0.15,
+          "height": 0.1,
+          "thickness": 0.008,
+          "drop": 0.08,
+          "out": -0.012
+        },
+        "note": "A roofed rack in the right pocket beside the shrine, facing +Z (toward the alley mouth). `hooks` are the empty iron hooks for players' plaques, in two rows on the front of the rails; `hung` are the hooks the model already hangs a blank plaque on. A plaque on hook h has its middle at h + (0, -drop, out) with its front on +Z, the way the model hangs them."
+      },
+      "reviewBoard": {
+        "node": "review_board",
+        "collider": "col_review_board",
+        "use": {
+          "at": [
+            -2.85,
+            0,
+            2.5
+          ],
+          "yaw": 3.1416
+        },
+        "rect": {
+          "centre": [
+            -2.85,
+            1.17,
+            2.0045
+          ],
+          "width": 0.34,
+          "height": 0.58,
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ]
+        },
+        "note": "A framed cork board on the front of the cart's left front post, below and left of the 밤비 라멘 sign, readable from the alley mouth. `rect` is the bare cork for post-its, in the plane z = centre[2] facing +Z; the wooden header with 맛집 후기 sits above it and two red pins mark its top corners."
       }
     }
   },
@@ -471,6 +858,32 @@
         "cat head": "To make the cat look at a guest, turn Neck and Head after the mixer has run, the way the guests' glance does: yaw about the bone's Y up to 60 degrees each way (positive is to the cat's left), 40 percent on Neck and 60 on Head, and pitch about X up to 25 degrees up or 20 down (nose down is positive). Ease toward the target; the face holds together over that whole range.",
         "cat eyes": "cat_lids carries the morph `blink`: 0 leaves a thin rim along the top of each eye, 1 shuts both eyes on a dark lash line. Blink it for 0.15 s every few seconds and hold it at 1 during purr.",
         "cat perches": "The cat cannot walk. world.play.catPerches says where it sits; to change perch, move it while no camera is on it or let it finish stretch first."
+      }
+    },
+    "festival": {
+      "required": [
+        "takoyaki",
+        "goldfish",
+        "shrine",
+        "ema_rack",
+        "review_board",
+        "col_takoyaki",
+        "col_goldfish",
+        "col_shrine",
+        "col_ema",
+        "col_review_board",
+        "light_takoyaki",
+        "light_goldfish",
+        "light_shrine"
+      ],
+      "notes": {
+        "place": "Each place of world.festival is an empty on the ground at the place, parenting its meshes: one per wood grain (_grain_x, _grain_y) and one for everything else. Hide or highlight a place through it.",
+        "materials": "The alley's palette: M_wood_dark, M_tile, M_cloth_coat_flat, M_paper_sign, M_metal_dark and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. No textures. The lettering (たこ焼き, 8個 500円, 金魚すくい, おみくじ, 맛집 후기) is geometry."
+      },
+      "prefixes": {
+        "col_": "Same as alley.",
+        "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern.",
+        "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof."
       }
     }
   },

@@ -356,7 +356,7 @@ def alley_scene(resolution=(900, 560)):
     scene, cam = fresh(resolution, samples=24, transform="AgX", sky=((0.045, 0.06, 0.14), 0.22))
     scene.eevee.use_raytracing = True
     world = {}
-    for name in ("alley", "yatai"):
+    for name in ("alley", "yatai", "festival"):
         world.update(load(name))
     for mat in bpy.data.materials:
         if mat.name.startswith("M_puddle"):
