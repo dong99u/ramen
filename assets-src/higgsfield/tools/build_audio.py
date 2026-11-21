@@ -140,7 +140,7 @@ def voice(rel):
 
 
 def build():
-    for line in ("welcome", "order", "serve", "thanks", "clear"):
+    for line in ("welcome", "order", "serve", "thanks", "clear", "eat-up", "make-room", "hands-off", "hush", "seat-please"):
         encode(f"owner-{line}", voice(f"voice/owner-{line}_t1.wav"), "lufs", -17.5, 1)
 
     encode("ladle-pour", fade(cut(load("sfx/ladle-pour_v1.wav"), 0.08, 3.45), 0.04, 0.30), "lufs", -21.0, 1)

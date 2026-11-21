@@ -71,6 +71,10 @@ function propsUnder(root, radius, into) {
  */
 const NOREN_KICK = { reach: 0.13, stiffness: 38, damping: 5.2 };
 
+/** The merged stool meshes of yatai.glb are named stools_<grain>, and a stool is this far across from its seat's middle. */
+const STOOLS = "stools_";
+const STOOL_HALF = 0.34;
+
 /** +1 when the cloth's own normal points down the alley, the way the wind blows; -1 when it faces the cart. */
 function facesAlley(mesh) {
   const normals = mesh.geometry.attributes.normal;
@@ -252,6 +256,70 @@ export function assembleWorld({ engine, models, materials }) {
 
   const adScreen = createAdScreen({ screen: need(yatai, "tv_screen", "yatai"), files: AD_FILES });
 
+  /**
+   * 의자 흔들기. The six stools are one mesh per wood grain, so no stool is a
+   * node that could be moved. The first time one is rocked every stool gets
+   * meshes of its own that share the vertices of the merged ones: each draws
+   * the triangles within `STOOL_HALF` metres of its seat, under a pivot at its
+   * foot. They take the place of the merged meshes only while a stool is off
+   * its rest.
+   */
+  const merged = [];
+  yatai.traverse((node) => {
+    if (node.isMesh && node.name.startsWith(STOOLS)) merged.push(node);
+  });
+  let stools = null;
+  function splitStools() {
+    const pivots = seats.map((seat) => {
+      const pivot = new THREE.Group();
+      pivot.name = `stool_${seat.index}`;
+      pivot.position.set(seat.position.x, 0, seat.position.z);
+      pivot.visible = false;
+      root.add(pivot);
+      pivot.updateWorldMatrix(true, false);
+      return pivot;
+    });
+    const corner = new THREE.Vector3();
+    for (const mesh of merged) {
+      const { index, attributes } = mesh.geometry;
+      if (!index) continue;
+      mesh.updateWorldMatrix(true, false);
+      const faces = seats.map(() => []);
+      for (let i = 0; i < index.count; i += 3) {
+        corner.fromBufferAttribute(attributes.position, index.getX(i)).applyMatrix4(mesh.matrixWorld);
+        const stool = seats.findIndex((seat) => Math.abs(seat.position.x - corner.x) < STOOL_HALF);
+        if (stool >= 0) faces[stool].push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+      }
+      faces.forEach((list, stool) => {
+        if (!list.length) return;
+        const geometry = new THREE.BufferGeometry();
+        for (const [name, attribute] of Object.entries(attributes)) geometry.setAttribute(name, attribute);
+        geometry.setIndex(list);
+        const part = new THREE.Mesh(geometry, mesh.material);
+        part.name = `${mesh.name}_${stool}`;
+        part.castShadow = mesh.castShadow;
+        part.receiveShadow = mesh.receiveShadow;
+        part.frustumCulled = false;
+        part.matrixAutoUpdate = false;
+        part.matrix.copy(pivots[stool].matrixWorld).invert().multiply(mesh.matrixWorld);
+        pivots[stool].add(part);
+      });
+    }
+    return { pivots, lean: seats.map(() => 0), split: false };
+  }
+  function rockStool(index, angle) {
+    if (!merged.length || !seats[index]) return;
+    if (!stools && !angle) return;
+    stools ??= splitStools();
+    stools.lean[index] = angle;
+    stools.pivots[index].rotation.z = angle;
+    const split = stools.lean.some((lean) => lean !== 0);
+    if (split === stools.split) return;
+    stools.split = split;
+    for (const mesh of merged) mesh.visible = !split;
+    for (const pivot of stools.pivots) pivot.visible = split;
+  }
+
   return {
     root,
     adScreen,
@@ -274,6 +342,12 @@ export function assembleWorld({ engine, models, materials }) {
     shelter: { ...k },
     unknownMaterials: unknown,
     coverAt,
+    /** Leans stool `index` by `angle` radians about its foot, to the side of a guest's left when positive; 0 stands it up again. */
+    rockStool,
+    /** Radians each stool leans right now, for the browser test. */
+    get stoolLean() {
+      return stools ? [...stools.lean] : seats.map(() => 0);
+    },
     /** 0..1, the gust of this instant from the shared sky. */
     setGust(value) {
       gust = Math.min(1, Math.max(0, value));
@@ -293,6 +367,9 @@ export function assembleWorld({ engine, models, materials }) {
       adScreen.dispose();
       lights.dispose();
       for (const item of small) item.node.visible = true;
+      for (const mesh of merged) mesh.visible = true;
+      // The parts share their vertices with the merged meshes, so their geometries are left for the collector.
+      for (const pivot of stools?.pivots ?? []) pivot.removeFromParent();
       root.remove(alley, yatai);
       engine.scene.remove(root);
     },

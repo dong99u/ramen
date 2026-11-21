@@ -2,7 +2,8 @@
 // state: an event and the names in the cart always read the same.
 import { plays } from "../../shared/play.js";
 
-const named = (names, id) => `${names.get(id) ?? "손님"} 님`;
+/** A guest as a sentence names them: "하루 님". It ends in a consonant, so 이, 을, 과 follow. */
+export const named = (names, id) => `${names.get(id) ?? "손님"} 님`;
 
 /**
  * What a guest is told when the room turns a play down, by the refusal's
@@ -30,10 +31,42 @@ export const PLAY_REFUSAL = {
   tooMany: "너무 자주 했어요. 조금 쉬었다 해 주세요.",
   asking: "먼저 청한 것의 답을 기다리는 중이에요.",
   busy: ({ of }) => (of === "them" ? "그 손님은 다른 청에 답하는 중이에요." : "먼저 받은 청에 답해 주세요."),
-  rest: "그 손님은 잠깐 쉬고 싶대요. 조금 뒤에 청해 주세요.",
+  rest: ({ play }) =>
+    plays[play]?.prank
+      ? "그 손님은 방금도 장난을 받았어요. 조금 있다가 해 주세요."
+      : "그 손님은 잠깐 쉬고 싶대요. 조금 뒤에 청해 주세요.",
   connecting: "골목에 연결하는 중이에요. 잠시만요.",
   noPlay: "이 포장마차는 아직 놀이를 할 수 없어요. 잠시 뒤에 다시 해 주세요.",
   bite: "한입 먹는 중이에요.",
+  line: "줄을 선 손님만 재촉할 수 있어요.",
+  robbed: "이미 누가 하나 집어 갔어요.",
+  none: "사장님께 이를 일이 없어요.",
+  late: "이미 늦었어요.",
+};
+
+/**
+ * Where the general sentence would not tell the guest what to do, a kind says
+ * it in its own words: by kind, then by reason. A `pose` or `phase` row is by
+ * whose it is, { me, them }.
+ */
+export const KIND_REFUSAL = {
+  heckle: {
+    pose: { me: "줄에 서 있을 때만 재촉할 수 있어요.", them: "앉아 있는 손님만 재촉할 수 있어요." },
+    tooSoon: "사장님이 보고 계세요. 조금 있다가요.",
+  },
+  shake: {
+    pose: { me: "일어서서 의자 뒤로 가 주세요.", them: "앉아 있는 손님의 의자만 흔들 수 있어요." },
+    far: "의자 뒤로 가 주세요.",
+  },
+  steal: {
+    pose: { me: "옆자리에 앉아야 손이 닿아요.", them: "옆자리에 앉아야 손이 닿아요." },
+    far: "옆자리에 앉아야 손이 닿아요.",
+    phase: { them: "뺏어 먹을 토핑이 없어요." },
+  },
+  tell: {
+    pose: { me: "자리에서 일어나면 이를 수 없어요." },
+    target: "그 손님은 벌써 갔어요.",
+  },
 };
 
 /** Why a bite waits for a play of two (play/pick.js `biteWaits`). */
@@ -53,6 +86,9 @@ export const ANSWER_REFUSAL = {
 
 /** The sentence for a `refused` play, or for what `available` of a kind answered: { reason, of?, need?, play? }. */
 export function playRefusal(event) {
+  const own = KIND_REFUSAL[event.play]?.[event.reason];
+  const mine = typeof own === "object" ? own[event.of ?? "me"] : own;
+  if (mine) return mine;
   const row = PLAY_REFUSAL[event.reason] ?? NOT_NOW;
   return typeof row === "function" ? row(event) : row;
 }
@@ -96,10 +132,13 @@ export const requestedLine = (event, names, ask) => `${named(names, event.to)}�
 /**
  * Line for the live region when a play happened. `kind` is the page's entry
  * for it: `did` is what one guest did ("박수를 쳤어요"), `together` what two
- * did ("하이파이브를 했어요").
+ * did ("하이파이브를 했어요"). A kind that one guest does to another, or the
+ * owner to a guest, reads differently to each of them and says it itself:
+ * `line(event, { myId, names })`.
  */
 export function playedLine(event, kind, { myId, names }) {
   if (!kind) return null;
+  if (kind.line) return kind.line(event, { myId, names });
   if (event.to && kind.together) {
     if (event.id === myId) return `${named(names, event.to)}과 ${kind.together}`;
     if (event.to === myId) return `${named(names, event.id)}과 ${kind.together}`;

@@ -6,7 +6,8 @@ const LAYER_WEIGHT = 9;
  * Clip state machine over one AnimationMixer.
  * - `setBase(name)` names the looping clip the body returns to.
  * - `play(name)` runs a one-shot over the whole body, then falls back to base.
- *   `{ queue: true }` waits for the running shot instead of cutting it.
+ *   `{ queue: true }` waits for the running shot instead of cutting it,
+ *   `{ from }` starts it that many seconds in.
  * - `play(name, { layer: true })` adds an upper-body clip on top of whatever runs,
  *   one at a time. `{ from }` starts it that many seconds in, for a clip that
  *   began on the room's clock before the news of it arrived. `stopLayer()`
@@ -53,6 +54,7 @@ export function createAnimator(root, clips, { loops, label }) {
     shot = entry;
     state.shot = entry.name;
     show(entry.name, entry.fade ?? 0.18);
+    if (entry.from > 0) actions.get(entry.name).time = entry.from;
   }
 
   function endShot() {
@@ -105,6 +107,16 @@ export function createAnimator(root, clips, { loops, label }) {
       }
     },
     stopLayer,
+    /** Ends the one-shot `name` if it is the one running, and goes on to what waits behind it or to the base. */
+    stopShot(name) {
+      if (shot?.name === name) endShot();
+    },
+    /** Shows the running one-shot `name` as it is `time` seconds in, on this frame; it plays on from there. */
+    seekShot(name, time) {
+      if (shot?.name !== name) return;
+      actions.get(name).time = time;
+      mixer.update(0);
+    },
     setSpeed(scale) {
       if (shown && !shot) shown.setEffectiveTimeScale(scale);
     },

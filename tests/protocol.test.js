@@ -17,6 +17,7 @@ import {
   poseTime,
   roomCodeFor,
   roomUrl,
+  sendable,
   socketUrl,
   toClient,
   toServer,
@@ -636,4 +637,37 @@ test("예전 화면이 보내는 메시지는 예전과 똑같은 방 입력이 
   assert.deepEqual(Object.keys(view.guests[1]), [...keys, "run", "calm"], "달리는, 장난을 받지 않는 손님");
   const { rules } = toClient.welcome({ id: "abc123def4", room: room.code, resumed: false, moved: false, rules: room.rules, state: view });
   assert.deepEqual(pick(rules, ["askMs", "pickMs"]), { askMs: 8000, pickMs: 5000 });
+});
+
+test("국자와 장난의 메시지: 재촉은 상대와 말의 번호를, 이르기는 아무것도 싣지 않고, 사장님이 하는 것은 보낼 수 없다", () => {
+  const you = "k3j2h1g0f9";
+  const table = [
+    [{ type: "play", kind: "heckle", target: you, pick: 2 }, null, { type: "play", kind: "heckle", target: you, pick: 2 }],
+    [{ type: "play", kind: "heckle", target: you }, null, { type: "play", kind: "heckle", target: you }, "말을 고르지 않은 것은 방이 거절한다"],
+    [{ type: "play", kind: "heckle", pick: 1 }, "target"],
+    [{ type: "play", kind: "shake", target: you }, null, { type: "play", kind: "shake", target: you }],
+    [{ type: "play", kind: "shake" }, "target"],
+    [{ type: "play", kind: "steal", target: you }, null, { type: "play", kind: "steal", target: you }],
+    [{ type: "play", kind: "steal", target: "bambi-2" }, "target"],
+    [{ type: "play", kind: "tell" }, null, { type: "play", kind: "tell" }],
+    [{ type: "play", kind: "tell", target: you }, null, { type: "play", kind: "tell" }, "누가 털었는지는 방이 안다"],
+    [{ type: "play", kind: "rap", target: you }, "kind"],
+    [{ type: "play", kind: "scold", target: you }, "kind"],
+  ];
+  for (const [message, code, expected, why] of table) {
+    if (code) rejected(message, code);
+    else assert.deepEqual(accepted(message), expected, why ?? JSON.stringify(message));
+  }
+  assert.deepEqual(accepted(toServer.play("tell")), { type: "play", kind: "tell" });
+  assert.deepEqual(accepted(toServer.play("heckle", { target: you, pick: 0 })), { type: "play", kind: "heckle", target: you, pick: 0 });
+
+  const room = createRoom({ code: "bambi" });
+  const hello = { id: "abc123def4", room: room.code, resumed: false, moved: false, rules: room.rules, state: snapshot(room) };
+  const before = toClient.welcome(hello);
+  const after = toClient.welcome({ ...hello, plays: sendable(room.plays) });
+  assert.equal("plays" in before, false, "종류를 건네지 않은 인사는 예전 모양 그대로다");
+  assert.deepEqual(after.plays, ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"]);
+  assert.deepEqual(pick(after.rules, ["rapLeadMs", "tellMs"]), { rapLeadMs: 1500, tellMs: 10000 });
+  assert.deepEqual(Object.keys(after).filter((key) => !(key in before)), ["plays"]);
+  assert.ok(JSON.stringify(after).length - JSON.stringify(before).length < 100, "인사에 한 번 더해지는 100바이트 미만");
 });

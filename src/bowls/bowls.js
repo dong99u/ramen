@@ -76,8 +76,9 @@ const smooth = (k) => k * k * (3 - 2 * k);
 
 /**
  * One bowl per stool, reconciled from BowlSpec[6]:
- *   null | { dish, remaining, place: 'sample' | 'owner' | 'counter' }
+ *   null | { dish, remaining, place: 'sample' | 'owner' | 'counter', lost? }
  *        | { dish, remaining, place: 'left', at, away }
+ * `lost` is the place in the dish's toppings of a piece stolen from it, or null.
  * A bowl follows the owner's hands while it is carried. Its topping count
  * comes from `shown`.
  *
@@ -263,6 +264,7 @@ export function createBowls({
       bounce,
       dish: spec.dish,
       shown: -1,
+      lost: null,
       carried: spec.place === "owner" ? 1 : 0,
       sipped: 0,
       age: 0,
@@ -434,6 +436,7 @@ export function createBowls({
           ? {
               dish: slot.dish,
               remaining: slot.shown,
+              ...(slot.bowl.stolen.length ? { stolen: slot.bowl.stolen } : null),
               ...(slot.left ? { left: true, away: slot.away, caption: slot.captionText } : null),
             }
           : null,
@@ -494,6 +497,13 @@ export function createBowls({
           const fresh = slot.shown < 0;
           slot.shown = shown;
           slot.bowl.setRemaining(shown, fullBowl);
+          if (fresh) slot.bowl.settle();
+        }
+        // A left bowl says nothing of it and stays as its guest left it.
+        if (spec.lost !== undefined && spec.lost !== slot.lost) {
+          const fresh = slot.age === 0;
+          slot.lost = spec.lost;
+          slot.bowl.setLost(spec.lost);
           if (fresh) slot.bowl.settle();
         }
         slot.age += dt;

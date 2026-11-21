@@ -371,6 +371,8 @@ export const publicRules = ({
   holdMs,
   askMs,
   pickMs,
+  rapLeadMs,
+  tellMs,
 }) => ({
   cookMs,
   serveMs,
@@ -382,10 +384,16 @@ export const publicRules = ({
   holdMs,
   askMs,
   pickMs,
+  rapLeadMs,
+  tellMs,
 });
 
+/** The kinds of a room's table that a guest can send: what a page may offer there. */
+export const sendable = (table) =>
+  Object.keys(table).filter((kind) => !table[kind].auto);
+
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, went, rules, state, alley = null }) => ({
+  welcome: ({ id, room, resumed, moved, went, rules, plays, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
@@ -394,6 +402,7 @@ export const toClient = {
     moved,
     ...(went ? { went } : {}),
     rules: publicRules(rules),
+    ...(plays ? { plays } : {}),
     serverTime: state.serverTime,
     alley,
     state,

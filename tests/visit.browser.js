@@ -10,10 +10,16 @@
 // are played standing, a guest is picked and a 하이파이브 is accepted, declined
 // and left to run out; at the counter the emotes are played seated, and the
 // 장난 받지 않기 switch is still on when its browser comes back as a new guest.
+// 국자와 깽판 has a cart of its own on a second server with short ladle waits: a guest who does
+// not eat is rapped, a topping is stolen and told on, a guest in the line heckles until the owner
+// scolds, a stool is shaken, and a guest who takes no pranks is rapped all the same. Then what the
+// ladle does when a guest does not sit still for it: one stands up as he walks over, one starts
+// to eat, a newcomer walks up, and one page was not looked at meanwhile.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
 //   RAMEN_URL=https://host   test a server that is already running, in its own room
+//   RAMEN_ONLY=ladle         only 국자와 깽판, for a quick look at that part
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -22,10 +28,11 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dishById, fullBowl } from "../shared/dishes.js";
-import { joinBots } from "../scripts/bots.mjs";
-import { plays } from "../shared/play.js";
+import { joinBot, joinBots } from "../scripts/bots.mjs";
+import { heckleLines, plays } from "../shared/play.js";
 import { LAZY_MODELS } from "../src/assets/lazy.js";
 import { kinds } from "../src/play/index.js";
+import { ROCK } from "../src/play/shake.js";
 import { FOOT_SPLASH, NEW_CART, OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
 
 const contract = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
@@ -46,20 +53,48 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pass = (message) => console.log("PASS " + message);
 
 /** Short waits for the line, so a call can run out and a sitter can be stood up inside one test. */
-const RULES = { cookMs: 4500, callMs: 12000, holdMs: 9000, idleAskMs: 5000, idleStandMs: 10000, askMs: 5000 };
+const HOUR = 3600000;
+/** The ladle is held off in the cart of the visit, whose steps were timed without it. */
+const NO_LADLE = { slowMs: HOUR, slowHurriedMs: HOUR, lingerMs: HOUR };
+const RULES = { cookMs: 4500, callMs: 12000, holdMs: 9000, idleAskMs: 5000, idleStandMs: 10000, askMs: 5000, ...NO_LADLE };
+/**
+ * The cart of 국자와 깽판. A guest who does not eat is rapped `slowMs` after the bowl is set down and
+ * then left alone, so each guest gets one rap that can be waited for; the line's own asking is off.
+ */
+const LADLE_RULES = {
+  cookMs: 2500,
+  slowMs: 6000,
+  slowHurriedMs: 6000,
+  lingerMs: HOUR,
+  rapAgainMs: HOUR,
+  idleAskMs: HOUR,
+  doneAskMs: HOUR,
+};
+const only = process.env.RAMEN_ONLY ?? null;
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
-const server = deployed
-  ? null
-  : spawn(process.execPath, ["server.js"], {
-      env: {
-        ...process.env,
-        HOST: "127.0.0.1",
-        PORT: "0",
-        ROOM_RULES: JSON.stringify(RULES),
-      },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
+const servers = [];
+/** A game server of our own with these rules, on a port it picks. `address()` resolves to where it listens. */
+function startServer(rules) {
+  const child = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, HOST: "127.0.0.1", PORT: "0", ROOM_RULES: JSON.stringify(rules) },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  servers.push(child);
+  child.address = async () => {
+    const [line] = await Promise.race([
+      once(child.stdout, "data"),
+      once(child, "exit").then(([code]) => {
+        throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
+      }),
+    ]);
+    return String(line)
+      .match(/http:\/\/localhost:\d+/)?.[0]
+      ?.replace("localhost", "127.0.0.1");
+  };
+  return child;
+}
+const server = deployed || only ? null : startServer(RULES);
 
 let browser;
 let url;
@@ -110,7 +145,7 @@ async function shot(page, name) {
     .catch(() => {});
 }
 
-async function openGuest(label, options, { stallAudio = false, meterAudio = false, cutLink = false } = {}) {
+async function openGuest(label, options, { stallAudio = false, meterAudio = false, cutLink = false, address = null } = {}) {
   const context = await browser.newContext(options);
   if (stallAudio) await context.route("**/audio/**", () => {});
   const page = await context.newPage();
@@ -166,7 +201,7 @@ async function openGuest(label, options, { stallAudio = false, meterAudio = fals
         return connect.call(this, destination, ...ports);
       };
     });
-  await page.goto(url + "/" + query);
+  await page.goto(address ?? url + "/" + query);
   guests.push(page);
   return page;
 }
@@ -396,29 +431,603 @@ async function everyoneSees(what, fn, arg) {
     await until(page, fn, arg, { what: `${what} (${page.label})` });
 }
 
-try {
-  if (deployed) url = deployed;
-  else {
-    const [line] = await Promise.race([
-      once(server.stdout, "data"),
-      once(server, "exit").then(([code]) => {
-        throw new Error("먼저 npm run build를 실행해 주세요. 서버 종료 " + code);
-      }),
-    ]);
-    url = String(line)
-      .match(/http:\/\/localhost:\d+/)?.[0]
-      ?.replace("localhost", "127.0.0.1");
-  }
-  assert.ok(url, "서버 주소를 읽지 못했다");
+/**
+ * 국자와 깽판. Three browsers in a cart of their own, on a server with short ladle waits: A does not
+ * eat and is rapped; C takes no pranks, turns one down and is rapped all the same; B steals a topping
+ * from A, A tells and B is rapped for it; then the cart fills, B joins the line, heckles A until the
+ * owner scolds, and shakes A's stool. Last A hides B, and what B does is no longer shown to A.
+ */
+async function ladleAndPranks() {
+  const base = await startServer(LADLE_RULES).address();
+  assert.ok(base, "국자 서버 주소를 읽지 못했다");
+  const cart = "ladle-" + Math.random().toString(36).slice(2, 8);
+  const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (국자)", desktop, { address });
+  const b = await openGuest("데스크톱 B (국자)", desktop, { address });
+  const c = await openGuest("휴대폰 C (국자)", phone, { address });
+  await enter(a, "하루", "a", 1);
+  await enter(b, "동규", "c", 2);
+  await enter(c, "민지", "d", 3);
+  const everyone = [a, b, c];
+  const { stoolX, stoolZ } = contract.world;
+  const owner = contract.clips.owner;
+  const [stoolA, stoolB, stoolC] = [2, 3, 4];
+  const press = (page, locator, options) => (page.label.startsWith("휴대폰") ? locator.tap(options) : locator.click(options));
+  const ringButton = (page, label) => page.locator("#ring-actions").getByRole("button", { name: label, exact: true });
+  /** The ring of a picked guest is drawn a frame after the pick. */
+  const ringUp = (page, id) =>
+    until(page, (target) => window.__game.state.play.ring === target && !document.getElementById("ring").hidden, id, {
+      what: `고리 (${page.label})`,
+    });
+  /** A toast lasts under three seconds, so every one a page shows is written down by `watch` and looked up here. */
+  const toasted = (page, text) =>
+    until(page, (wanted) => window.__ladle.toasts.includes(wanted), text, { what: `"${text}" (${page.label})` });
 
-  browser = await chromium.launch({ args: glArgs });
-  const desktop = { viewport: { width: 1440, height: 900 } };
-  const phone = {
-    viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
+  /**
+   * Notes on a page, every few frames, what a later look would miss: where the owner stood and what he
+   * played and said at each step of his ladle, every whole-body and layered clip each guest played,
+   * the props shown over heads, how far each stool leaned, and every toast.
+   */
+  const watch = (page) =>
+    page.evaluate((seatX) => {
+      const live = window.__game.game;
+      const seen = (window.__ladle = { owner: {}, shots: {}, layers: {}, fx: {}, lean: seatX.map(() => 0), toasts: [], toastAt: {}, said: [] });
+      clearInterval(window.__ladleTimer);
+      window.__ladleToasts?.disconnect();
+      const toast = document.getElementById("toast");
+      window.__ladleToasts = new MutationObserver(() => {
+        if (!toast.textContent) return;
+        seen.toasts.push(toast.textContent);
+        seen.toastAt[toast.textContent] = live.serverNow();
+      });
+      window.__ladleToasts.observe(toast, { childList: true, characterData: true, subtree: true });
+      window.__ladleTimer = setInterval(() => {
+        // Every line of the owner's as he begins it, by the room's clock.
+        const line = live.owner.view.said?.text;
+        if (line && seen.said.at(-1)?.text !== line) seen.said.push({ text: line, at: live.serverNow() });
+        // The guest he is at his ladle with: by the room's step, and for as long as his clip of it plays here.
+        const step = live.snapshot?.owner;
+        const withGuest = live.owner.cuedAt ?? (step && (step.mode === "rap" || step.mode === "scold") ? step.guestId : null);
+        if (withGuest) {
+          const { view, position, rig } = live.owner;
+          const note = (seen.owner[withGuest] ??= { clips: {}, atStool: false, turned: 0, said: [] });
+          // Each clip by the moment it was first seen, on the same clock as his lines.
+          note.clips[view.clip] ??= live.serverNow();
+          if (view.said && !note.said.includes(view.said.text)) note.said.push(view.said.text);
+          note.turned = Math.max(note.turned, Math.abs(rig.object.rotation.y));
+          const guest = live.snapshot.guests.find((item) => item.id === withGuest);
+          if (view.spot === "stool" && view.arrived && guest?.stool != null && Math.abs(position.x - seatX[guest.stool]) < 0.08)
+            note.atStool = true;
+        }
+        for (const [id, actor] of live.actors) {
+          const { shot, layer } = actor.animator.state;
+          if (shot) (seen.shots[id] ??= {})[shot] = true;
+          if (layer) (seen.layers[id] ??= {})[layer] = true;
+        }
+        for (const name of live.fx.shown) seen.fx[name] = (seen.fx[name] ?? 0) + 1;
+        live.world.stoolLean.forEach((lean, stool) => {
+          if (Math.abs(lean) > Math.abs(seen.lean[stool])) seen.lean[stool] = lean;
+        });
+      }, 30);
+    }, stoolX);
+  const seen = (page) => page.evaluate(() => window.__ladle);
+  /** Walks a guest up to a stool, sits them down, orders and waits for the bowl. */
+  const dine = async (page, stool, dish) => {
+    await teleport(page, stoolX[stool], stoolZ + 0.7);
+    await game(page, (index) => window.__game.act("sit", { stool: index }), stool);
+    await until(page, (index) => window.__game.state.me.stool === index, stool, { what: `${stool + 1}번 자리에 앉기` });
+    await game(page, (id) => window.__game.act("choose", { dish: id }), dish);
+    await until(page, (id) => window.__game.state.me.visit.dish === id, dish, { what: "메뉴 고르기" });
+    await game(page, () => window.__game.act("order"));
+    await until(page, () => window.__game.state.me.visit.phase === "served", null, { what: "라멘이 나옴" });
   };
+  /** The rap of guest `id` for `why` as a page heard and staged it, once every hit and the stars after them have fallen. */
+  const rapOf = (page, id, why, hits = 2) =>
+    until(
+      page,
+      ([who, reason, marks]) => {
+        const event = window.__game.events.findLast((e) => e.kind === "played" && e.play === "rap" && e.id === who && e.why === reason);
+        const item = event && window.__game.state.play.staged.findLast((entry) => entry.play === "rap" && entry.id === who && entry.t === event.t);
+        return item && item.marks.length >= marks ? { event, item } : null;
+      },
+      [id, why, hits + 1],
+      { what: `${why} 국자 (${page.label})`, timeout: 45000 },
+    );
+  /** What every page that looks on must have seen and heard of one rap. */
+  const rapSeen = async (page, target, why, clip) => {
+    const { event, item } = await rapOf(page, target.guestId, why, owner[clip].marks.hits.length);
+    assert.deepEqual([event.by, event.hits], ["owner", owner[clip].marks.hits.length], `${page.label}: 사장님이 한 일이다`);
+    const hits = item.marks.filter((mark) => mark.name === "hits");
+    assert.equal(hits.length, owner[clip].marks.hits.length, `${page.label}: 클립의 내려치는 순간마다`);
+    for (const [n, hit] of hits.entries()) {
+      const due = event.t + LADLE.lead + owner[clip].marks.hits[n] * 1000;
+      // A page that draws slowly falls behind the room's clock, never ahead of it.
+      assert.ok(hit.at - due > -200 && hit.at - due < 1000, `${page.label}: ${n + 1}번째 대는 말하고 걸어간 뒤 클립의 그 순간에 떨어진다 (${Math.round(hit.at - due)} ms)`);
+      assert.equal(hit.sound?.key, "ladleRap", `${page.label}: 깡 소리`);
+      assert.ok(hit.sound.heard, `${page.label}: 깡 소리가 실제로 재생된다`);
+      assert.ok(
+        hit.reach && hit.reach.gap < LADLE.touch && hit.reach.up > 0 && hit.reach.flat < LADLE.aside,
+        `${page.label}: ${n + 1}번째 대에 국자가 머리 위에 닿는다 ${JSON.stringify(hit.reach)}`,
+      );
+    }
+    assert.equal(item.marks.at(-1).name, "dizzy");
+    assert.match(item.notes.reported ?? "", /국자에 (한|두) 대 맞았어요\.$/, `${page.label}: 맞은 일은 맞은 뒤에 읽어 준다`);
+    const look = await seen(page);
+    const step = look.owner[target.guestId];
+    assert.ok(step?.atStool, `${page.label}: 사장님이 그 손님의 의자 앞에 선다 ${JSON.stringify(step)}`);
+    assert.ok(step.clips[clip], `${page.label}: 사장님이 ${clip} 동작을 한다 ${JSON.stringify(step.clips)}`);
+    assert.ok(step.said.includes(OWNER_LINE.rap({ why })), `${page.label}: 사장님의 한마디 ${JSON.stringify(step.said)}`);
+    assert.ok(look.shots[target.guestId]?.flinch_seated, `${page.label}: 맞은 손님이 움찔한다 ${JSON.stringify(look.shots[target.guestId])}`);
+    assert.ok(look.fx.fx_star > 0, `${page.label}: 머리 위에 별이 뜬다`);
+    return event;
+  };
+  /** Centimetres from the middle of the ladle's cup, which is 4.5 cm across, to the crown: at most this far, and this far to the side. */
+  const LADLE = { lead: 1500, touch: 3.5, aside: 2 };
+  /**
+   * Centimetres a stolen piece is carried from the bowl to the thief's hand at least (38 to 53 by body and side),
+   * and from the lips at most when it begins to shrink in that hand (11 to 14; left in the bowl it would be over 50).
+   */
+  const PIECE = { across: 25, atMouth: 22 };
+
+  // The ladle: A is served and does not eat. B and C look on from the alley.
+  for (const page of everyone) await watch(page);
+  await stand(b, 0.9, 4.2);
+  await teleport(c, -0.9, 4.2);
+  await dine(a, stoolA, "shoyu");
+  const servedAt = await game(a, (id) => window.__game.events.findLast((e) => e.kind === "served" && e.id === id).t, a.guestId);
+  const firstRap = await rapSeen(b, a, "slow", "rap");
+  await rapSeen(c, a, "slow", "rap");
+  const waited = firstRap.t - servedAt;
+  assert.ok(
+    waited >= LADLE_RULES.slowMs && waited < LADLE_RULES.slowMs + 4000,
+    `라멘을 받고 한 입도 먹지 않은 지 ${LADLE_RULES.slowMs / 1000}초 뒤에 온다 (${waited} ms)`,
+  );
+  const rapped = (await rapOf(a, a.guestId, "slow")).item;
+  assert.equal(rapped.notes.knocked, 2, "맞은 손님의 화면이 대마다 흔들린다");
+  await toasted(a, "사장님 국자에 두 대 맞았어요.");
+  /** The toast of a rap comes when the last hit has landed, not with the owner's line 2.5 s before the first. */
+  const toldAfterHits = async (page, item, text) => {
+    const at = (await seen(page)).toastAt[text];
+    const last = item.marks.filter((mark) => mark.name === "hits").at(-1).at;
+    assert.ok(at >= last && at - last < 1500, `${page.label}: "${text}"는 마지막 대가 떨어진 뒤에 뜬다 (${Math.round(at - last)} ms)`);
+  };
+  await toldAfterHits(a, rapped, "사장님 국자에 두 대 맞았어요.");
+  const afterRap = (await state(a)).me;
+  assert.deepEqual(
+    [afterRap.stool, afterRap.visit.phase, afterRap.visit.remaining],
+    [stoolA, "served", fullBowl],
+    "국자를 맞아도 자리와 라멘은 그대로다",
+  );
+  await shot(b, "16-ladle-desktop");
+  await shot(c, "16-ladle-phone");
+  pass(`사장님의 국자: 먹지 않는 손님의 의자 앞으로 가서 "${OWNER_LINE.rap({ why: "slow" })}" 깡 깡, 다른 두 브라우저가 국자 소리와 움찔과 별을 봄`);
+
+  // 장난 받지 않기: C takes no pranks. B, on the next stool, is told so; the owner raps C all the same.
+  await press(c, c.getByRole("button", { name: "인사", exact: true }));
+  await press(c, c.locator("label.switch"));
+  await until(a, (id) => window.__game.state.guests.find((guest) => guest.id === id)?.calm === true, c.guestId, {
+    what: "장난 받지 않기가 다른 손님에게 보임",
+  });
+  await c.keyboard.press("Escape");
+  await dine(c, stoolC, "tantan");
+  await dine(b, stoolB, "miso");
+  /** Turns a seated guest's view to the neighbour on `side` and opens that neighbour's ring. */
+  const pickNeighbour = async (page, side, id) => {
+    for (let n = 0; n < 3 && (await state(page)).glance !== side; n++) await game(page, () => window.__game.act("glance"));
+    await until(page, (wanted) => window.__game.state.camera === "glance" && window.__game.state.glance === wanted && !window.__game.state.blending, side, {
+      what: `${side} 옆자리 보기`,
+    });
+    // The view takes a moment to come round to the other side, and a guest who is not in it yet cannot be picked.
+    await until(
+      page,
+      (target) => {
+        const up = window.__game.state.play.ring === target && !document.getElementById("ring").hidden;
+        if (!up && window.__game.state.play.ring !== target && window.__game.locate("body", target)?.onScreen) window.__game.game.pick(target);
+        return up;
+      },
+      id,
+      { what: `옆자리 손님의 고리 (${page.label})` },
+    );
+  };
+  await pickNeighbour(b, "right", c.guestId);
+  const calmRing = await ringOf(b);
+  assert.deepEqual(
+    calmRing.buttons.map((button) => [button.label, button.off]),
+    [["하이파이브", false], ["토핑 뺏기", true]],
+    "장난 받지 않는 손님의 고리: 장난은 흐리게 뜬다",
+  );
+  await ringButton(b, "토핑 뺏기").click({ force: true });
+  await toasted(b, "이 손님은 조용히 드시고 싶대요.");
+  await game(b, () => window.__game.game.closeRing());
+  await rapSeen(a, c, "slow", "rap");
+  const calmGuest = (await state(a)).guests.find((guest) => guest.id === c.guestId);
+  assert.deepEqual([calmGuest.calm, calmGuest.lost ?? null], [true, null], "장난 받지 않는 손님의 그릇은 그대로다");
+  assert.equal(
+    await game(a, (id) => window.__game.events.some((e) => e.kind === "played" && e.to === id), c.guestId),
+    false,
+    "그 손님에게는 어떤 장난도 일어나지 않았다",
+  );
+  pass("장난 받지 않기: 옆자리의 장난은 문장과 함께 거절되고, 사장님의 국자는 그대로 맞음");
+
+  // 토핑 뺏어 먹기: B takes a piece off A's bowl. A is offered 사장님한테 이르기, tells, and B is rapped.
+  await rapOf(a, b.guestId, "slow");
+  await sleep(2600);
+  for (const page of everyone) await watch(page);
+  await pickNeighbour(b, "left", a.guestId);
+  assert.deepEqual(
+    (await ringOf(b)).buttons.map((button) => [button.label, button.off]),
+    [["하이파이브", false], ["토핑 뺏기", false]],
+    "나란히 앉은 손님의 고리",
+  );
+  await ringButton(b, "토핑 뺏기").click();
+  for (const page of everyone) await heardPlay(page, "played", "steal", b.guestId);
+  const theft = await game(a, (id) => window.__game.events.findLast((e) => e.kind === "played" && e.play === "steal" && e.id === id), b.guestId);
+  const dish = dishById.shoyu.toppings;
+  assert.ok(Number.isInteger(theft.topping) && theft.topping >= 0 && theft.topping < dish.length, `뺏긴 토핑의 자리 ${theft.topping}`);
+  for (const page of everyone) {
+    const robbed = await until(page, (stool) => window.__game.state.bowls[stool]?.stolen, stoolA, { what: `그릇에서 한 조각이 빔 (${page.label})` });
+    assert.deepEqual(robbed, [`top_${theft.topping + 1}_${dish[theft.topping]}`], `${page.label}: 방이 고른 그 조각이 사라진다`);
+    const victim = (await state(page)).guests.find((guest) => guest.id === a.guestId);
+    assert.deepEqual([victim.lost, victim.visit.remaining], [theft.topping, fullBowl], `${page.label}: 그릇은 한 조각 비고, 남은 입은 그대로다`);
+    if (page === b) continue;
+    await until(page, (id) => window.__ladle.shots[id]?.eat, b.guestId, { what: `도둑이 집어 먹는 동작 (${page.label})` });
+    assert.equal((await stagedPlay(page, "steal", b.guestId, 1)).notes.piece, robbed[0], `${page.label}: 그 조각이 도둑의 손으로 간다`);
+    // Where the piece is drawn: out of the bowl, across to the next stool, and up to the thief's mouth before it is gone.
+    const carried = await until(
+      page,
+      (id) => {
+        const { carried } = window.__game.state.play.staged.findLast((item) => item.play === "steal" && item.id === id).notes;
+        return carried?.mouth === undefined ? null : carried;
+      },
+      b.guestId,
+      { what: `조각이 입까지 감 (${page.label})` },
+    );
+    assert.ok(carried.moved > PIECE.across, `${page.label}: 조각이 그릇에서 옆자리 손까지 건너간다 (${carried.moved} cm)`);
+    assert.ok(carried.mouth < PIECE.atMouth, `${page.label}: 조각이 입 앞에서 사라진다 (${carried.mouth} cm)`);
+  }
+  await toasted(a, "동규 님이 내 토핑을 하나 뺏어 먹었어요!");
+  const tellAsk = await until(a, () => !document.getElementById("ask").hidden && document.getElementById("ask").innerText, null, { what: "이르기 알림" });
+  assert.match(tellAsk, /^동규 님이 토핑을 집어 갔어요\s+사장님한테 이르기\s*\d+초/, "뺏긴 손님에게 이를지 묻는다");
+  const tellSeconds = Number(tellAsk.match(/(\d+)초/)[1]);
+  assert.ok(tellSeconds > 0 && tellSeconds <= 10, `이를 수 있는 시간은 10초다 (${tellSeconds}초)`);
+  assert.equal(await askOf(b), null, "도둑에게는 묻지 않는다");
+  await shot(a, "17-told-on-desktop");
+  await a.locator("#ask-yes").click();
+  await askGone(a, "이른 뒤 알림");
+  for (const page of everyone) await heardPlay(page, "played", "tell", a.guestId);
+  await toasted(b, "하루 님이 사장님께 일렀어요.");
+  await rapSeen(c, b, "thief", "rap");
+  assert.equal(OWNER_LINE.rap({ why: "thief" }), "남의 그릇에 손대면 안 돼요!");
+  await toasted(b, "사장님 국자에 두 대 맞았어요.");
+  await pickNeighbour(b, "left", a.guestId);
+  assert.equal((await ringOf(b)).buttons.find((button) => button.label === "토핑 뺏기").off, true, "한 그릇에서는 한 번만 뺏을 수 있다");
+  await ringButton(b, "토핑 뺏기").click({ force: true });
+  await toasted(b, "이미 누가 하나 집어 갔어요.");
+  await game(b, () => window.__game.game.closeRing());
+  pass(`토핑 뺏어 먹기와 이르기: ${dish[theft.topping]} 한 조각이 옆 손님 입으로 가고, 이른 뒤 도둑이 국자를 맞음`);
+
+  // 재촉하기: the cart fills, B gives up the stool and joins the line. Only a guest who waits may heckle.
+  await sleep(owner.rap.duration * 1000);
+  await game(b, () => window.__game.act("stand"));
+  await until(b, () => window.__game.state.me.stool === null && window.__game.state.camera === "follow", null, { what: "B 일어서기" });
+  const filling = await joinBots(base, cart, 4, "봇");
+  bots.push(...filling);
+  for (const [n, stool] of [0, 1, stoolB, 5].entries()) await filling[n].sit(stool);
+  await stand(b, 2.1, 2.8);
+  await pressOn(b, "body", a.guestId);
+  await ringUp(b, a.guestId);
+  assert.ok(
+    !(await ringOf(b)).buttons.some((button) => button.label === "재촉하기"),
+    "줄에 서지 않은 손님의 고리에는 재촉하기가 없다",
+  );
+  await game(b, () => window.__game.game.closeRing());
+  await act(b, "줄 서기").click();
+  await until(b, () => window.__game.state.waiting.includes(window.__game.state.me.id), null, { what: "줄 서기" });
+  for (const page of everyone) await watch(page);
+  const heckle = async (line) => {
+    await pressOn(b, "body", a.guestId);
+    await ringUp(b, a.guestId);
+    await ringButton(b, "재촉하기").click();
+    await b.locator("#ring-actions.picks").waitFor();
+    const choices = await b.locator("#ring-actions button").allInnerTexts();
+    await ringButton(b, heckleLines[line]).click();
+    return choices;
+  };
+  assert.deepEqual(await heckle(0), heckleLines, "재촉하는 말 세 가지 가운데 고른다");
+  for (const page of everyone) {
+    const staged = await stagedPlay(page, "heckle", b.guestId, 1);
+    assert.deepEqual(staged.notes.said, { text: heckleLines[0], tone: "shout" }, `${page.label}: 외치는 말풍선`);
+    assert.deepEqual(staged.notes.over, ["fx_sweat"], `${page.label}: 들은 손님의 땀방울`);
+    assert.equal(staged.notes.knocked ?? 0, page === a ? 1 : 0, `${page.label}: 들은 손님의 화면만 살짝 흔들린다`);
+  }
+  for (const page of [a, c]) {
+    await until(page, (id) => window.__ladle.layers[id]?.fist_shake, b.guestId, { what: `주먹을 흔드는 동작 (${page.label})` });
+    if (page === c) await until(page, () => window.__ladle.fx.fx_sweat > 0, null, { what: "땀방울" });
+  }
+  await toasted(a, `동규 님이 재촉해요. “${heckleLines[0]}”`);
+  await shot(c, "18-heckle-phone");
+  await shot(a, "18-heckled-desktop");
+  const eatenBefore = (await state(a)).me.visit;
+  for (const line of [1, 2]) {
+    await sleep(plays.heckle.cooldownMs + 300);
+    await heckle(line);
+    await until(a, ([id, said]) => window.__game.events.filter((e) => e.play === "heckle" && e.id === id).at(-1)?.line === said, [b.guestId, line], {
+      what: `${line + 1}번째 재촉`,
+    });
+  }
+  // The third inside a minute: the owner turns on the heckler.
+  for (const page of everyone) await heardPlay(page, "played", "scold", b.guestId);
+  for (const page of [a, c]) {
+    const step = await until(page, (id) => window.__ladle.owner[id]?.clips.glare && window.__ladle.owner[id], b.guestId, {
+      what: `사장님의 꾸중 (${page.label})`,
+    });
+    assert.ok(step.said.includes(OWNER_LINE.scold({})), `${page.label}: 사장님의 한마디 ${JSON.stringify(step.said)}`);
+    assert.ok(step.turned > 0.12, `${page.label}: 사장님이 줄에 선 손님 쪽으로 몸을 돌린다 (${step.turned.toFixed(2)} rad)`);
+  }
+  await toasted(b, "사장님께 혼났어요. 한동안 재촉할 수 없어요.");
+  await shot(c, "19-scold-phone");
+  await sleep(plays.heckle.cooldownMs + 300);
+  await heckle(0);
+  await toasted(b, "사장님이 보고 계세요. 조금 있다가요.");
+  assert.equal(
+    await game(a, (id) => window.__game.events.filter((e) => e.kind === "played" && e.play === "heckle" && e.id === id).length, b.guestId),
+    3,
+    "혼난 뒤의 재촉은 방이 받지 않는다",
+  );
+  pass("재촉하기: 줄에 선 손님만, 세 마디 가운데 골라 외치고, 들은 손님은 땀을 흘림. 세 번째에 사장님이 꾸짖고 한동안 막힘");
+
+  // 의자 흔들기: from behind A's stool. It costs A nothing.
+  await stand(b, stoolX[stoolA] + 0.5, stoolZ + 0.75);
+  for (const page of everyone) await watch(page);
+  await pressOn(b, "body", a.guestId);
+  await ringUp(b, a.guestId);
+  await ringButton(b, "의자 흔들기").click();
+  for (const page of everyone) {
+    const staged = await stagedPlay(page, "shake", b.guestId, 0);
+    await until(page, (id) => window.__ladle.shots[id]?.wobble, a.guestId, { what: `흔들리는 동작 (${page.label})` });
+    await until(page, (stool) => window.__game.game.world.stoolLean[stool] === 0 && window.__ladle.lean[stool] !== 0, stoolA, {
+      what: `의자가 기울었다가 다시 섬 (${page.label})`,
+    });
+    const look = await seen(page);
+    assert.ok(Math.abs(look.lean[stoolA]) > ROCK.angle * 0.6, `${page.label}: 의자가 기운다 (${look.lean[stoolA].toFixed(3)} rad)`);
+    assert.deepEqual(look.lean.filter((lean) => lean !== 0).length, 1, `${page.label}: 그 의자만 기운다`);
+    const creaks = (await stagedPlay(page, "shake", b.guestId, 0)).notes.sounds ?? [];
+    assert.deepEqual(creaks.map((sound) => sound.key), ["stoolCreak", "stoolCreak"], `${page.label}: 삐걱 소리 두 번 ${JSON.stringify(staged.notes)}`);
+  }
+  assert.deepEqual((await state(a)).me.visit, eatenBefore, "재촉과 의자 흔들기는 손님의 라멘을 건드리지 않는다");
+  await toasted(a, "동규 님이 의자를 흔들었어요!");
+  pass("의자 흔들기: 앉은 손님이 휘청하고, 그 의자만 기울었다 서고, 삐걱 소리가 남");
+
+  // 이 손님 말 숨기기: A hides B. What B does next is shown to C and not on A's page.
+  await game(a, (id) => window.__game.game.hide(id), b.guestId);
+  const shownOf = (page) =>
+    page.evaluate((id) => window.__game.state.play.staged.filter((item) => item.id === id && !["rap", "scold"].includes(item.play)).length, b.guestId);
+  const shownBefore = { a: await shownOf(a), c: await shownOf(c) };
+  // The wobble of the shake before is over by the time B may shake again, and the pages look afresh from there.
+  await sleep(plays.shake.cooldownMs);
+  for (const page of everyone) await watch(page);
+  await pressOn(b, "body", a.guestId);
+  await ringUp(b, a.guestId);
+  await ringButton(b, "의자 흔들기").click();
+  await until(c, (id) => window.__ladle.shots[id]?.wobble, a.guestId, { what: "C는 흔들리는 손님을 본다" });
+  await emote(b, "박수");
+  for (const page of [a, c]) await heardPlay(page, "played", "clap", b.guestId);
+  await until(c, ([id, count]) => window.__game.state.play.staged.filter((item) => item.id === id && !["rap", "scold"].includes(item.play)).length === count, [b.guestId, shownBefore.c + 2], {
+    what: "C는 숨기지 않은 손님의 장난과 박수를 본다",
+  });
+  await sleep(1500);
+  const hiddenFrom = await seen(a);
+  assert.equal(await shownOf(a), shownBefore.a, "숨긴 손님의 장난과 감정 표현은 내 화면에 오르지 않는다");
+  assert.deepEqual(
+    [hiddenFrom.lean[stoolA], Boolean(hiddenFrom.shots[a.guestId]?.wobble), Boolean(hiddenFrom.layers[b.guestId]?.clap)],
+    [0, false, false],
+    "숨긴 손님이 흔든 의자도, 그 손님의 박수도 보이지 않는다",
+  );
+  assert.ok(!hiddenFrom.toasts.some((text) => text.includes("의자를 흔들었어요")), "숨긴 손님의 장난은 알림으로도 뜨지 않는다");
+  pass("이 손님 말 숨기기: 숨긴 손님의 장난과 감정 표현이 그 화면에만 나오지 않음");
+
+  // 국자의 사정: what the ladle does when a guest does not sit still for it. The four bots on stools are its guests.
+  await game(b, () => window.__game.act("unwait"));
+  await until(a, (id) => !window.__game.state.waiting.includes(id), b.guestId, { what: "B가 줄에서 나옴" });
+  const [slowBot, greetedBot, awayBot, robbedBot] = filling;
+  const newcomer = await joinBot(base, cart, "늦은 손님", 5);
+  bots.push(newcomer);
+  newcomer.stand(0.6, 12);
+  const order = async (bot) => {
+    bot.act("choose", { dish: "shoyu" });
+    await sleep(150);
+    bot.act("order");
+  };
+  const botHeard = async (bot, test, what) => {
+    await bot.until(() => bot.events.some(test), what, 60000);
+    return bot.events.find(test);
+  };
+  const rapAbout = (id, why = "slow", after = 0) => (event) =>
+    event.kind === "played" && event.play === "rap" && event.id === id && event.why === why && event.t > after;
+  /** The room and this test share a clock: waits until that moment of it. */
+  const at = (t) => sleep(Math.max(0, t - Date.now()));
+  const stagedRap = (page, t) =>
+    until(page, (when) => window.__game.state.play.staged.find((item) => item.play === "rap" && item.t === when), t, {
+      what: `국자를 무대에 올림 (${page.label})`,
+    });
+  const rang = (item) => item.marks.filter((mark) => mark.sound?.key === "ladleRap").length;
+  const saidAt = (look, text, from = 0) => look.said.find((line) => line.text === text && line.at >= from)?.at ?? null;
+  const hitRule = owner.rap.marks.hits.at(-1) * 1000 + LADLE.lead;
+
+  // A thief who stands up as he walks over is not hit, is not told so, and has not paid: sitting down again brings the ladle.
+  for (const page of everyone) await watch(page);
+  await order(robbedBot);
+  // C's page must have seen the bowl set down before it can reach for it.
+  await until(c, (id) => window.__game.state.guests.find((guest) => guest.id === id)?.visit.phase === "served", robbedBot.id, {
+    what: "봇의 라멘",
+  });
+  // The bot eats its bowl through, so the ladle has no business with it.
+  const eating = setInterval(() => robbedBot.act("eat"), 2600);
+  assert.equal(await game(c, (id) => window.__game.game.play("steal", id), robbedBot.id), true, "C가 옆 그릇의 토핑을 뺏는다");
+  await heardPlay(c, "played", "steal", c.guestId);
+  robbedBot.play("tell");
+  const walked = await until(c, (id) => window.__game.events.find((e) => e.kind === "played" && e.play === "rap" && e.id === id && e.why === "thief"), c.guestId, {
+    what: "이른 도둑에게 오는 국자",
+    timeout: 20000,
+  });
+  await game(c, () => window.__game.act("stand"));
+  await until(c, () => window.__game.state.me.stool === null, null, { what: "C 일어서기" });
+  assert.ok(
+    (await game(c, () => window.__game.game.serverNow())) < walked.t + LADLE.lead + owner.rap.marks.hits[0] * 1000,
+    "첫 대가 떨어지기 전에 일어섰다",
+  );
+  // By then his clip is over and the four seconds after his line have passed: what he says next is said at once.
+  await at(walked.t + LADLE.lead + owner.rap.duration * 1000 + 500);
+  for (const page of [a, c]) {
+    const dodged = await stagedRap(page, walked.t);
+    assert.deepEqual([rang(dodged), dodged.notes.reported ?? null], [0, null], `${page.label}: 일어선 손님의 머리에는 국자가 떨어지지 않는다`);
+  }
+  assert.ok(!(await seen(c)).toasts.some((text) => text.includes("국자에")), "맞지 않은 손님에게 맞았다고 알리지 않는다");
+  await game(c, (stool) => window.__game.act("sit", { stool }), stoolC);
+  await until(c, (stool) => window.__game.state.me.stool === stool, stoolC, { what: "C 다시 앉기" });
+  const paid = await until(
+    c,
+    ([id, after]) => {
+      const event = window.__game.events.find((e) => e.kind === "played" && e.play === "rap" && e.id === id && e.why === "thief" && e.t > after);
+      const item = event && window.__game.state.play.staged.find((entry) => entry.play === "rap" && entry.t === event.t);
+      return item && item.marks.length >= 3 ? { event, item } : null;
+    },
+    [c.guestId, walked.t],
+    { what: "다시 앉은 도둑에게 오는 국자", timeout: 30000 },
+  );
+  assert.equal(rang(paid.item), 2, "다시 앉으면 그때 두 대를 맞는다");
+  await toasted(c, "사장님 국자에 두 대 맞았어요.");
+  await toldAfterHits(c, paid.item, "사장님 국자에 두 대 맞았어요.");
+  const cleared = await game(a, (id) => window.__game.events.findLast((e) => e.kind === "cleared" && e.by === "sit" && e.id === id)?.t, c.guestId);
+  assert.ok(cleared > walked.t && paid.event.t - cleared >= 4000, `"치워 드릴게요" 4초 뒤에 국자를 든다 (${paid.event.t - cleared} ms)`);
+  assert.ok(saidAt(await seen(a), OWNER_LINE.clearing({})), "치우는 말도 한다");
+  // The stars of that rap are gone before the pages look afresh: a page that draws slowly shows them longer.
+  await everyoneSees("별이 사라짐", () => !window.__game.game.fx.shown.includes("fx_star"));
+  pass("국자를 피한 도둑: 걸어오는 사이에 일어서면 맞지도, 맞았다는 말을 듣지도 않고, 다시 앉으면 그때 두 대를 맞음");
+
+  // A slow eater who takes a bite at his word is spared; an order placed then is answered when he is done.
+  for (const page of everyone) await watch(page);
+  await order(slowBot);
+  await order(greetedBot);
+  const spared = await botHeard(slowBot, rapAbout(slowBot.id), "먹지 않는 봇의 국자");
+  await at(spared.t + 300);
+  await order(awayBot);
+  await at(spared.t + 800);
+  slowBot.act("eat");
+  await at(spared.t + hitRule + 600);
+  const sparedLine = OWNER_LINE.rap({ why: "slow" });
+  const orderedLine = OWNER_LINE.ordered({ dish: "shoyu" });
+  for (const page of everyone) {
+    const item = await stagedRap(page, spared.t);
+    const look = await seen(page);
+    assert.deepEqual(
+      [item.marks.length, item.notes.reported ?? null, Boolean(look.shots[slowBot.id]?.flinch_seated), look.fx.fx_star ?? 0, Boolean(look.owner[slowBot.id]?.clips.rap)],
+      [0, null, false, 0, false],
+      `${page.label}: 한입 먹기 시작한 손님에게서 국자를 거둔다`,
+    );
+    const line = saidAt(look, sparedLine);
+    const answer = await until(page, ([text, from]) => window.__ladle.said.find((said) => said.text === text && said.at >= from)?.at, [orderedLine, line], {
+      what: `국자 뒤의 주문 받는 말 (${page.label})`,
+    });
+    assert.ok(line && answer - line >= 3900, `${page.label}: 국자를 들고 한 말 4초 안에는 주문 받는 말을 하지 않는다 (${Math.round(answer - line)} ms)`);
+  }
+  assert.equal((await state(a)).guests.find((guest) => guest.id === slowBot.id).visit.remaining, fullBowl - 1, "봇은 한입 먹었다");
+  pass(`국자를 거두기: "${sparedLine}" 하자마자 먹기 시작한 손님은 맞지 않고, 그사이 들어온 주문에는 4초 뒤에 답함`);
+
+  // A newcomer who walks up while he is at his ladle: the rap is played out, and the welcome comes after it.
+  for (const page of everyone) await watch(page);
+  const greetedRap = await botHeard(greetedBot, rapAbout(greetedBot.id), "두 번째 봇의 국자");
+  await at(greetedRap.t + 2150);
+  newcomer.stand(0.6, 4.6);
+  const welcome = await botHeard(newcomer, (event) => event.kind === "greeted" && event.id === newcomer.id, "새 손님 인사");
+  assert.ok(welcome.t > greetedRap.t + 1950 && welcome.t < greetedRap.t + hitRule, `국자가 떨어지기 전에 새 손님이 다가왔다 (${welcome.t - greetedRap.t} ms)`);
+  const awayRap = await botHeard(awayBot, rapAbout(awayBot.id), "세 번째 봇의 국자");
+  // A's page is looked away from just after this rap is staged, its hits still waiting for their frames.
+  await stagedRap(a, awayRap.t);
+  const setHidden = (page, hidden) =>
+    page.evaluate((hide) => {
+      if (hide) {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      } else {
+        delete document.hidden;
+        delete document.visibilityState;
+      }
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(a, true);
+  const greetings = [OWNER_LINE.greeted({}), OWNER_LINE.greetedFull({}), OWNER_LINE.greetedWaiting({})];
+  for (const page of [b, c]) {
+    const item = await until(page, (t) => window.__game.state.play.staged.find((entry) => entry.play === "rap" && entry.t === t && entry.marks.length >= 3), greetedRap.t, {
+      what: `인사가 끼어들어도 끝까지 치는 국자 (${page.label})`,
+    });
+    assert.equal(rang(item), 2, `${page.label}: 새 손님이 와도 두 대를 다 친다`);
+    const look = await seen(page);
+    const step = look.owner[greetedBot.id];
+    const line = saidAt(look, OWNER_LINE.rap({ why: "slow" }), greetedRap.t - 50);
+    // The room's step is still his rap on this page until the next state arrives, so the wave may be noted under it: what counts is when it began.
+    assert.ok(line && step.clips.rap && !(step.clips.greet < line + 3900), `${page.label}: 국자를 든 채로 손을 흔들지 않는다 ${JSON.stringify({ line, ...step.clips })}`);
+    assert.ok(look.shots[greetedBot.id]?.flinch_seated && look.fx.fx_star > 0, `${page.label}: 맞은 손님이 움찔하고 별이 뜬다`);
+    const greeted = await until(page, (lines) => window.__ladle.said.find((said) => lines.includes(said.text))?.at, greetings, {
+      what: `국자 뒤에 하는 인사 (${page.label})`,
+    });
+    assert.ok(line && greeted - line >= 3900, `${page.label}: 인사는 국자가 끝난 뒤에 한다 (${Math.round(greeted - line)} ms)`);
+  }
+  pass("국자 중의 인사: 새 손님이 다가와도 국자를 끝까지 치고, 어서 오세요는 그 뒤에 함");
+
+  // Meanwhile on A's page, which nobody looks at: C claps, the rap runs its course in the room. Back, none of it plays.
+  await emote(c, "박수");
+  await heardPlay(a, "played", "clap", c.guestId);
+  await at(awayRap.t + hitRule + 2500);
+  await setHidden(a, false);
+  await watch(a);
+  await sleep(1200);
+  const back = await game(a, ([t, id]) => {
+    const { staged } = window.__game.state.play;
+    return {
+      rap: staged.find((item) => item.play === "rap" && item.t === t).marks.length,
+      clap: staged.filter((item) => item.play === "clap" && item.id === id && item.t > t).length,
+      cued: window.__game.game.owner.cued,
+    };
+  }, [awayRap.t, c.guestId]);
+  const afterBack = await seen(a);
+  assert.deepEqual(
+    [back, Boolean(afterBack.shots[awayBot.id]?.flinch_seated), afterBack.fx.fx_star ?? 0, Boolean(afterBack.layers[c.guestId]?.clap)],
+    [{ rap: 0, clap: 0, cued: null }, false, 0, false],
+    "보지 않던 화면은 돌아와서 지난 국자와 박수를 한꺼번에 틀지 않는다",
+  );
+  assert.deepEqual((await stagedRap(c, awayRap.t)).marks.length, 3, "보고 있던 화면에서는 그 국자가 그대로 떨어졌다");
+  clearInterval(eating);
+  pass("보지 않던 화면: 숨겨진 동안의 국자와 박수는 돌아와서 재생되지 않음");
+
+  const errors = everyone.flatMap((page) => [...page.errors, ...page.consoleErrors]);
+  assert.deepEqual(errors, [], "국자와 깽판 동안 페이지와 콘솔 오류가 없어야 한다");
+  for (const bot of filling) bot.leave();
+}
+
+const desktop = { viewport: { width: 1440, height: 900 } };
+const phone = {
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+};
+
+async function finish() {
+  for (const bot of bots) bot.leave();
+  await browser?.close();
+  for (const child of servers) child.kill();
+}
+
+try {
+  browser = await chromium.launch({ args: glArgs });
+  if (only === "ladle") {
+    await ladleAndPranks();
+    await finish();
+    process.exit(0);
+  }
+  url = deployed ?? (await server.address());
+  assert.ok(url, "서버 주소를 읽지 못했다");
 
   // 1. Loading, the start card, sound.
   const a = await openGuest("데스크톱 A", desktop, { meterAudio: true, cutLink: true });
@@ -782,7 +1391,13 @@ try {
   await until(c, () => !document.getElementById("ask").hidden, null, { what: "C가 청을 받음" });
   assert.equal((await askOf(c)).line, "동규 님이 하이파이브를 청해요");
   await pressOn(a, "body", b.guestId);
-  await until(a, () => !document.getElementById("ring").hidden, null, { what: "기다리는 동안의 고리" });
+  // A's own copy of the request can land a frame after C's prompt is up, and the button dims with it.
+  await until(
+    a,
+    () => !document.getElementById("ring").hidden && document.querySelector("#ring-actions button")?.getAttribute("aria-disabled") === "true",
+    null,
+    { what: "답을 기다리는 동안 다른 청은 흐리게 보인다" },
+  );
   assert.equal((await ringOf(a)).buttons[0].off, true, "답을 기다리는 동안 다른 청은 흐리게 보인다");
   // Playwright will not press what is marked unavailable; a guest can, and is told why.
   await a.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click({ force: true });
@@ -1612,7 +2227,20 @@ try {
       c.evaluate(() => {
         const button = document.querySelector('#bar-actions [data-act="accept"]');
         window.callButton ??= button;
-        return { same: window.callButton === button, seconds: parseInt(button.querySelector(".count").textContent, 10) };
+        // Every rebuild of the bar from here on, for the message of a failure.
+        if (!window.barLog) {
+          window.barLog = [];
+          const bar = document.getElementById("bar-actions");
+          new MutationObserver(() =>
+            window.barLog.push(`${Math.round(performance.now())} ${document.getElementById("bar-status").textContent} [${bar.textContent}]`),
+          ).observe(bar, { childList: true });
+        }
+        return {
+          same: window.callButton === button,
+          seconds: parseInt(button?.querySelector(".count").textContent, 10),
+          at: Math.round(performance.now()),
+          rebuilt: window.barLog,
+        };
       });
     const before = await countdown();
     assert.ok(before.seconds > 0 && before.seconds <= RULES.callMs / 1000, `남은 시간이 버튼에 보인다 (${before.seconds}초)`);
@@ -1652,7 +2280,7 @@ try {
     assert.deepEqual([jump.reason, jump.ahead], ["full", 2], "새치기는 앞에 기다리는 손님 수와 함께 거절된다");
     assert.equal((await state(d)).me.stool, null);
     const later = await countdown();
-    assert.ok(later.same && later.seconds < before.seconds, "남은 시간은 같은 버튼 안에서 줄어든다");
+    assert.ok(later.same && later.seconds < before.seconds, `남은 시간은 같은 버튼 안에서 줄어든다 ${JSON.stringify({ before, later })}`);
     // To D the kept stool is ground like any other: a tap on it is not a walk to sit there.
     const keptStool = await game(d, (stool) => window.__game.locate("stool", stool), stoolB);
     assert.ok(keptStool.onScreen, "맡아 둔 의자가 화면에 보인다");
@@ -1904,8 +2532,14 @@ try {
     "콘솔 오류가 없어야 한다",
   );
   pass("휴대폰 레이아웃, 페이지 오류 0건, 콘솔 오류 0건");
+
+  // 11. 국자와 깽판, in a cart of its own with short ladle waits. The browsers of the visit are closed
+  // first: six pages drawing at once would leave each too few frames to time a clip against.
+  if (deployed) console.log("SKIP 국자와 깽판: 이미 떠 있는 서버의 국자 시간으로는 확인하지 않음");
+  else {
+    for (const page of guests.splice(0)) await page.context().close();
+    await ladleAndPranks();
+  }
 } finally {
-  for (const bot of bots) bot.leave();
-  await browser?.close();
-  server?.kill();
+  await finish();
 }

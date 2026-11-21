@@ -21,6 +21,8 @@ const SEAT_BLEND_SECONDS = 0.75;
 const OWNER_LOOK = { seated: 0.8, standing: 0.5 };
 /** Metres above the bowl's foot that a glance at a bowl lands on. */
 const BOWL_RIM = 0.06;
+/** Metres the head-top socket sits above the crown (the contract's socket_head_top). */
+const CROWN = 0.12;
 /** Seconds a body takes to turn to someone for a clip they play together, and to turn back. */
 const FACING = { in: 0.22, out: 0.3 };
 const seatPosition = new THREE.Vector3();
@@ -100,6 +102,9 @@ export function createGuestActor({ guest, model, ctx }) {
     run: (lengthOf("run") * AVATAR.runSpeed) / 2,
   };
 
+  /** A whole-body clip of the play round that waits for the mouthful to end: { clip, face, left, seated }. */
+  let waiting = null;
+
   /** Plays a clip unless `bodyGoal` gives the body to something else. True when it began. */
   function playClip(clip, options = {}) {
     if (!options.layer) {
@@ -110,6 +115,16 @@ export function createGuestActor({ guest, model, ctx }) {
     if (!bodyGoal({ full, layer: CLIPS[clip]?.layer ?? null }).layer) return false;
     animator.play(clip, options);
     return animator.state.layer === clip;
+  }
+
+  /** A whole-body clip of the play round, unless a mouthful has the body. True when it began. */
+  function playWhole(clip, from, expression) {
+    const full = bite !== null || animator.state.shot !== null;
+    if (!bodyGoal({ full, bite: bite !== null }).whole) return false;
+    animator.stopLayer();
+    animator.play(clip, { from, fade: 0.12 });
+    face = expression;
+    return true;
   }
 
   rig.object.position.set(street.x, 0, street.z);
@@ -180,27 +195,56 @@ export function createGuestActor({ guest, model, ctx }) {
       return speed;
     },
     /**
-     * A layered clip of the play round, `from` seconds in. `smile` and `mouth`
-     * (0..1) are what the face does meanwhile. False when the body is busy
-     * with a bite or a whole-body clip, which a layered clip never interrupts.
+     * A clip of the play round, `from` seconds in. `smile` and `mouth` (0..1)
+     * are what the face does meanwhile. False when it did not begin: a layered
+     * clip never interrupts a bite or a whole-body clip, and a whole-body clip
+     * (the contract gives it no `layer`) never interrupts a bite.
      */
-    perform(clip, { from = 0, smile: grin = 0, mouth = 0 } = {}) {
-      if (!playClip(clip, { layer: true, from })) return false;
-      face = grin || mouth ? { clip, smile: grin, mouth } : null;
-      return true;
+    perform(clip, { from = 0, smile: grin = 0, mouth = 0, wait = 0 } = {}) {
+      const expression = grin || mouth ? { clip, smile: grin, mouth } : null;
+      if (CLIPS[clip]?.layer) {
+        if (!playClip(clip, { layer: true, from })) return false;
+        face = expression;
+        return true;
+      }
+      // A clip of the whole body. In a mouthful it waits up to `wait` seconds
+      // for the mouthful to end, and is not played at all after that.
+      if (playWhole(clip, from, expression)) return true;
+      if (wait > 0) waiting = { clip, face: expression, left: wait, seated: seat > 0.5 };
+      return false;
     },
     /**
      * Turns the drawn body to `yaw` and moves it by { x, z } metres for
      * `seconds`, then lets it back: two guests facing each other for a clip
      * they play together. It is drawing only; a guest who walks off has their
-     * body back at once.
+     * body back at once. `clip` names a whole-body clip the turn goes with;
+     * any other whole-body clip takes the body back.
      */
-    faceTo({ yaw, x = 0, z = 0, seconds }) {
-      facing = { yaw, x, z, left: seconds, k: facing?.k ?? 0 };
+    faceTo({ yaw, x = 0, z = 0, seconds, clip = null }) {
+      facing = { yaw, x, z, left: seconds, clip, k: facing?.k ?? 0 };
     },
     /** World position of the right hand, where a clap or a slap sounds. */
     handPosition(out) {
       return rig.sockets.socket_hand_R.getWorldPosition(out);
+    },
+    /** World position of the lips. */
+    mouthPosition(out) {
+      return rig.sockets.socket_mouth.getWorldPosition(out);
+    },
+    /** World position of the top of the skull: the socket above the head sits `CROWN` metres over it. */
+    crownPosition(out) {
+      rig.sockets.socket_head_top.updateWorldMatrix(true, false);
+      const m = rig.sockets.socket_head_top.matrixWorld.elements;
+      const height = Math.hypot(m[4], m[5], m[6]) || 1;
+      return out.set(
+        m[12] - (m[4] / height) * CROWN,
+        m[13] - (m[5] / height) * CROWN,
+        m[14] - (m[6] / height) * CROWN,
+      );
+    },
+    /** The socket a name tag hangs from: where a thing shown over the head is put. */
+    get headTop() {
+      return rig.sockets.socket_head_top;
     },
     get seatBlend() {
       return seat;
@@ -291,11 +335,12 @@ export function createGuestActor({ guest, model, ctx }) {
       if (facing) {
         facing.left -= dt;
         // The turn belongs to the layered clip: a bite or a whole-body clip that takes the body takes it back.
+        const shot = animator.state.shot;
         const held =
           facing.left > FACING.out &&
           !(pose?.moving && !seated) &&
           bite === null &&
-          animator.state.shot === null;
+          (shot === null || shot === facing.clip);
         facing.k = THREE.MathUtils.clamp(
           facing.k + (held ? dt / FACING.in : -dt / FACING.out),
           0,
@@ -369,7 +414,11 @@ export function createGuestActor({ guest, model, ctx }) {
         listen,
       });
       if (layer !== null && !layered) animator.stopLayer();
-      if (face && animator.state.layer !== face.clip) face = null;
+      if (face && animator.state.layer !== face.clip && shot !== face.clip) face = null;
+      if (waiting && (waiting.left -= dt) <= 0) waiting = null;
+      // The pose the clip was made for is the one the guest had when it was asked for.
+      if (waiting && seated !== waiting.seated) waiting = null;
+      if (waiting && playWhole(waiting.clip, 0, waiting.face)) waiting = null;
       const { neck } = GAZE;
       look.yaw = THREE.MathUtils.clamp(springTo(turn.yaw, goal.yaw, dt).value, -neck.yaw, neck.yaw);
       look.pitch = THREE.MathUtils.clamp(springTo(turn.pitch, goal.pitch, dt).value, -neck.up, neck.down);
