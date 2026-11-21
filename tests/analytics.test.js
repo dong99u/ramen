@@ -194,10 +194,10 @@ test("nothing is sent before the visit shows a person, then everything goes in o
   const gate = new Promise((resolve) => (open = resolve));
   const { default: posthog } = await import("posthog-js");
   const sent = [];
-  posthog.init = () => {};
-  posthog.register = (props) => sent.push(["register", props]);
+  let config = null;
+  posthog.init = (_key, options) => (config = options);
   posthog.capture = (name) => sent.push([name]);
-  const analytics = createAnalytics({ enabled: true, human: () => gate });
+  const analytics = createAnalytics({ enabled: true, team: true, human: () => gate });
   const loading = analytics.load();
   analytics.capture("alley_loaded", { load_ms: 5000 });
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -205,5 +205,8 @@ test("nothing is sent before the visit shows a person, then everything goes in o
   assert.deepEqual(sent, []);
   open("input");
   await loading;
-  assert.deepEqual(sent, [["register", { human: "input" }], ["alley_loaded"], ["entered"]]);
+  assert.deepEqual(sent, [["alley_loaded"], ["entered"]]);
+  const stamped = config.before_send({ event: "$pageview", properties: { $host: "bambiramen.com" } });
+  assert.deepEqual(stamped.properties, { $host: "bambiramen.com", human: "input", team: true });
+  assert.equal(config.before_send(null), null);
 });

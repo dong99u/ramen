@@ -209,7 +209,10 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
       return;
     }
     const shown = await human();
+    const stamp = { human: shown, ...(team ? { team: true } : {}) };
     lib.init(KEY, {
+      // Stamped on every event, the first $pageview included, which init can send before register() would run.
+      before_send: (event) => (event ? { ...event, properties: { ...event.properties, ...stamp } } : event),
       api_host: HOST,
       person_profiles: "always",
       capture_exceptions: true,
@@ -218,7 +221,6 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
         captureCanvas: { recordCanvas: canvas, canvasFps: 1, canvasQuality: "0.3" },
       },
     });
-    lib.register({ human: shown, ...(team ? { team: true } : {}) });
     posthog = lib;
     for (const [name, props] of queue.splice(0)) posthog.capture(name, props);
   }
