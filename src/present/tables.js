@@ -52,10 +52,12 @@ export const CAMERA_BY_PHASE = {
 };
 
 /** Which camera mode owns the view. */
-export function cameraMode({ started, me, glance, eating = false }) {
+export function cameraMode({ started, me, glance, eating = false, sky = false }) {
   if (!started || !me) return "portrait";
-  if (!SEATED(me)) return "follow";
+  // 하늘 보기 (festival/fireworks.js): the guest looks up at the show, from a stool between bites.
+  if (!SEATED(me)) return sky ? "sky" : "follow";
   if (glance) return "glance";
+  if (sky && !eating) return "sky";
   if (eating && me.visit.phase === "finished") return "bowl";
   return CAMERA_BY_PHASE[me.visit.phase] ?? "seat";
 }
@@ -760,7 +762,7 @@ export function footSplash({ running, cover, snow = 0 }) {
 }
 
 /** Camera modes in which the local guest's own body is not drawn. */
-export const FIRST_PERSON = { seat: true, bowl: true, glance: true };
+export const FIRST_PERSON = { seat: true, bowl: true, glance: true, sky: true };
 
 const key = (label, hint) => ({ label, hint });
 
@@ -1015,6 +1017,7 @@ export function refusal(event) {
   if (action === "accept" && reason === "already") return null;
   if (action === "go") return GO_REFUSAL[reason] ?? REFUSAL[reason] ?? null;
   if (action === "note") return noteRefusal(event);
+  if (action === "firework") return FIREWORK_REFUSAL[reason] ?? null;
   if (action === "sit" && reason === "full") {
     if (event.returning) return event.ahead > 0 ? LINE_SINCE : FULL_SINCE;
     return event.ahead > 0 ? LINE_FIRST : REFUSAL.full;
@@ -1034,6 +1037,14 @@ const NOTE_REFUSAL = {
   noBowl: "이 포장마차에서 한 그릇을 다 비우면 후기를 남길 수 있어요.",
   tooMany: "오늘 밤에는 쪽지를 여섯 장 남기셨어요. 내일 또 남겨 주세요.",
   offline: "혼자 있는 방에서는 쪽지를 남길 수 없어요.",
+  connecting: REFUSAL.connecting,
+};
+
+/** 불꽃놀이: told to a guest whose firework the room would not launch, by the reason. */
+const FIREWORK_REFUSAL = {
+  again: "이번 불꽃놀이에는 이미 한 발 쐈어요. 다음 불꽃놀이에 또 쏘세요.",
+  noShow: "불꽃놀이가 하는 동안에만 쏠 수 있어요.",
+  offline: "혼자 있는 방에서는 불꽃을 쏠 수 없어요.",
   connecting: REFUSAL.connecting,
 };
 

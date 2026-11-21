@@ -26,6 +26,8 @@ import {
 } from "../shared/fireworks.js";
 import { readClientMessage } from "../shared/protocol.js";
 import { connectRoom } from "../src/net/room-client.js";
+import { eventFor } from "../src/analytics.js";
+import { cameraMode, refusal } from "../src/present/tables.js";
 
 const minute = 60000;
 const day = 24 * 60 * minute;
@@ -136,6 +138,24 @@ test("골목 기록: 손님은 한 불꽃놀이에 한 발, 소속별로 세고,
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("화면: 거절은 까닭대로 말하고, 쏜 불꽃은 프리셋만 센다. 하늘 보기는 서서도 앉아서도 하늘이고 한입 먹는 동안은 그릇이다", () => {
+  const refused = (reason) => refusal({ kind: "refused", action: "firework", reason });
+  assert.match(refused("again"), /이미 한 발/);
+  assert.match(refused("noShow"), /하는 동안에만/);
+  assert.match(refused("offline"), /혼자 있는 방/);
+  assert.equal(refused("mystery"), null);
+  const launched = { kind: "launched", id: "me", preset: "heart", tagged: true, action: "firework" };
+  assert.deepEqual(eventFor(launched, "me", { guests: 1 }), ["firework_launched", { preset: "heart", tagged: true }]);
+  assert.equal(eventFor(launched, "someone-else", { guests: 1 }), null, "다른 손님의 불꽃은 보내지 않는다");
+  const seated = { stool: 2, visit: { phase: "served" } };
+  const standing = { stool: null, visit: { phase: "street" } };
+  assert.equal(cameraMode({ started: true, me: seated, glance: null, sky: true }), "sky");
+  assert.equal(cameraMode({ started: true, me: seated, glance: null, eating: true, sky: true }), "bowl", "한입 먹는 동안은 그릇");
+  assert.equal(cameraMode({ started: true, me: seated, glance: "left", sky: true }), "glance");
+  assert.equal(cameraMode({ started: true, me: standing, glance: null, sky: true }), "sky");
+  assert.equal(cameraMode({ started: true, me: standing, glance: null, sky: false }), "follow");
 });
 
 let serial = 0;

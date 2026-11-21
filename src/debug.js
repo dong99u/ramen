@@ -63,6 +63,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         })),
         adScreen: game.world.adScreen.state,
         festival: game.festival.describe(),
+        fireworks: game.fireworks.describe(),
         bubbles: game.labels.bubbleCount,
         play: {
           ring: game.playing.ring,

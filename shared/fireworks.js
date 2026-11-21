@@ -43,13 +43,14 @@ export const presetIds = Object.freeze(PRESETS.map((preset) => preset.id));
 export const presetById = Object.freeze(Object.fromEntries(PRESETS.map((preset) => [preset.id, preset])));
 
 /**
- * Where bursts happen, in alley coordinates (metres): the show's own over
- * the far end of the alley, a guest's own nearer and lower, so the label on
- * it can be read from the stools. `size` is a full burst's radius.
+ * Where bursts happen, in alley coordinates (metres): over the strip of sky
+ * between the alley's roofs, a guest's own a little lower and narrower so its
+ * label stays inside the strip and, seen from the stools, below the market
+ * arch over the alley (tools/blender/alley/clutter.py `arch`). `size` is a full burst's radius.
  */
 export const FIELD = Object.freeze({
-  show: Object.freeze({ x: [-10, 10], y: [24, 36], z: [30, 60], size: [7, 11] }),
-  guest: Object.freeze({ x: [-5, 5], y: [17, 23], z: [17, 27], size: [6, 7.5] }),
+  show: Object.freeze({ x: [-6, 6], y: [24, 36], z: [18, 50], size: [7, 11] }),
+  guest: Object.freeze({ x: [-3, 3], y: [17, 22], z: [22, 30], size: [6, 7.5] }),
   /** Rockets leave from behind the roofs at this height. */
   groundY: 6,
 });
@@ -158,11 +159,11 @@ export function planOf(show) {
     });
   };
   for (let t = SHOW.riseMs; t < SHOW.riseMs + 2400; t += 800) add(t);
-  for (let t = SHOW.riseMs + 4000; t < last - finale; t += 1500 + next() * 1300) {
+  for (let t = SHOW.riseMs + 4000; t < last - finale; t += 1100 + next() * 1100) {
     add(t);
     const extra = next();
-    if (extra > 0.72) add(t + 260);
-    if (extra > 0.92) add(t + 520, "yanagi");
+    if (extra > 0.66) add(t + 260);
+    if (extra > 0.9) add(t + 520, "yanagi");
   }
   for (let t = last - finale; t < last - 1600; t += 300 + next() * 250) add(t, pick(), 0.85);
   add(last - 900, "yanagi", 1.35);

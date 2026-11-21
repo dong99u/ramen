@@ -24,6 +24,8 @@ const fromRoom = {
   went: () => ["changed_cart", {}],
   // 축제: which board and how many bowls, never what was written.
   noted: (event) => ["note_written", { board: event.board, bowls: event.bowls ?? 0 }],
+  // 불꽃놀이: the preset and whether a 소속 went up with it, never which.
+  launched: (event) => ["firework_launched", { preset: event.preset, tagged: Boolean(event.tagged) }],
 };
 
 /** The analytics event a room event makes for the guest `myId`, or null. */
