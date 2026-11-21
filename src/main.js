@@ -1,5 +1,5 @@
 import "./style.css";
-import { createAnalytics, isTeam, wantsTracking } from "./analytics.js";
+import { createAnalytics, isTeam, wantsTracking, whenHuman } from "./analytics.js";
 import { publicNumber } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { firstModels } from "./assets/lazy.js";
@@ -27,6 +27,7 @@ const params = new URLSearchParams(location.search);
 const analytics = createAnalytics({
   canvas: !isPhone(),
   team: isTeam({ search: location.search, store: () => localStorage }),
+  human: () => whenHuman({ win: window, doc: document, store: () => localStorage }),
   enabled: wantsTracking({
     search: location.search,
     hostname: location.hostname,

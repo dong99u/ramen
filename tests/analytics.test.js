@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAnalytics, eventFor, isTeam, wantsTracking } from "../src/analytics.js";
+import {
+  HUMAN_VISIBLE_MS,
+  createAnalytics,
+  eventFor,
+  isTeam,
+  wantsTracking,
+  whenHuman,
+} from "../src/analytics.js";
 
 const me = "me";
 const view = { guests: 3 };
@@ -91,4 +98,112 @@ test("a browser that refuses storage still honours ?team=1 for this visit", () =
   };
   assert.equal(isTeam({ search: "?team=1", store }), true);
   assert.equal(isTeam({ search: "", store }), false);
+});
+
+function memoryStore() {
+  const kept = new Map();
+  return {
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
+}
+
+test("a check room or a forced ?track marks the browser as ours, unless ?team=0 says not", () => {
+  const store = memoryStore();
+  assert.equal(isTeam({ search: "?room=phlive2", store: () => store }), true);
+  assert.equal(isTeam({ search: "", store: () => store }), true);
+  const other = memoryStore();
+  assert.equal(isTeam({ search: "?track=1", store: () => other }), true);
+  const tv = memoryStore();
+  assert.equal(isTeam({ search: "?room=tv-restore&team=0", store: () => tv }), false);
+  assert.equal(isTeam({ search: "?room=A1B2", store: () => memoryStore() }), false);
+});
+
+/** A window and document that only hold listeners, for whenHuman. */
+function fakePage({ hidden = false } = {}) {
+  const on = new Map();
+  const target = {
+    addEventListener: (type, fn) => on.set(type, fn),
+    removeEventListener: (type) => on.delete(type),
+  };
+  const doc = { ...target, hidden };
+  let clock = 0;
+  const timers = [];
+  return {
+    win: target,
+    doc,
+    on,
+    now: () => clock,
+    after(ms, fn) {
+      const timer = { at: clock + ms, fn };
+      timers.push(timer);
+      return () => timers.splice(timers.indexOf(timer), 1);
+    },
+    tick(ms) {
+      clock += ms;
+      for (const timer of timers.filter((t) => t.at <= clock)) timer.fn();
+    },
+    show(isHidden) {
+      doc.hidden = isHidden;
+      on.get("visibilitychange")?.();
+    },
+  };
+}
+
+test("a real tap shows a person at once, and the browser remembers it", async () => {
+  const page = fakePage();
+  const store = memoryStore();
+  const shown = whenHuman({ ...page, store: () => store });
+  page.on.get("pointerdown")({ isTrusted: false });
+  page.on.get("pointerdown")({ isTrusted: true });
+  assert.equal(await shown, "input");
+  assert.equal(page.on.size, 0);
+  assert.equal(await whenHuman({ ...fakePage(), store: () => store }), "before");
+});
+
+test("ten seconds in view counts as a person, and time in the background does not", async () => {
+  const page = fakePage();
+  let how = null;
+  whenHuman({ ...page, store: () => memoryStore() }).then((h) => (how = h));
+  page.tick(6000);
+  page.show(true);
+  page.tick(60000);
+  await Promise.resolve();
+  assert.equal(how, null);
+  page.show(false);
+  page.tick(3999);
+  await Promise.resolve();
+  assert.equal(how, null);
+  page.tick(1);
+  await Promise.resolve();
+  assert.equal(how, "time");
+});
+
+test("a page that closes within seconds, untouched, never shows a person", async () => {
+  const page = fakePage();
+  let how = null;
+  whenHuman({ ...page, store: () => memoryStore() }).then((h) => (how = h));
+  page.tick(HUMAN_VISIBLE_MS - 1);
+  await Promise.resolve();
+  assert.equal(how, null);
+});
+
+test("nothing is sent before the visit shows a person, then everything goes in order", async () => {
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const { default: posthog } = await import("posthog-js");
+  const sent = [];
+  posthog.init = () => {};
+  posthog.register = (props) => sent.push(["register", props]);
+  posthog.capture = (name) => sent.push([name]);
+  const analytics = createAnalytics({ enabled: true, human: () => gate });
+  const loading = analytics.load();
+  analytics.capture("alley_loaded", { load_ms: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  analytics.capture("entered", {});
+  assert.deepEqual(sent, []);
+  open("input");
+  await loading;
+  assert.deepEqual(sent, [["register", { human: "input" }], ["alley_loaded"], ["entered"]]);
 });
