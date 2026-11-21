@@ -279,6 +279,8 @@ test("사장님의 전언은 소식마다 자연스러운 한 문장이 된다",
     [{ topic: "carts", count: 10 }, "오늘 밤 골목에 포장마차가 열 곳 열렸어요."],
     [{ topic: "carts", count: 14 }, "오늘 밤 골목에 포장마차가 14곳 열렸어요."],
     [{ topic: "yesterday", count: 212 }, "어제는 212그릇 나갔어요."],
+    [{ topic: "review", text: "너무 맛있어서 세 그릇 먹었어요", bowls: 3 }, "‘너무 맛있어서 세 그릇 먹었어요’ 하셨대요."],
+    [{ topic: "review", text: "국물이 미쳤다 또 올게요 사장님 최고예요", bowls: 1 }, "‘국물이 미쳤다 또 올게요 사장님 최고예요’ 하셨대요."],
   ];
   for (const [facts, sentence] of table) {
     const event = { kind: "news", id: "you", stool: 3, t: 0, ...facts };

@@ -1008,7 +1008,7 @@ for (const [name, { last = null, ...alley }, before, expected] of newsRows) {
   });
 }
 
-test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을 차례로 돈다", () => {
+test("사장님의 전언: 모두 참이면 포장마차는 일곱 가지 말을 차례로 돈다", () => {
   const facts = {
     alley: alleyOf({
       cart: 1,
@@ -1020,6 +1020,7 @@ test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을
       bowls: 8,
       yesterday: 30,
       top: { dish: "shoyu", count: 5 },
+      quote: { text: "너무 맛있어서 세 그릇 먹었어요", bowls: 3 },
     }),
     last: gone(minute),
     now: 60 * minute,
@@ -1027,9 +1028,10 @@ test("사장님의 전언: 모두 참이면 포장마차는 여섯 가지 말을
     rules: defaultRules,
   };
   const heard = [];
-  for (let n = 0; n < 7; n += 1) heard.push(newsFor(facts, heard.at(-1) ?? null).topic);
+  for (let n = 0; n < 8; n += 1) heard.push(newsFor(facts, heard.at(-1) ?? null).topic);
   assert.deepEqual(heard, [...newsTopics, newsTopics[0]]);
   assert.deepEqual(newsTopics, [
+    "review",
     "lastGuest",
     "topDish",
     "nextFull",

@@ -128,6 +128,8 @@ const minute = 60000;
  * the numbers of its line, or null when the line would not be true right now.
  */
 const newsTable = [
+  // 맛집 후기: a review left on the board lately, in the guest's own words (shared/festival.js NOTE.quoteMs).
+  ["review", ({ alley }) => (alley.quote ? { text: alley.quote.text, bowls: alley.quote.bowls } : null)],
   [
     "lastGuest",
     ({ last, now, listener, rules }) =>
@@ -566,8 +568,12 @@ const guestActs = {
         remaining,
         sip: remaining === 0,
       });
-      if (remaining === 0)
-        emit(events, "finished", guest.id, room.now, order(guest));
+      if (remaining === 0) {
+        // 맛집 후기: the bowls this guest emptied at this cart, and the last of them, for the badge of a review.
+        guest.bowls += 1;
+        guest.ate = guest.visit.dish;
+        emit(events, "finished", guest.id, room.now, { ...order(guest), bowls: guest.bowls });
+      }
     },
   },
   again: {
@@ -690,7 +696,7 @@ function restore(room, guest, carry, events) {
 }
 
 /** What the room counts on a guest for the play round: what they did, and what was asked of and played on them. */
-const tallies = ["plays", "playAt", "misses", "restUntil", "pranks"];
+const tallies = ["plays", "playAt", "misses", "restUntil", "pranks", "bowls", "ate"];
 
 /**
  * What the room knows of a guest beyond the visit they carry, for a guest the
@@ -955,6 +961,9 @@ const handlers = {
       moving: false,
       running: false,
       calm: input.calm === true,
+      aff: input.aff ?? null,
+      bowls: 0,
+      ate: null,
       plays: [],
       playAt: {},
       misses: [],
@@ -1475,6 +1484,8 @@ export function snapshot(room) {
       // Most guests walk, take a prank and look straight ahead, and all of that is sent as nothing at all.
       ...(guest.running ? { run: true } : null),
       ...(guest.calm ? { calm: true } : null),
+      ...(guest.aff ? { aff: { ...guest.aff } } : null),
+      ...(guest.bowls ? { bowls: guest.bowls } : null),
       ...(guest.gaze.yaw || guest.gaze.pitch
         ? { gaze: [guest.gaze.yaw, guest.gaze.pitch] }
         : null),

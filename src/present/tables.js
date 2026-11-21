@@ -216,6 +216,7 @@ export const NEWS_LINE = {
   },
   carts: ({ count }) => (whole(count, 2) ? `오늘 밤 골목에 포장마차가 ${places(count)} 열렸어요.` : null),
   yesterday: ({ count }) => (whole(count) ? `어제는 ${count}그릇 나갔어요.` : null),
+  review: ({ text }) => (typeof text === "string" && text ? `‘${text}’ 하셨대요.` : null),
 };
 
 /** The owner's sentence for a `news` event, or null for a topic this client has no words for. */
