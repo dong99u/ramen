@@ -125,7 +125,7 @@ const notSeated = { of: "them", need: "seated" };
 test("한 표, 한 목록: 놀이 표는 첫 회차, 국자와 장난, 골목의 차례이고, 방이 받는 종류는 인사에 한 번 실린다", () => {
   const sent = sendable(plays);
   assert.deepEqual(sent.slice(0, firstPlayKinds.length), firstPlayKinds, "첫 회차의 다섯이 맨 앞이다");
-  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo"]);
+  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo"]);
   assert.deepEqual(
     Object.keys(plays).filter((kind) => plays[kind].auto),
     ["rap", "scold", "can_cold"],
@@ -182,14 +182,14 @@ test("국자는 거절되지 않는다: 캔을 들고, 마시고, 건배를 청�
   assert.equal(c.kept("me").holdUntil, until, "식는 때도 그대로다");
 });
 
-test("국자의 시계는 벤치를 모른다: 줄 선 손님이 벤치에 앉아 기다려도 기다리는 손님이고, 벤치의 손님은 맞지 않는다", () => {
+test("국자의 시계는 벤치를 모른다: 벤치에 앉은 채 줄을 선 손님도 기다리는 손님이고, 벤치의 손님은 맞지 않는다", () => {
   const c = cart();
   c.fill(2);
   c.sit("me", 2);
   const from = c.bowl("me");
   c.stand("wa", benchA.x, benchA.z);
-  c.act("wa", "wait");
   assert.deepEqual(c.play("wa", "bench", { pick: 0 }), [played(c, "wa", "bench", { seat: 0 })]);
+  c.act("wa", "wait");
   const waited = c.now - from;
   const [rap, ...more] = raps(c.runTo(from + 50 * second), from);
   assert.deepEqual(rap.slice(0, 3), ["me", "slow", 2]);
