@@ -23,10 +23,15 @@ export const PLAY_REFUSAL = {
   hold: ({ of }) => (of === "them" ? "그 손님도 캔을 들고 있어야 해요." : "캔이 있어야 해요."),
   weather: "눈이 올 때만 할 수 있어요.",
   pick: "다시 골라 주세요.",
-  target: "그 손님은 여기 없어요.",
+  target: ({ play }) => NOT_THERE[play] ?? "그 손님은 여기 없어요.",
   away: "잠깐 자리를 비운 손님이에요.",
   far: "조금 더 가까이 가 주세요.",
   calm: "이 손님은 조용히 드시고 싶대요.",
+  full: ({ of, play }) => {
+    if (of === "them") return "그 손님은 손에 캔을 들고 있어요.";
+    return play === "can" ? "캔은 하나씩만 들 수 있어요." : "캔을 든 손으로는 할 수 없어요.";
+  },
+  taken: ({ play }) => TAKEN[play] ?? "누가 앉아 있는 자리예요.",
   tooSoon: "조금 쉬었다 해 주세요.",
   tooMany: "너무 자주 했어요. 조금 쉬었다 해 주세요.",
   asking: "먼저 청한 것의 답을 기다리는 중이에요.",
@@ -40,6 +45,7 @@ export const PLAY_REFUSAL = {
   bite: "한입 먹는 중이에요.",
   line: "줄을 선 손님만 재촉할 수 있어요.",
   ahead: "줄에서 바로 앞 손님에게만 할 수 있어요.",
+  queued: "줄에 서 있는 동안은 제자리를 지켜 주세요.",
   robbed: "이미 누가 하나 집어 갔어요.",
   none: "사장님께 이를 일이 없어요.",
   late: "이미 늦었어요.",
@@ -73,6 +79,12 @@ export const KIND_REFUSAL = {
     target: "그 손님은 벌써 갔어요.",
   },
 };
+
+/** What `target` means for a kind that is done at a place: the place is not there right now. */
+const NOT_THERE = { pet: "고양이가 지금은 손이 닿지 않아요." };
+
+/** What `taken` means where it is not a seat. */
+const TAKEN = { pet: "다른 손님이 쓰다듬고 있어요." };
 
 /** Why a bite waits for a play of two (play/pick.js `biteWaits`). */
 export const BITE_WAITS = {
@@ -116,16 +128,24 @@ const DECLINED_ASKED = {
   away: () => null,
 };
 
+const OTHER = { me: "them", them: "me" };
+
 /**
  * The sentence for a `declined` event, for the one of the two who reads it,
- * or null. `names` maps guest id to name.
+ * or null. `names` maps guest id to name. The event's `of` is whose turn it
+ * was to change as the guest who asked would be told, so the guest who was
+ * asked reads it turned round. A pose the two must share is about both,
+ * whichever of them sat down or got up, and a room that does not say `of`
+ * reads as "them": those read the same to both.
  */
 export function declinedLine(event, { myId, names }) {
   const asker = event.id === myId;
   if (!asker && event.to !== myId) return null;
   const row = (asker ? DECLINED_ASKER : DECLINED_ASKED)[event.why];
   if (row) return row(named(names, asker ? event.to : event.id));
-  return playRefusal({ reason: event.why, of: "them", play: event.play });
+  const pair = event.why === "pose" && plays[event.play]?.target?.who === "same";
+  const of = (asker || pair ? event.of : OTHER[event.of]) ?? "them";
+  return playRefusal({ reason: event.why, of, play: event.play });
 }
 
 /** The request prompt's line: "하루 님이 하이파이브를 청해요". `ask` is the kind's own word for what is asked. */

@@ -32,8 +32,9 @@ export function createAnimator(root, clips, { loops, label }) {
   let shown = null;
   let shot = null;
   let layer = null;
+  let hold = null;
   const queue = [];
-  const state = { base: null, shot: null, layer: null };
+  const state = { base: null, shot: null, layer: null, hold: null };
 
   function show(name, fade) {
     const next = actions.get(name);
@@ -119,6 +120,24 @@ export function createAnimator(root, clips, { loops, label }) {
     },
     setSpeed(scale) {
       if (shown && !shot) shown.setEffectiveTimeScale(scale);
+    },
+    /**
+     * The looping layered clip of something carried (a can in the hand), or
+     * null for none. It is not the `layer` of the state: a one-shot layered
+     * clip plays in its place and it comes back afterwards, so the caller says
+     * every frame whether it shows (`on`).
+     */
+    setHold(name, on = true) {
+      const next = name && on ? (actions.get(name) ?? null) : null;
+      if (next === hold) return;
+      hold?.fadeOut(0.2);
+      hold = next;
+      state.hold = next ? name : null;
+      if (!next) return;
+      next.reset();
+      next.setEffectiveWeight(LAYER_WEIGHT);
+      next.fadeIn(0.22);
+      next.play();
     },
     update(dt) {
       mixer.update(dt);

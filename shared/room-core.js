@@ -1,3 +1,4 @@
+import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
@@ -37,6 +38,9 @@ export const defaultRules = Object.freeze({
   doneStandMs: 60000,
   askMs: 8000,
   pickMs: 5000,
+  canMs: 180000,
+  catMs: CAT.slotMs,
+  cat: null,
   asksPerMinute: 4,
   askRestMs: 5000,
   playsPerMinute: 30,
@@ -420,8 +424,16 @@ function startOver(room, guest, ...over) {
     if (over.includes(life)) guest[name] = start;
 }
 
+/** Whether the guest keeps something for as long as they stay where they are, like a seat on the bench. */
+const onSpot = (room, guest) =>
+  room.fields.some((field) => field.life === "spot" && !atStart(guest, field));
+
+/** A still pose this far from such a spot is not a wobble of the hand: the guest is somewhere else. */
+const spotReach = 1.5;
+
 function seat(room, guest, stool) {
   room.stools[stool] = guest.id;
+  startOver(room, guest, "spot");
   Object.assign(guest, {
     stool,
     x: stoolSpots[stool].x,
@@ -699,9 +711,10 @@ export function keepsake(room, id) {
 
 /**
  * The guest of a `keepsake` is the guest they were. What the kinds kept on them
- * comes along for as long as its life says: a seat's on the same stool, a
- * bowl's when it is the same bowl, which is the same dish on that stool with no
- * more left in it than there was.
+ * comes along for as long as its life says: a guest's always (a can in the
+ * hand, with the time it has left), a seat's on the same stool, a bowl's when
+ * it is the same bowl, which is the same dish on that stool with no more left
+ * in it than there was, and a spot's never.
  */
 function takeUp(room, guest, was) {
   const sameSeat = guest.stool !== null && guest.stool === was.stool;
@@ -711,7 +724,8 @@ function takeUp(room, guest, was) {
     hadBowl(guest.visit) &&
     guest.visit.dish === was.visit.dish &&
     guest.visit.remaining <= was.visit.remaining;
-  const lasts = { guest: true, seat: sameSeat, bowl: sameBowl };
+  // A spot (a seat of the bench) was given up when the socket closed: the guest is back on their feet.
+  const lasts = { guest: true, seat: sameSeat, bowl: sameBowl, spot: false };
   for (const { name, life } of room.fields)
     if (lasts[life] && Object.hasOwn(was.fields, name)) guest[name] = was.fields[name];
   for (const name of tallies) guest[name] = was[name];
@@ -775,6 +789,7 @@ const forbidden = (room, rule, actor, target, input) =>
     target,
     pick: input.pick,
     cart: room,
+    rules: room.rules,
   }) ?? named(rule.guard?.(room, actor, target, input));
 
 /**
@@ -851,14 +866,19 @@ const dropAsk = (room, ask) => {
   room.asks = room.asks.filter((other) => other !== ask);
 };
 
-function endAsk(room, ask, why, events) {
+/**
+ * A request comes to nothing. `of` is whose turn it would have been to change
+ * when the table turned the yes down, as the guest who asked would be told:
+ * "me" is that guest, "them" the one who was asked.
+ */
+function endAsk(room, ask, why, events, of) {
   dropAsk(room, ask);
   const asked = room.guests.get(ask.to);
   if (asked) {
     asked.misses.push(room.now);
     if (why === "no") asked.restUntil = room.now + room.rules.askRestMs;
   }
-  tellPair(events, room, "declined", ask, { why });
+  tellPair(events, room, "declined", ask, { why, ...(of ? { of } : null) });
 }
 
 function unask(room, id, why, events) {
@@ -901,7 +921,7 @@ function answerAsk(room, ask, yes, events) {
   const target = room.guests.get(ask.to);
   const input = { pick: ask.pick };
   const no = yes ? forbidden(room, rule, actor, target, input) : { reason: "no" };
-  if (no) return endAsk(room, ask, no.reason, events);
+  if (no) return endAsk(room, ask, no.reason, events, no.of);
   if (rule.secret) {
     Object.assign(ask, { picks: [null, null], until: room.now + room.rules.pickMs });
     return tellPair(events, room, "picking", ask, { until: ask.until });
@@ -962,7 +982,7 @@ const handlers = {
       leash: Infinity,
     };
     takeVoice(room, guest);
-    startOver(room, guest, "guest", "seat", "bowl");
+    startOver(room, guest, "guest", "seat", "bowl", "spot");
     room.guests.set(guest.id, guest);
     emit(events, "joined", guest.id, room.now, {
       name: guest.name,
@@ -1000,6 +1020,13 @@ const handlers = {
       moving: input.moving,
       running: input.moving && input.run === true,
     };
+    if (onSpot(room, guest)) {
+      // Poses sent before the page knew it was put there say nothing: only walking off does.
+      const off =
+        next.moving || Math.hypot(next.x - guest.x, next.z - guest.z) > spotReach;
+      if (!off) return;
+      startOver(room, guest, "spot");
+    }
     if (Object.keys(next).every((key) => next[key] === guest[key])) return;
     next.posedAt = clamp(input.at ?? room.now, guest.posedAt, room.now);
     Object.assign(guest, next);
@@ -1023,6 +1050,10 @@ const handlers = {
     if (!guest || guest.gone) return;
     guest.gone = true;
     unask(room, guest.id, "away", events);
+    if (onSpot(room, guest)) {
+      startOver(room, guest, "spot");
+      touch(room);
+    }
     const stool = heldFor(room, guest.id);
     if (stool < 0) return;
     room.held[stool] = null;
