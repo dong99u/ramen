@@ -55,14 +55,16 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
     assert.equal(kind.kind, name);
     assert.ok(kind.label.length > 0 && kind.label.length <= 6, `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
-    assert.ok(["emote", "ring", "place", "prompt", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
+    assert.ok(["emote", "ring", "place", "prompt", "tool", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
     assert.equal(typeof kind.stage, "function");
     assert.equal(typeof kind.available, rule.auto ? "undefined" : "function", `${name}: 손님이 하는 종류는 지금 되는지 답한다`);
     assert.equal(Boolean(kind.ask), Boolean(rule.consent), `${name}: 승낙이 필요한 종류만 청하는 말을 가진다`);
     assert.equal(Boolean(rule.target?.guest) && !rule.auto, kind.offer === "ring", `${name}: 손님을 고르는 종류는 고리에서 내놓는다`);
     assert.equal(typeof kind.prompt === "function", kind.offer === "prompt", `${name}: 알림 칸으로 내놓는 종류는 언제 뜨는지 안다`);
-    assert.equal(kind.picks?.length ?? 0, rule.picks ?? 0, `${name}: 고를 것이 있는 종류는 방이 세는 만큼 내놓는다`);
+    // A choice is a list of labels in the ring, and a spot to tap for each at a place.
+    const choices = kind.offer === "place" ? kind.spots(view()).filter((spot) => spot.pick !== undefined).length : (kind.picks?.length ?? 0);
+    assert.equal(choices, rule.picks ?? 0, `${name}: 고를 것이 있는 종류는 방이 세는 만큼 내놓는다`);
     assert.ok(kind.offer !== "emote" || kind.did, `${name}: 혼자 하는 동작은 읽어 줄 말이 있다`);
     assert.ok(kind.did || kind.together || kind.line, `${name}: 일어난 일을 읽어 줄 말이 있다`);
     if (kind.offer === "emote" || kind.ask) assert.ok(clips[name]?.layer, `${name}: 덧입히는 동작 클립이 계약에 있다`);
@@ -169,7 +171,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm tooSoon tooMany asking busy rest connecting noPlay bite line robbed none late";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
@@ -179,6 +181,11 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     ["heckle", { reason: "line" }, "줄을 선 손님만 재촉할 수 있어요."],
     ["heckle", { reason: "tooSoon", wait: 28000 }, "사장님이 보고 계세요. 조금 있다가요."],
     ["heckle", { reason: "calm" }, "이 손님은 조용히 드시고 싶대요."],
+    ["tap", { reason: "line" }, "줄에 서 있을 때만 할 수 있어요."],
+    ["tap", { reason: "ahead" }, "줄에서 바로 앞 손님에게만 할 수 있어요."],
+    ["bench", { reason: "queued" }, "줄에 서 있는 동안은 제자리를 지켜 주세요."],
+    ["tap", { reason: "calm" }, "이 손님은 조용히 드시고 싶대요."],
+    ["tap", { reason: "rest" }, "그 손님은 방금도 장난을 받았어요. 조금 있다가 해 주세요."],
     ["shake", { reason: "pose", of: "me", need: "standing" }, "일어서서 의자 뒤로 가 주세요."],
     ["shake", { reason: "pose", of: "them", need: "seated" }, "앉아 있는 손님의 의자만 흔들 수 있어요."],
     ["shake", { reason: "far" }, "의자 뒤로 가 주세요."],
@@ -626,6 +633,7 @@ function staged(event, { late = 0, absent = [], standing = [], eaters = [], piec
     react: (id, clip, how) => log("react", id, clip, how ?? null),
     seated: (id) => !standing.includes(id),
     eating: eatingNow,
+    brace: (id, seconds) => log("brace", id, seconds, clock),
     meet: (a, b, how) => log("meet", a, b, how),
     turn: (id, to, how) => log("turn", id, to, how),
     glance: (id, at, seconds) => log("glance", id, at, seconds),
@@ -681,6 +689,8 @@ function staged(event, { late = 0, absent = [], standing = [], eaters = [], piec
 const of = (calls, ...names) => calls.filter(([call]) => names.includes(call));
 /** Seconds after the last hit that the stars begin to circle (play/rap.js `DIZZY.after`). */
 const DIZZY_AFTER = 0.15;
+/** Seconds before the first hit that the guest's body is held for it (play/rap.js `BRACE`). */
+const BRACE = 0.35;
 
 test("사장님의 국자는 한마디 하고 걸어가 클립의 내려치는 순간마다 머리를 울린다", () => {
   const { rap, rap_once: once, glare } = contract.clips.owner;
@@ -705,7 +715,7 @@ test("사장님의 국자는 한마디 하고 걸어가 클립의 내려치는 �
   assert.deepEqual(of(slow, "over").map(([, id, prop]) => [id, prop]), Array(5).fill(["you", "fx_star"]), "한 대에 별 하나, 끝나고 머리 위를 도는 별 셋");
   assert.ok(kinds.rap.later, "맞았다는 말은 소식이 온 때가 아니라 맞은 뒤에 한다");
   assert.deepEqual(of(slow, "report"), [["report", 2, "사장님 국자에 두 대 맞았어요."]]);
-  const [, toldAt] = of(slow, "after")[0];
+  const [, toldAt] = of(slow, "after").at(-1);
   assert.ok(toldAt > lead + rap.marks.hits[1] && toldAt < lead + rap.marks.hits[1] + DIZZY_AFTER, `마지막 대가 떨어진 바로 뒤에 (${toldAt}초)`);
   assert.deepEqual(slow.map(([call]) => call).filter((call) => ["sound", "report"].includes(call)), ["sound", "sound", "report", "sound"]);
 
@@ -715,7 +725,23 @@ test("사장님의 국자는 한마디 하고 걸어가 클립의 내려치는 �
   assert.equal(staged({ play: "rap", id: "you", by: "owner", why: "thief", hits: 2 })[1][1], "rap", "도둑에게는 두 대");
 
   const dodged = staged({ play: "rap", id: "you", by: "owner", why: "slow", hits: 2 }, { standing: ["you"] });
-  assert.deepEqual(of(dodged, "sound", "react", "over", "knock", "report"), [], "걸어오는 사이에 일어선 손님은 맞지 않고, 맞았다는 말도 듣지 않는다");
+  assert.deepEqual(of(dodged, "sound", "react", "over", "knock", "report", "brace"), [], "걸어오는 사이에 일어선 손님은 맞지 않고, 맞았다는 말도 듣지 않는다");
+
+  // The head is the ladle's from just before it falls: a sip, a clink or a bow does not carry it out from under the swing.
+  const first = lead + rap.marks.hits[0];
+  const braced = of(slow, "brace");
+  assert.equal(braced.length, 1, "국자가 떨어지기 전에 한 번 몸을 붙든다");
+  const [, bracedId, bracedFor, bracedAt] = braced[0];
+  assert.deepEqual([bracedId, bracedFor], ["you", BRACE], "맞을 손님의 몸을, 첫 대가 떨어질 때까지");
+  assert.ok(Math.abs(bracedAt - (first - BRACE)) < 1e-9, `첫 대의 ${BRACE}초 앞에서 (${bracedAt}초)`);
+  assert.ok(BRACE > 0.3 && BRACE < 0.5, "덧입힌 동작이 걷히고(0.15초) 돌았던 몸이 돌아올(0.3초) 만큼은 길고, 그 앞의 한 모금은 끊지 않을 만큼 짧다");
+  assert.ok(slow.indexOf(braced[0]) < slow.findIndex(([call, key]) => call === "sound" && key === "ladleRap"), "붙든 다음에 떨어진다");
+  const hurried = of(staged({ play: "rap", id: "you", by: "owner", why: "thief", hits: 2 }, { late: first - 0.1 }), "brace");
+  assert.deepEqual(hurried.map(([, id, , at]) => [id, at]), [["you", 0]], "소식이 늦게 와 첫 대가 코앞이면 곧바로 붙든다");
+  const missed = staged({ play: "rap", id: "you", by: "owner", why: "thief", hits: 2 }, { late: first + 0.5 });
+  assert.deepEqual(of(missed, "brace"), [], "첫 대가 지나간 뒤에 온 소식에는 붙들 것이 없다");
+  for (const why of ["slow", "done", "thief"])
+    assert.equal(of(staged({ play: "rap", id: "you", by: "owner", why, hits: why === "done" ? 1 : 2 }), "brace").length, 1, `${why}: 누구의 국자든`);
   const gone = staged({ play: "rap", id: "you", by: "owner", why: "slow", hits: 2 }, { owner: false });
   assert.deepEqual(gone.map(([call]) => call), ["says", "plays"], "클립이 이미 지나간 소식에는 표시도 걸지 않는다");
 
@@ -728,7 +754,8 @@ test("사장님의 국자는 한마디 하고 걸어가 클립의 내려치는 �
     ["thief", [{ gap: 11 }, { gap: 9.3 }], null, 0, 0, 0, 0, null, null, "둘 다 허공이면 소리도 별도 말도 없다"],
     ["done", [{ gap: 5.1 }], null, 0, 0, 0, 0, null, null, "한 대짜리가 빗나감"],
     ["thief", [null, null], null, 2, 1, 5, 2, "사장님 국자에 두 대 맞았어요.", null, "국자를 잴 수 없는 모델에서는 맞은 것으로 친다"],
-    ["slow", [], [0.8, 3.2], 0, 0, 0, 0, null, lead + rap.marks.hits[0], "말을 듣고 곧 한입 먹으면 국자를 거둔다"],
+    // This stage asks the watch at the moments something waits for: the first of them is now the brace before the first hit.
+    ["slow", [], [0.8, 3.2], 0, 0, 0, 0, null, lead + rap.marks.hits[0] - BRACE, "말을 듣고 곧 한입 먹으면 국자를 거둔다"],
     ["slow", [], [lead + rap.marks.hits[0] + 0.1, 5], 1, 1, 1, 1, "사장님 국자에 한 대 맞았어요.", lead + rap.marks.hits[1], "한 대 맞고 먹기 시작하면 두 번째는 거둔다"],
     ["slow", [], [lead + rap.marks.hits[1] + 0.01, 5], 2, 1, 5, 2, "사장님 국자에 두 대 맞았어요.", null, "다 맞은 뒤의 한입은 상관없다"],
     ["thief", [], [0.8, 3.2], 2, 1, 5, 2, "사장님 국자에 두 대 맞았어요.", null, "도둑은 먹는다고 봐주지 않는다"],

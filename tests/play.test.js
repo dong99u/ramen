@@ -160,7 +160,7 @@ const toBoth = (c, kind, ask, detail) =>
   );
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
-test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 꾸중, 장난 셋과 이르기가 있고, 표의 약속을 지킨다", () => {
+test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 꾸중, 장난 셋과 이르기, 그리고 골목의 일곱이 있고, 표의 약속을 지킨다", () => {
   assert.deepEqual(Object.keys(plays), [
     "clap",
     "bow",
@@ -170,9 +170,17 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "rap",
     "scold",
     "heckle",
+    "tap",
     "shake",
     "steal",
     "tell",
+    "can",
+    "can_cold",
+    "drink",
+    "cheers",
+    "bench",
+    "pet",
+    "photo",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(
@@ -185,6 +193,7 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     consent: true,
     cooldownMs: 3000,
     perMinute: 6,
+    needs: plays.highfive.needs,
   });
   for (const [kind, rule] of Object.entries({ ...plays, ...later })) {
     assert.ok(!rule.consent || rule.target?.guest, kind + ": 허락은 손님에게만 구한다");
@@ -382,9 +391,9 @@ test("청의 끝: 거절, 시간 초과, 청한 손님이 나감, 청받은 손�
     ["청받은 손님의 연결이 끊김", (c) => c.feed({ type: "drop", id: "na" }), "away", ["na", "ha"]],
     ["청한 손님의 연결이 끊김", (c) => c.feed({ type: "drop", id: "ha" }), "away", ["na", "ha"]],
     ["받기 전에 멀어짐", (c) => (c.move("na", 2, 14), c.answer("na", 1, true)), "far", ["na", "ha"]],
-    ["받기 전에 한 사람이 앉음", (c) => (c.move("na", stoolSpots[0].x, 1.9), c.feed({ type: "act", id: "na", action: "sit", stool: 0 }), c.answer("na", 1, true)), "pose", ["na", "ha"]],
+    ["받기 전에 한 사람이 앉음", (c) => (c.move("na", stoolSpots[0].x, 1.9), c.feed({ type: "act", id: "na", action: "sit", stool: 0 }), c.answer("na", 1, true)), "pose", ["na", "ha"], "them"],
   ];
-  for (const [name, end, why, heard] of table) {
+  for (const [name, end, why, heard, of] of table) {
     const c = cart();
     c.stand("ha");
     c.stand("na", 1, 10);
@@ -392,7 +401,7 @@ test("청의 끝: 거절, 시간 초과, 청한 손님이 나감, 청받은 손�
     const events = end(c).filter((event) => event.kind === "declined");
     assert.deepEqual(
       events,
-      heard.map((only) => ({ kind: "declined", id: "ha", t: c.now, only, play: "highfive", to: "na", n: 1, why })),
+      heard.map((only) => ({ kind: "declined", id: "ha", t: c.now, only, play: "highfive", to: "na", n: 1, why, ...(of ? { of } : null) })),
       name,
     );
     assert.deepEqual(c.room.asks, [], name);

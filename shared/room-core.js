@@ -1,12 +1,16 @@
+import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
+import { LINE, holdInLine, leashFor } from "./line.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
 
 export const defaultRules = Object.freeze({
-  capacity: 12,
+  // Six on the stools, a full line behind them and a few more walking up or looking on.
+  capacity: 24,
+  lineMax: LINE.places,
   cookMs: 7000,
   serveMs: 2000,
   greetMs: 2600,
@@ -17,7 +21,6 @@ export const defaultRules = Object.freeze({
   lineBurst: 3,
   lineStrikes: 3,
   lineCoolMs: 10000,
-  lineCrowd: 2,
   sitReach: 3,
   greetRearm: 1.5,
   clearMs: 90000,
@@ -27,7 +30,6 @@ export const defaultRules = Object.freeze({
   newsHoldMs: 3500,
   newsGapMs: 20000,
   newsLastMs: 30 * 60000,
-  waitPerAddress: 3,
   callMs: 20000,
   holdMs: 25000,
   idleAskMs: 60000,
@@ -36,6 +38,9 @@ export const defaultRules = Object.freeze({
   doneStandMs: 60000,
   askMs: 8000,
   pickMs: 5000,
+  canMs: 180000,
+  catMs: CAT.slotMs,
+  cat: null,
   asksPerMinute: 4,
   askRestMs: 5000,
   playsPerMinute: 30,
@@ -364,6 +369,14 @@ function aheadOf(room, id) {
   );
 }
 
+/** Where the room lets a guest stand who asked for `spot`: anywhere, unless they are in the line, then at their place in it. */
+function inLine(room, guest, spot) {
+  if (guest.linePlace === null) return spot;
+  const held = holdInLine(guest.linePlace, spot, guest.leash);
+  guest.leash = held.leash;
+  return clampToWalk(held.spot.x, held.spot.z);
+}
+
 function freeStoolNear(room, x, tieX = x) {
   let best = null;
   let bestScore = Infinity;
@@ -411,8 +424,16 @@ function startOver(room, guest, ...over) {
     if (over.includes(life)) guest[name] = start;
 }
 
+/** Whether the guest keeps something for as long as they stay where they are, like a seat on the bench. */
+const onSpot = (room, guest) =>
+  room.fields.some((field) => field.life === "spot" && !atStart(guest, field));
+
+/** A still pose this far from such a spot is not a wobble of the hand: the guest is somewhere else. */
+const spotReach = 1.5;
+
 function seat(room, guest, stool) {
   room.stools[stool] = guest.id;
+  startOver(room, guest, "spot");
   Object.assign(guest, {
     stool,
     x: stoolSpots[stool].x,
@@ -564,19 +585,15 @@ const guestActs = {
 
 /**
  * What a guest on their feet does about the line. Each answers with why it was
- * refused, or with nothing when it was done. `from` is whatever the server knows
- * the sender by; without it (the solo room, a proxy that names nobody) places
- * are not counted per address.
+ * refused, or with nothing when it was done. Nothing here is counted per
+ * address: a whole campus may come in from one, so every guest has a place of
+ * their own.
  */
 const lineActs = {
   wait(room, guest, input, events) {
     if (hasPlace(room, guest.id)) return "already";
     if (openStools(room) > 0) return "free";
-    const from = input.from ?? null;
-    const places = [...room.waiting, ...room.held.filter(Boolean).map(({ id }) => id)];
-    const same = places.filter((id) => room.guests.get(id).from === from).length;
-    if (from !== null && same >= room.rules.waitPerAddress) return "address";
-    guest.from = from;
+    if (room.waiting.length >= lineLength(room)) return "lineFull";
     room.waiting.push(guest.id);
     emit(events, "waited", guest.id, room.now, { place: room.waiting.length });
     return null;
@@ -597,6 +614,24 @@ const lineActs = {
     return null;
   },
 };
+
+/** The most guests the line holds: the rule, never more than the line has places. */
+export const lineLength = (room) => Math.min(room.rules.lineMax, LINE.places);
+
+/**
+ * A guest's place in the line moved, or they came into it: from where they
+ * stand they may walk to the new place, and the room keeps them on that way.
+ */
+function releash(room) {
+  room.waiting.forEach((id, place) => {
+    const guest = room.guests.get(id);
+    if (guest.linePlace === place) return;
+    guest.linePlace = place;
+    guest.leash = leashFor(place, guest);
+  });
+  for (const guest of room.guests.values())
+    if (guest.linePlace !== null && room.waiting[guest.linePlace] !== guest.id) guest.linePlace = null;
+}
 
 export const guestActions = Object.freeze([
   ...Object.keys(guestActs),
@@ -676,9 +711,10 @@ export function keepsake(room, id) {
 
 /**
  * The guest of a `keepsake` is the guest they were. What the kinds kept on them
- * comes along for as long as its life says: a seat's on the same stool, a
- * bowl's when it is the same bowl, which is the same dish on that stool with no
- * more left in it than there was.
+ * comes along for as long as its life says: a guest's always (a can in the
+ * hand, with the time it has left), a seat's on the same stool, a bowl's when
+ * it is the same bowl, which is the same dish on that stool with no more left
+ * in it than there was, and a spot's never.
  */
 function takeUp(room, guest, was) {
   const sameSeat = guest.stool !== null && guest.stool === was.stool;
@@ -688,7 +724,8 @@ function takeUp(room, guest, was) {
     hadBowl(guest.visit) &&
     guest.visit.dish === was.visit.dish &&
     guest.visit.remaining <= was.visit.remaining;
-  const lasts = { guest: true, seat: sameSeat, bowl: sameBowl };
+  // A spot (a seat of the bench) was given up when the socket closed: the guest is back on their feet.
+  const lasts = { guest: true, seat: sameSeat, bowl: sameBowl, spot: false };
   for (const { name, life } of room.fields)
     if (lasts[life] && Object.hasOwn(was.fields, name)) guest[name] = was.fields[name];
   for (const name of tallies) guest[name] = was[name];
@@ -720,32 +757,26 @@ function lineWait(room, guest) {
 }
 
 /**
- * One address may seat several guests at a cart, each with an allowance of their
- * own, and a guest who leaves and comes back is a new guest. So what is said from
- * one address, greetings and typed lines together, is also counted as a whole: no
- * more than `lineCrowd` guests' worth. `from` is whatever the server knows the
- * sender by. Without it (the solo room, a proxy that names nobody) there is no
- * such count. Answers the address's allowance, or null.
+ * What a guest may still say is theirs alone: classmates who come in from one
+ * campus address each talk with an allowance of their own. A guest who leaves
+ * and comes back under the same id picks theirs up where they left it, so
+ * walking out and in again does not fill it.
  */
-function voiceOf(room, from) {
-  if (from === undefined || from === null) return null;
-  const { lineMs, lineBurst, lineCrowd } = room.rules;
-  const full = lineCrowd * lineBurst * lineMs;
-  const refilled = ({ credit, at }) =>
-    Math.min(full, credit + (room.now - at) * lineCrowd);
-  if (room.voices.size >= 64)
-    for (const [key, other] of room.voices)
-      if (refilled(other) === full) room.voices.delete(key);
-  const voice = room.voices.get(from) ?? { credit: full, at: room.now };
-  Object.assign(voice, { credit: refilled(voice), at: room.now });
-  room.voices.set(from, voice);
-  return voice;
+const voiceFields = ["lineCredit", "lineAt", "lineMisses", "hushUntil", "saidAt"];
+const voicesKept = 64;
+
+function keepVoice(room, guest) {
+  room.voices.delete(guest.id);
+  room.voices.set(guest.id, Object.fromEntries(voiceFields.map((name) => [name, guest[name]])));
+  while (room.voices.size > voicesKept) room.voices.delete(room.voices.keys().next().value);
 }
 
-const voiceWait = (room, voice) =>
-  voice
-    ? Math.max(0, Math.ceil((room.rules.lineMs - voice.credit) / room.rules.lineCrowd))
-    : 0;
+function takeVoice(room, guest) {
+  const kept = room.voices.get(guest.id);
+  if (!kept) return;
+  room.voices.delete(guest.id);
+  Object.assign(guest, kept);
+}
 
 const named = (why) => (typeof why === "string" ? { reason: why } : (why ?? null));
 
@@ -758,6 +789,7 @@ const forbidden = (room, rule, actor, target, input) =>
     target,
     pick: input.pick,
     cart: room,
+    rules: room.rules,
   }) ?? named(rule.guard?.(room, actor, target, input));
 
 /**
@@ -834,14 +866,19 @@ const dropAsk = (room, ask) => {
   room.asks = room.asks.filter((other) => other !== ask);
 };
 
-function endAsk(room, ask, why, events) {
+/**
+ * A request comes to nothing. `of` is whose turn it would have been to change
+ * when the table turned the yes down, as the guest who asked would be told:
+ * "me" is that guest, "them" the one who was asked.
+ */
+function endAsk(room, ask, why, events, of) {
   dropAsk(room, ask);
   const asked = room.guests.get(ask.to);
   if (asked) {
     asked.misses.push(room.now);
     if (why === "no") asked.restUntil = room.now + room.rules.askRestMs;
   }
-  tellPair(events, room, "declined", ask, { why });
+  tellPair(events, room, "declined", ask, { why, ...(of ? { of } : null) });
 }
 
 function unask(room, id, why, events) {
@@ -884,7 +921,7 @@ function answerAsk(room, ask, yes, events) {
   const target = room.guests.get(ask.to);
   const input = { pick: ask.pick };
   const no = yes ? forbidden(room, rule, actor, target, input) : { reason: "no" };
-  if (no) return endAsk(room, ask, no.reason, events);
+  if (no) return endAsk(room, ask, no.reason, events, no.of);
   if (rule.secret) {
     Object.assign(ask, { picks: [null, null], until: room.now + room.rules.pickMs });
     return tellPair(events, room, "picking", ask, { until: ask.until });
@@ -941,9 +978,11 @@ const handlers = {
       askedAt: null,
       gone: false,
       backAt: -Infinity,
-      from: null,
+      linePlace: null,
+      leash: Infinity,
     };
-    startOver(room, guest, "guest", "seat", "bowl");
+    takeVoice(room, guest);
+    startOver(room, guest, "guest", "seat", "bowl", "spot");
     room.guests.set(guest.id, guest);
     emit(events, "joined", guest.id, room.now, {
       name: guest.name,
@@ -966,6 +1005,7 @@ const handlers = {
     leaveBowl(room, guest, stool, guest.visit);
     if (room.owner.guestId === guest.id) room.owner = idleOwner();
     room.guests.delete(guest.id);
+    keepVoice(room, guest);
     emit(events, "left", guest.id, room.now, { stool, name: guest.name });
     unask(room, guest.id, "left", events);
     touch(room);
@@ -975,11 +1015,18 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.stool !== null) return;
     const next = {
-      ...clampToWalk(input.x, input.z),
+      ...inLine(room, guest, clampToWalk(input.x, input.z)),
       yaw: input.yaw,
       moving: input.moving,
       running: input.moving && input.run === true,
     };
+    if (onSpot(room, guest)) {
+      // Poses sent before the page knew it was put there say nothing: only walking off does.
+      const off =
+        next.moving || Math.hypot(next.x - guest.x, next.z - guest.z) > spotReach;
+      if (!off) return;
+      startOver(room, guest, "spot");
+    }
     if (Object.keys(next).every((key) => next[key] === guest[key])) return;
     next.posedAt = clamp(input.at ?? room.now, guest.posedAt, room.now);
     Object.assign(guest, next);
@@ -1003,6 +1050,10 @@ const handlers = {
     if (!guest || guest.gone) return;
     guest.gone = true;
     unask(room, guest.id, "away", events);
+    if (onSpot(room, guest)) {
+      startOver(room, guest, "spot");
+      touch(room);
+    }
     const stool = heldFor(room, guest.id);
     if (stool < 0) return;
     room.held[stool] = null;
@@ -1048,13 +1099,9 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest) return;
     const typed = input.text !== undefined;
-    const voice = voiceOf(room, input.from);
-    const wait =
-      voiceWait(room, voice) ||
-      (typed ? lineWait(room, guest) : guest.saidAt + room.rules.sayMs - room.now);
+    const wait = typed ? lineWait(room, guest) : guest.saidAt + room.rules.sayMs - room.now;
     if (wait > 0)
       return refuse(events, room, guest.id, typed ? "line" : "say", "tooSoon", { wait });
-    if (voice) voice.credit -= room.rules.lineMs;
     if (typed)
       return emit(events, "said", guest.id, room.now, {
         phrase: null,
@@ -1405,6 +1452,7 @@ export function reduce(room, input, now) {
   tidy(room, events);
   tell(room, events);
   hearOwner(room, events);
+  releash(room);
   return events;
 }
 

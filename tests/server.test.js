@@ -158,6 +158,25 @@ test("server.js: 시작 줄, 정적 파일, /healthz, 방 소켓, 깔끔한 종�
   assert.equal(await server.exited, 0);
 });
 
+test("server.js: ROOM_RULES로 캔이 식는 시간과 고양이가 머무는 시간을 줄이고, 고양이를 자리 번호로 붙잡아 둘 수 있다", async (t) => {
+  const server = run(t, "server.js", [], {
+    PORT: "0",
+    HOST: "127.0.0.1",
+    STATIC_DIR: site(t),
+    ROOM_RULES: JSON.stringify({ ...fastRules, canMs: 5000, catMs: 20000, cat: 2 }),
+  });
+  const port = (await server.line(/localhost/)).match(/:(\d+)$/)[1];
+  const guest = join_(`ws://127.0.0.1:${port}/room?room=lane`, "server-test-token-04");
+  const { rules, plays } = await guest.until("welcome");
+  assert.deepEqual(
+    { canMs: rules.canMs, catMs: rules.catMs, cat: rules.cat },
+    { canMs: 5000, catMs: 20000, cat: 2 },
+    "화면은 환영 인사의 규칙으로 같은 고양이를 계산한다",
+  );
+  assert.ok(["can", "drink", "cheers", "bench", "pet", "photo"].every((kind) => plays.includes(kind)));
+  guest.ws.close();
+});
+
 test("server.js: 빌드가 없거나 포트가 쓰이는 중이면 이유를 말하고 끝난다", async (t) => {
   const unbuilt = run(t, "server.js", [], {
     PORT: "0",

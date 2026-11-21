@@ -15,8 +15,42 @@ import shake from "lucide-static/icons/vibrate.svg?raw";
 import steal from "lucide-static/icons/hand-grab.svg?raw";
 import tell from "lucide-static/icons/bell-ring.svg?raw";
 import ladle from "lucide-static/icons/chef-hat.svg?raw";
+import server from "lucide-static/icons/store.svg?raw";
+import tap from "lucide-static/icons/pointer.svg?raw";
+import can from "lucide-static/icons/cup-soda.svg?raw";
+import drink from "lucide-static/icons/coffee.svg?raw";
+import cheers from "lucide-static/icons/beer.svg?raw";
+import bench from "lucide-static/icons/armchair.svg?raw";
+import cat from "lucide-static/icons/cat.svg?raw";
+import camera from "lucide-static/icons/camera.svg?raw";
 
-export const icons = { arrow, sound, muted, message, link, gauge, send, clap, bow, laugh, warm, highfive, heckle, shake, steal, tell, ladle };
+export const icons = {
+  arrow,
+  sound,
+  muted,
+  message,
+  link,
+  gauge,
+  send,
+  clap,
+  bow,
+  laugh,
+  warm,
+  highfive,
+  heckle,
+  shake,
+  steal,
+  tell,
+  ladle,
+  server,
+  tap,
+  can,
+  drink,
+  cheers,
+  bench,
+  cat,
+  camera,
+};
 
 export const icon = (key) =>
   '<span class="icon" aria-hidden="true">' + icons[key] + "</span>";

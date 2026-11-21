@@ -30,6 +30,7 @@ export const closeCodes = Object.freeze({
   helloTimeout: 4000,
   replaced: 4001,
   bye: 4002,
+  full: 4003,
 });
 
 const { body: bodies, scarf: scarves } = contract.guestLooks;
@@ -360,6 +361,24 @@ export function createClockGap({ drift = 0.25, snap = 500 } = {}) {
 export const poseTime = (msg, now, gapOf) =>
   msg.t === null ? now : msg.t + gapOf(now - msg.t);
 
+/**
+ * The kinds of a room's table that a guest can send. A room says which it
+ * takes in its welcome (`plays`), so a page never sends one its room would not
+ * know, and offers only those: the room client hands the list on as
+ * `client.rules.kinds`.
+ */
+export const sendable = (table) =>
+  Object.keys(table).filter((kind) => !table[kind].auto);
+
+/** What a room of the first play round takes: it did not say. */
+export const firstPlayKinds = Object.freeze([
+  "clap",
+  "bow",
+  "laugh",
+  "rub_hands",
+  "highfive",
+]);
+
 export const publicRules = ({
   cookMs,
   serveMs,
@@ -367,12 +386,16 @@ export const publicRules = ({
   biteMs,
   sayMs,
   capacity,
+  lineMax,
   callMs,
   holdMs,
   askMs,
   pickMs,
   rapLeadMs,
   tellMs,
+  canMs,
+  catMs,
+  cat,
 }) => ({
   cookMs,
   serveMs,
@@ -380,17 +403,17 @@ export const publicRules = ({
   biteMs,
   sayMs,
   capacity,
+  lineMax,
   callMs,
   holdMs,
   askMs,
   pickMs,
   rapLeadMs,
   tellMs,
+  canMs,
+  catMs,
+  cat,
 });
-
-/** The kinds of a room's table that a guest can send: what a page may offer there. */
-export const sendable = (table) =>
-  Object.keys(table).filter((kind) => !table[kind].auto);
 
 export const toClient = {
   welcome: ({ id, room, resumed, moved, went, rules, plays, state, alley = null }) => ({

@@ -19,6 +19,8 @@ const KEY_HINT = {
   KeyE: "E",
   KeyF: "F",
   KeyQ: "Q",
+  KeyR: "R",
+  KeyG: "G",
   KeyX: "X",
   ArrowLeft: "←",
   ArrowRight: "→",
@@ -120,6 +122,56 @@ export function createHud({
     if (event.target.name === "scarf") look.scarf = event.target.value;
     onLook({ ...look });
   });
+  /**
+   * 서버 고르기 on the start card (present/tables.js serverRows). A row the guest
+   * picks stays theirs while the list refreshes; the room goes with the press.
+   */
+  let servers = null;
+  let chosenServer = null;
+  let serverKey = "";
+  /** The row "골목으로 들어가기" goes to: the guest's own pick while it may still be entered, else the one the list offers. */
+  const pickedServer = () =>
+    servers?.rows.find((row) => row.code === chosenServer && !row.full)?.code ?? servers?.picked ?? null;
+  function drawServers() {
+    if (!servers) return;
+    const list = $("servers");
+    const key = servers.rows.map((row) => row.code).join("|");
+    if (key !== serverKey) {
+      serverKey = key;
+      list.replaceChildren(
+        ...servers.rows.map((row) => {
+          const label = document.createElement("label");
+          label.className = "server";
+          const input = document.createElement("input");
+          Object.assign(input, { type: "radio", name: "server", value: row.code });
+          const title = document.createElement("b");
+          const text = document.createElement("span");
+          const note = document.createElement("small");
+          label.append(input, title, text, note);
+          return label;
+        }),
+      );
+    }
+    list.querySelectorAll("label.server").forEach((label, i) => {
+      const row = servers.rows[i];
+      const [input, title, text, note] = label.children;
+      input.disabled = row.full;
+      input.checked = row.code === pickedServer();
+      label.classList.toggle("best", row.best);
+      label.classList.toggle("full", row.full);
+      title.textContent = row.title;
+      text.textContent = row.text;
+      note.textContent = row.note ?? "";
+      input.setAttribute("aria-label", [row.title, row.text, row.note].filter(Boolean).join(" · "));
+    });
+    if (!$("servers-note").dataset.held) $("servers-note").textContent = servers.note ?? "";
+  }
+  $("servers").addEventListener("change", (event) => {
+    if (event.target.name !== "server") return;
+    chosenServer = event.target.value;
+    delete $("servers-note").dataset.held;
+  });
+
   $("start").addEventListener("submit", (event) => {
     event.preventDefault();
     const name = cleanName($("name").value);
@@ -127,7 +179,7 @@ export function createHud({
       localStorage.setItem(STORE, JSON.stringify({ name, ...look }));
     } catch {}
     $("enter").disabled = true;
-    onStart({ name, look: { ...look } });
+    onStart({ name, look: { ...look }, room: pickedServer() });
   });
 
   const narrow = matchMedia("(max-width: 720px)");
@@ -252,7 +304,7 @@ export function createHud({
   };
   game.addEventListener("pointerdown", (event) => {
     if (!event.target.closest("#say, #chat, #log")) setSayOpen(false);
-    if (!event.target.closest("#carts, #guests")) setCartsOpen(false);
+    if (!event.target.closest("#carts, #servers-open")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
     // A tap on the scene is the game's to read: it may pick another guest.
     if (!event.target.closest("#ring, #world")) onRingClose();
@@ -293,6 +345,71 @@ export function createHud({
     onPlay(button.dataset.play, null);
     if (button.getAttribute("aria-disabled") !== "true") setSayOpen(false);
   });
+
+  let toolKey = "";
+  let tools = [];
+  /** The buttons that stand beside the scene, from the play registry's offers: { kind, label, icon, off, key }. */
+  function setTools(list) {
+    const key = offerKey(list);
+    tools = list;
+    if (key === toolKey) return;
+    toolKey = key;
+    $("side").innerHTML = list
+      .map(
+        (offer) =>
+          `<button type="button" class="tool" data-play="${offer.kind}" aria-label="${offer.label}" title="${offer.label}${offer.key ? ` (${offer.key})` : ""}"${offer.off ? ' aria-disabled="true"' : ""}>${icon(offer.icon)}</button>`,
+      )
+      .join("");
+  }
+  $("side").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-play]");
+    if (!button) return;
+    onPlay(button.dataset.play, null);
+    focusWorld();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    const typing = document.activeElement?.matches?.("input, select, textarea");
+    if (typing || $("bar").hidden || $("side").hidden || game.classList.contains("closeup")) return;
+    const tool = tools.find((offer) => offer.key && event.code === `Key${offer.key}`);
+    if (!tool) return;
+    event.preventDefault();
+    onPlay(tool.kind, null);
+  });
+
+  /** The picture card: what its button and its closing do, and the timer that puts it away. */
+  let picture = null;
+  let pictureTimer;
+  /** The milliseconds the card still has on screen, and when they began to run (null while they are held). */
+  let pictureLeft = 0;
+  let pictureSince = null;
+  function showPicture(model) {
+    clearTimeout(pictureTimer);
+    picture?.close?.();
+    picture = model;
+    $("picture").hidden = !model;
+    if ($("picture").contains(document.activeElement) && !model) focusWorld();
+    if (!model) return $("picture-image").removeAttribute("src");
+    $("picture-image").src = model.url;
+    $("picture-keep").textContent = model.label;
+    pictureLeft = 12000;
+    pictureSince = null;
+    runPicture(!game.classList.contains("closeup"));
+  }
+  /**
+   * The card's seconds run only while it can be seen. The eating close-up
+   * hides it (style.css), so a picture taken while the bowl was on its way is
+   * still there to keep when the guest looks up from the bowl.
+   */
+  function runPicture(on) {
+    clearTimeout(pictureTimer);
+    if (!picture) return;
+    if (pictureSince !== null) pictureLeft -= performance.now() - pictureSince;
+    pictureSince = on ? performance.now() : null;
+    if (on) pictureTimer = setTimeout(() => showPicture(null), Math.max(0, pictureLeft));
+  }
+  $("picture-keep").onclick = () => picture?.press();
+  $("picture-close").onclick = () => showPicture(null);
 
   let calm = false;
   try {
@@ -535,12 +652,13 @@ export function createHud({
       button.firstElementChild.textContent = row.text;
       button.lastElementChild.textContent = row.note ?? "";
     });
+    $("carts-title").textContent = sheet.title ?? PICK_CART;
     $("carts-new").hidden = !sheet.open;
     $("carts-new").textContent = NEW_CART;
     $("carts").classList.toggle("asking", Boolean(asking));
     $("carts-confirm").hidden = !asking;
     $("carts-ask").textContent = asking
-      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase })
+      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase, named: sheet.named })
       : "";
     placeToast();
   }
@@ -550,7 +668,7 @@ export function createHud({
     asking = null;
     sheetKey = "";
     $("carts").hidden = !open;
-    $("guests").setAttribute("aria-expanded", String(open));
+    $("servers-open").setAttribute("aria-expanded", String(open));
     drawCarts();
     placeToast();
     if (open && focus) $("carts").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
@@ -568,7 +686,7 @@ export function createHud({
     onGo(choice);
   }
   // `detail` is 0 for a press of Enter or Space: the keyboard is then walked into the sheet.
-  $("guests").onclick = (event) => setCartsOpen($("carts").hidden, { focus: event.detail === 0 });
+  $("servers-open").onclick = (event) => setCartsOpen($("carts").hidden, { focus: event.detail === 0 });
   $("carts-list").addEventListener("click", (event) => {
     const row = event.target.closest("button[data-cart]");
     if (row && !row.disabled) pick({ cart: Number(row.dataset.cart) });
@@ -622,8 +740,8 @@ export function createHud({
     const guests = $("guests");
     guests.dataset.status = pill.status;
     guests.toggleAttribute("data-lamps", model.lamps.length > 0);
-    guests.setAttribute("aria-label", model.pick ? `${model.label} · ${PICK_CART}` : model.label);
-    guests.disabled = !model.pick;
+    guests.setAttribute("aria-label", model.label);
+    $("servers-open").disabled = !model.pick;
     if (!model.pick) setCartsOpen(false);
     $("guests-text").innerHTML = model.parts
       .map((part) => `<span${part.long ? ' class="long"' : ""}>${part.text}</span>`)
@@ -646,6 +764,31 @@ export function createHud({
     setEmotes,
     setRing,
     setAsk,
+    setTools,
+    /** A picture is being taken: the controls leave the screen until it is over. */
+    setShooting(on) {
+      game.classList.toggle("shooting", on);
+    },
+    /** The seconds of a countdown over the middle of the scene, or null for none. */
+    setCount(text) {
+      const count = $("count");
+      count.textContent = text ?? "";
+      count.classList.remove("tick");
+      if (text) {
+        void count.offsetWidth;
+        count.classList.add("tick");
+      }
+    },
+    /** One white blink of the whole screen. A guest who asked for less motion gets none. */
+    flash() {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const light = $("flash");
+      light.classList.remove("on");
+      void light.offsetWidth;
+      light.classList.add("on");
+    },
+    /** Shows a picture with one button, { url, label, press, close }, or puts it away with null. */
+    showPicture,
     setLoading(fraction, stage, detail) {
       const percent = Math.round(fraction * 100);
       $("progress-fill").style.width = percent + "%";
@@ -653,16 +796,39 @@ export function createHud({
       $("loading-stage").textContent = stage;
       $("loading-detail").textContent = detail ?? percent + "%";
     },
-    showStart() {
+    /** The start card, first after loading and again when a full cart turned the guest away (`message`). */
+    showStart({ message = null } = {}) {
       $("loading").classList.add("done");
-      $("start").hidden = false;
       setTimeout(() => ($("loading").hidden = true), 800);
+      setCartsOpen(false);
+      setSayOpen(false);
+      setRing(null);
+      setAsk(null);
+      for (const id of ["bar", "say", "tools"]) $(id).hidden = true;
+      $("stick").hidden = true;
+      $("start").hidden = false;
+      $("enter").disabled = false;
+      if (message) {
+        $("servers-note").textContent = message;
+        $("servers-note").dataset.held = "1";
+        toast(message);
+      }
+    },
+    /** The start card's list of servers (present/tables.js serverRows). */
+    setServers(model) {
+      servers = model;
+      drawServers();
+    },
+    /** The server the guest picked on the start card, or null while they have picked none. */
+    get chosenServer() {
+      return chosenServer;
     },
     showGame() {
       $("start").hidden = true;
       $("bar").hidden = false;
       $("say").hidden = false;
       $("tools").hidden = false;
+      $("side").hidden = false;
       focusWorld();
     },
     setChips(phrases) {
@@ -727,6 +893,7 @@ export function createHud({
     /** In the eating close-up the log keeps to its newest lines, clear of the bowl. */
     setCloseUp(on) {
       game.classList.toggle("closeup", on);
+      runPicture(!on);
     },
     /**
      * Says a line through the live region. Lines of one frame are said
