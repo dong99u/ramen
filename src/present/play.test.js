@@ -169,7 +169,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm tooSoon tooMany asking busy rest connecting noPlay bite line robbed none late";
+    "pose phase hold weather pick target away far calm tooSoon tooMany asking busy rest connecting noPlay bite line ahead robbed none late";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
@@ -179,6 +179,10 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     ["heckle", { reason: "line" }, "줄을 선 손님만 재촉할 수 있어요."],
     ["heckle", { reason: "tooSoon", wait: 28000 }, "사장님이 보고 계세요. 조금 있다가요."],
     ["heckle", { reason: "calm" }, "이 손님은 조용히 드시고 싶대요."],
+    ["tap", { reason: "line" }, "줄에 서 있을 때만 할 수 있어요."],
+    ["tap", { reason: "ahead" }, "줄에서 바로 앞 손님에게만 할 수 있어요."],
+    ["tap", { reason: "calm" }, "이 손님은 조용히 드시고 싶대요."],
+    ["tap", { reason: "rest" }, "그 손님은 방금도 장난을 받았어요. 조금 있다가 해 주세요."],
     ["shake", { reason: "pose", of: "me", need: "standing" }, "일어서서 의자 뒤로 가 주세요."],
     ["shake", { reason: "pose", of: "them", need: "seated" }, "앉아 있는 손님의 의자만 흔들 수 있어요."],
     ["shake", { reason: "far" }, "의자 뒤로 가 주세요."],

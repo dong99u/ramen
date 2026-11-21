@@ -874,12 +874,14 @@ export function createGame({ engine, hud, audio, models, modules, quality, loadP
           pair[i].faceTo({ ...place, seconds: seconds - late }),
         );
       },
-      turn(id, to, { swivel = 0, seconds, clip = null }) {
+      /** Turns `id` toward `to` for `seconds`; `away` radians more turns them that far off it instead. */
+      turn(id, to, { swivel = 0, seconds, clip = null, away = 0 }) {
         const [actor, other] = [shown(id), actors.get(to)];
         if (!actor || !other || late >= seconds) return;
         const [from, at] = [drawn(actor), drawn(other)];
         const [place] = meeting(from, at, { gap: Math.hypot(at.x - from.x, at.z - from.z), swivel });
-        actor.faceTo({ yaw: place.yaw, seconds: seconds - late, clip });
+        actor.faceTo({ yaw: place.yaw + away, seconds: seconds - late, clip });
+        (record.notes.turned ??= {})[id] = place.yaw + away;
       },
       glance(id, at, seconds) {
         if (late < seconds) shown(id)?.glanceAt({ target: { head: at }, delay: 0, duration: seconds - late });

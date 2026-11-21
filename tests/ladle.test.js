@@ -176,10 +176,10 @@ test("표의 조건: 재촉하기, 의자 흔들기, 토핑 뺏어 먹기, 이�
 
   assert.deepEqual(heckleLines, ["빨리 먹고 나와!!!", "언제까지 드실 거예요!!", "뒤에 줄 있어요!!!"]);
   assert.equal(heckle.picks, 3, "말은 세 가지 가운데 번호로 고른다");
-  for (const kind of ["heckle", "shake", "steal"]) assert.equal(plays[kind].prank, true, kind);
+  for (const kind of ["heckle", "tap", "shake", "steal"]) assert.equal(plays[kind].prank, true, kind);
   for (const kind of ["rap", "scold", "tell"])
     assert.equal(plays[kind].prank, undefined, kind + ": 장난이 아니어서 장난 받지 않기로 막지 못한다");
-  assert.deepEqual(sendable(plays), ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"]);
+  assert.deepEqual(sendable(plays), ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell"]);
   for (const kind of ["rap", "scold"])
     assert.deepEqual(readClientMessage({ type: "play", kind, target: "k3j2h1g0f9" }), { ok: false, code: "kind" }, kind + ": 손님은 보낼 수 없다");
   assert.deepEqual(readClientMessage(toServer.play("tell")).msg, { type: "play", kind: "tell" });

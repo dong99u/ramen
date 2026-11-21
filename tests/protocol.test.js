@@ -666,7 +666,7 @@ test("국자와 장난의 메시지: 재촉은 상대와 말의 번호를, 이�
   const before = toClient.welcome(hello);
   const after = toClient.welcome({ ...hello, plays: sendable(room.plays) });
   assert.equal("plays" in before, false, "종류를 건네지 않은 인사는 예전 모양 그대로다");
-  assert.deepEqual(after.plays, ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "shake", "steal", "tell"]);
+  assert.deepEqual(after.plays, ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell"]);
   assert.deepEqual(pick(after.rules, ["rapLeadMs", "tellMs"]), { rapLeadMs: 1500, tellMs: 10000 });
   assert.deepEqual(Object.keys(after).filter((key) => !(key in before)), ["plays"]);
   assert.ok(JSON.stringify(after).length - JSON.stringify(before).length < 100, "인사에 한 번 더해지는 100바이트 미만");

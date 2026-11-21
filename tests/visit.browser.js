@@ -2280,6 +2280,25 @@ try {
     await toastSays(a, "줄에서 나가려면 X를 누르세요.");
     const after = (await state(a)).pose;
     assert.ok(Math.hypot(after.x - still.x, after.z - still.z) < 0.05, `줄에 선 손님은 걷는 키로 줄을 벗어나지 않는다 ${JSON.stringify({ still, after })}`);
+    // 어깨 톡톡: A taps C, right ahead. C turns round with a question mark while A looks away whistling, and the third browser sees it.
+    await pressOn(a, "body", c.guestId);
+    await until(a, (id) => window.__game.state.play.ring === id, c.guestId, { what: "바로 앞 손님을 고름" });
+    await a.locator("#ring-actions").getByRole("button", { name: "어깨 톡톡", exact: true }).click();
+    for (const page of [a, c, d]) {
+      const staged = await until(
+        page,
+        (id) => window.__game.state.play.staged.find((item) => item.play === "tap" && item.id === id),
+        a.guestId,
+        { what: `어깨 톡톡 (${page.label})` },
+      );
+      assert.deepEqual([staged.to, staged.notes.tapped, staged.notes.whistled], [c.guestId, c.guestId, a.guestId]);
+      const turned = staged.notes.turned ?? {};
+      assert.ok(Math.cos(turned[c.guestId]) > 0.5, `${page.label}: 앞사람이 뒤로 돌아본다 ${JSON.stringify(turned)}`);
+      assert.ok(Math.cos(turned[a.guestId] - Math.PI) < 0, `${page.label}: 톡톡 친 손님은 딴 데를 본다 ${JSON.stringify(turned)}`);
+    }
+    await toastSays(c, "누가 어깨를 톡톡 쳤어요. 뒤를 돌아봤지만…");
+    await game(a, () => window.__game.game.closeRing());
+    pass("어깨 톡톡: 줄에서 바로 앞 손님의 어깨를 치면, 그 손님은 물음표를 띄우며 돌아보고 친 손님은 딴 데를 보며 휘파람을 불고, 다른 브라우저도 봄");
     await act(c, "줄에서 나가기").waitFor();
     for (const page of [a, d]) await pillSays(page, "1번째 포장마차 · 8명 · 대기 2");
     await pillSays(c, "1번째 · 대기 2");
