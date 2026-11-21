@@ -321,3 +321,30 @@ test("서버: 혼자 들어온 사람의 포장마차에 단골이 오고, 그 �
   const { sockets, ...left } = rooms.stats();
   assert.deepEqual(left, { rooms: 0, guests: 0, regulars: 0 });
 });
+
+test("서버: 확인용 방(test-, ph, tv-)에는 혼자 들어와도 단골이 오지 않는다", async (t) => {
+  let clock = Date.UTC(2026, 10, 21, 13);
+  const server = createServer();
+  const rooms = attachRoom(server, { regulars: true, now: () => clock, rules: quiet });
+  t.after(() => {
+    rooms.shutdown();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/room?room=test-alone`);
+  let state = null;
+  ws.on("message", (raw) => {
+    const message = JSON.parse(raw);
+    if (message.type === "welcome" || message.type === "state") state = message.state;
+  });
+  await once(ws, "open");
+  ws.send(JSON.stringify({ type: "hello", name: "나", token: "regulars-test-token-0002" }));
+  for (let step = 0; step < 200; step += 1) {
+    clock += 500;
+    await sleep(5);
+  }
+  assert.equal(state?.guests.length, 1, "확인하러 온 손님 혼자");
+  assert.deepEqual(rooms.stats(), { rooms: 1, guests: 1, regulars: 0, sockets: 1 });
+  ws.close();
+});
