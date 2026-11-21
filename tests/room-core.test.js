@@ -405,19 +405,6 @@ test("단골 도장: 별 소식을 들은 손님의 모습에 ★이 붙고, 처
   assert.equal(c.guest("ho").look.star, true);
 });
 
-test("먹는 순간의 리듬: 분 한입과 후루룩은 한입 소식에 실려 모두에게 가고, 한입은 똑같이 센다", () => {
-  const c = cart();
-  c.serve("ha");
-  const [blown] = c.act("ha", "eat", { how: "blow" });
-  assert.equal(blown.how, "blow");
-  const [slurp] = c.act("ha", "eat", { how: "slurp" }, 2400);
-  assert.equal(slurp.how, "slurp");
-  const [plain] = c.act("ha", "eat", {}, 2400);
-  assert.equal("how" in plain, false, "그냥 한입에는 아무것도 붙지 않는다");
-  assert.deepEqual([blown, slurp, plain].map((event) => event.remaining), [4, 3, 2]);
-  assert.equal(c.act("ha", "eat", { how: "slurp" }, 100)[0].reason, "tooSoon", "후루룩도 2.4초를 기다린다");
-});
-
 const standingCases = {
   menu(c) {
     c.arrive("ha", 2);

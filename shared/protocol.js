@@ -10,9 +10,6 @@ import { readVisit } from "./visit.js";
 
 export { phrases, guestActions };
 
-/** How a bite was taken, besides a plain one: blown on first, or a big slurp in the sweet spot (src/ramen/heat.js). */
-export const biteHows = Object.freeze(["blow", "slurp"]);
-
 export const protocolVersion = 1;
 export const tickHz = 12;
 export const roomPath = "/room";
@@ -199,8 +196,6 @@ const parsers = {
       if (!dishIds.includes(raw.dish)) return bad("dish");
       msg.dish = raw.dish;
     }
-    // Only a known word: anything else is a plain bite, never a refusal.
-    if (raw.action === "eat" && biteHows.includes(raw.how)) msg.how = raw.how;
     return ok(msg);
   },
 
@@ -384,7 +379,6 @@ export const inputFor = {
     action: msg.action,
     stool: msg.stool,
     dish: msg.dish,
-    ...(msg.how ? { how: msg.how } : {}),
   }),
   say: (msg, id) =>
     msg.text === undefined

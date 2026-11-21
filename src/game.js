@@ -61,7 +61,6 @@ import {
 import { gazeToSteps, glances } from "./present/gaze.js";
 import { LIGHTS, SKY_FILL, VFX } from "./present/look.js";
 import { peopleIn } from "./present/tags.js";
-import { BLOW, FEEL, band, biteHow, blowsFirst, heat, steamOf } from "./ramen/heat.js";
 import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
 import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
 import { receiptEvent } from "./analytics.js";
@@ -209,16 +208,6 @@ export function createGame({
   const hidden = new Set();
   const events = [];
   const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
-  /**
-   * 먹는 순간의 리듬 (src/ramen/heat.js), as this page has it. `servedAt`: when
-   * each guest's bowl was set down, on the room's clock, from the `served` news
-   * (a page that came in on a served bowl does not know, and that bowl is
-   * neither hot nor sweet). `blown`: the seconds this guest has blown on their
-   * own bowl. `blow`: the blow a hot press is making, { since, puffAt } in
-   * seconds of `performance.now()`, or null. `space`: Space is held down.
-   * `pressed`: the pointer whose long press was already taken as a press.
-   */
-  const meal = { servedAt: new Map(), blown: 0, blow: null, space: false, pressed: null };
   /**
    * 단골 도장 (src/regular.js): this browser's record, and what it remembered
    * when the visit began (`memory`: visits with this one counted and the dish
@@ -626,7 +615,6 @@ export function createGame({
   function chewing(mine) {
     if (!mine) return false;
     return (
-      meal.blow !== null ||
       Boolean(actors.get(mine.id)?.eating) ||
       performance.now() - (local.biteSentAt ?? -Infinity) < BITE_ANSWER_MS
     );
@@ -710,64 +698,14 @@ export function createGame({
         hud.announce(BITE_WAITS[waits]);
         return false;
       }
-      const h = myHeat(mine);
-      if (!blowsFirst(h)) return sendBite(biteHow(h));
-      meal.blow = { since: performance.now() / 1000, puffAt: 0 };
-      hud.pop(FEEL.blow.text, FEEL.blow.tone);
-      audio.play("sigh", { volume: 0.5, rate: 1.35 });
-      return true;
+      local.biteSentAt = performance.now();
     }
-    if (["order", "again", "stand"].includes(id)) {
-      local.glance = null;
+    if (["order", "eat", "again", "stand"].includes(id)) {
+      if (id !== "eat") local.glance = null;
       client.act(id, payload);
       return true;
     }
     return false;
-  }
-
-  function sendBite(how) {
-    local.biteSentAt = performance.now();
-    client.act("eat", how ? { how } : {});
-    return true;
-  }
-
-  /** The heat of a seated guest's bowl (heat.js), null while it is not known or not being eaten. */
-  function bowlHeat(guest, blown = 0) {
-    const at = meal.servedAt.get(guest.id);
-    if (at === undefined || guest.visit.phase !== "served") return null;
-    return heat({ since: (serverNow() - at) / 1000, bites: fullBowl - guest.visit.remaining, blown });
-  }
-  const myHeat = (mine) => bowlHeat(mine, meal.blown);
-
-  /**
-   * Once a frame: a long press on the bowl in the close-up is a press to eat,
-   * as Space is; a blow lasts `BLOW.min` and as long after as Space or the press
-   * is held, then sends its bite; and every bowl's steam follows its heat.
-   */
-  function tickMeal(dt, mine) {
-    const eating = mine && SEATED(mine) && mine.visit.phase === "served";
-    if (!eating) meal.blow = null;
-    const press = eating && mode === "bowl" ? controls.pressing(BLOW.hold * 1000) : null;
-    if (press !== null && press !== meal.pressed) act("eat");
-    meal.pressed = press;
-    if (meal.blow) {
-      meal.blown += dt;
-      const age = performance.now() / 1000 - meal.blow.since;
-      if (age >= meal.blow.puffAt) {
-        bowls.get(mine.stool)?.puff?.(0.5);
-        meal.blow.puffAt = age + 0.4;
-      }
-      const held = meal.space || controls.pressing(0) !== null;
-      if (!held && age >= BLOW.min) {
-        meal.blow = null;
-        const waits = biteWaits({ now: serverNow(), asking: play.asking, pairUntil: play.pairUntil });
-        if (waits) hud.toast(BITE_WAITS[waits]);
-        else sendBite(biteHow(myHeat(mine), true));
-      }
-    }
-    for (const guest of snapshot?.guests ?? [])
-      if (SEATED(guest))
-        bowls.get(guest.stool)?.setHeat?.(steamOf(guest.id === mine?.id ? myHeat(guest) : bowlHeat(guest)));
   }
 
   /** What this guest and the room look like to the play table right now (play/emote.js `allowed`). */
@@ -940,15 +878,6 @@ export function createGame({
     },
     isTyping: hud.isTyping,
   });
-  /** Space held down keeps a blow going (heat.js); the bar's own key handler takes the press itself. */
-  const onSpace = (event) => {
-    if (event.code !== "Space") return;
-    meal.space = event.type === "keydown" && !hud.isTyping?.();
-  };
-  const offSpace = () => (meal.space = false);
-  window.addEventListener("keydown", onSpace);
-  window.addEventListener("keyup", onSpace);
-  window.addEventListener("blur", offSpace);
 
   function onState(state) {
     const first = !joined;
@@ -1471,14 +1400,7 @@ export function createGame({
     if (event.kind === "bite") {
       const timing = event.sip ? BITE_TIMING.sip : BITE_TIMING.eat;
       const at = mine || !actor ? null : actor.headPosition(new THREE.Vector3());
-      audio.bite({ at, sip: Boolean(event.sip), timing, how: event.how ?? null });
-      if (mine && event.how === "slurp") hud.pop(FEEL.slurp.text, FEEL.slurp.tone);
-    }
-    if (event.kind === "served") meal.servedAt.set(event.id, event.t);
-    if (["sat", "stood", "left"].includes(event.kind)) meal.servedAt.delete(event.id);
-    if (event.kind === "served" && mine) {
-      meal.blown = 0;
-      meal.blow = null;
+      audio.bite({ at, sip: Boolean(event.sip), timing });
     }
     if (event.kind === "sat" && mine && !regular.greeted && regular.memory) {
       regular.greeted = true;
@@ -1778,7 +1700,6 @@ export function createGame({
       eating: Boolean(mine && actors.get(mine.id)?.eating),
       sky: fireworks.skyward,
     });
-    tickMeal(dt, mine);
     const headGap = camera.position.distanceTo(sceneView.head);
     const moving = director.blending || director.mode !== mode;
     const firstPerson = FIRST_PERSON[mode]
@@ -2040,8 +1961,6 @@ export function createGame({
           autoWalking: loco.routing,
           touch,
           eating: chewing(mine),
-          heat: mine?.visit.phase === "served" ? band(myHeat(mine)) : null,
-          blowing: meal.blow !== null,
           glance: local.glance,
           neighbours: others,
           moreSides: Boolean(
@@ -2222,12 +2141,6 @@ export function createGame({
     get regular() {
       return regular.record;
     },
-    /** 먹는 순간의 리듬 of this guest's own bowl: its heat, band and whether a blow is on. */
-    get meal() {
-      const mine = me();
-      const h = mine ? myHeat(mine) : null;
-      return { heat: h, band: band(h), blowing: meal.blow !== null, blown: meal.blown };
-    },
     serverNow,
     /** The sky as it is shown now, with what is falling against the tier's particle budget. */
     get sky() {
@@ -2243,9 +2156,6 @@ export function createGame({
       document.removeEventListener("visibilitychange", onVisible);
       camera.remove(cameraSip);
       controls.dispose();
-      window.removeEventListener("keydown", onSpace);
-      window.removeEventListener("keyup", onSpace);
-      window.removeEventListener("blur", offSpace);
       mounted?.dispose();
       festival.dispose();
       fireworks.dispose();

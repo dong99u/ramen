@@ -568,7 +568,6 @@ const guestActs = {
         ...order(guest),
         remaining,
         sip: remaining === 0,
-        ...(input.how ? { how: input.how } : {}),
       });
       if (remaining === 0) {
         // 맛집 후기: the bowls this guest emptied at this cart, and the last of them, for the badge of a review.

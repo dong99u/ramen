@@ -234,17 +234,6 @@ test("단골 도장: 꽉 찬 카드의 ★은 모습에 실리고, 별 소식은
   assert.deepEqual(inputFor.star(accepted(toServer.star()), "g1"), { type: "star", id: "g1" });
 });
 
-test("먹는 순간의 리듬: 한입은 '불고'와 '후루룩'만 싣고, 모르는 말은 그냥 한입이 된다", () => {
-  for (const how of ["blow", "slurp"]) {
-    assert.deepEqual(accepted({ type: "act", action: "eat", how }), { type: "act", action: "eat", how });
-    assert.equal(inputFor.act(accepted(toServer.act("eat", { how })), "g1").how, how);
-  }
-  for (const how of [undefined, "", "burp", 1, ["slurp"], "__proto__"])
-    assert.deepEqual(accepted({ type: "act", action: "eat", how }), { type: "act", action: "eat" });
-  assert.deepEqual(accepted({ type: "act", action: "order", how: "slurp" }), { type: "act", action: "order" });
-  assert.equal("how" in inputFor.act(accepted({ type: "act", action: "eat" }), "g1"), false);
-});
-
 test("포장마차 고르기: 번호나 '새로 열기'만 받고, 방 코드는 실려 와도 읽지 않는다", () => {
   for (const cart of [1, 2, 17, limits.cartNumber])
     assert.deepEqual(accepted({ type: "go", cart }), { type: "go", open: false, cart });
