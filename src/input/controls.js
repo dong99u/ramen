@@ -197,11 +197,6 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
       }
       return { x, z, run: stickVector.run || (keyed && shift) };
     },
-    /** The id of the pointer held on the scene for `ms` or longer without dragging, else null: a long press. */
-    pressing(ms) {
-      if (!pointer || pointer.dragged || performance.now() - pointer.time < ms) return null;
-      return pointer.id;
-    },
     takeLook() {
       const out = { dx: look.dx, dy: look.dy };
       look.dx = look.dy = 0;
