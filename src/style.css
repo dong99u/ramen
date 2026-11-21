@@ -167,16 +167,12 @@ select {
   background: #8d93a6;
   box-shadow: none;
 }
-/* the pill is the button that opens the cart sheet */
-button.pill {
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-button.pill:hover:not(:disabled),
-button.pill[aria-expanded="true"] {
+/* the 서버 button beside the pill opens the cart sheet */
+#servers-open[aria-expanded="true"] {
   border-color: rgba(255, 178, 103, 0.7);
 }
-button.pill:disabled {
+#servers-open:disabled {
+  opacity: 0.5;
   cursor: default;
 }
 /* one paper lantern per cart of this chain: brighter the fuller the cart, this cart's larger */
@@ -467,10 +463,86 @@ button.pill:disabled {
   cursor: default;
   box-shadow: none;
 }
+/* the start button while the alley loads: it fills as the bytes come in */
+#enter.loading {
+  filter: none;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(
+    90deg,
+    rgba(233, 118, 58, 0.55) var(--loaded, 0%),
+    rgba(255, 255, 255, 0.08) var(--loaded, 0%)
+  );
+}
+#enter.loading .icon {
+  display: none;
+}
 .fine {
   color: var(--ink-soft);
   font-size: 12px;
   text-align: center;
+}
+/* 서버 고르기 on the start card: one row per cart, the picked one lit */
+.servers {
+  display: grid;
+  gap: 6px;
+}
+.server {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  cursor: pointer;
+}
+.server input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.server b {
+  font-weight: 700;
+}
+.server span {
+  color: var(--ink-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.server small {
+  font-size: 12px;
+  color: #ffd9ad;
+  white-space: nowrap;
+}
+.server:has(input:checked) {
+  border-color: var(--warm);
+  background: rgba(255, 178, 103, 0.16);
+}
+.server:has(input:focus-visible) {
+  outline: 2px solid var(--warm);
+  outline-offset: 2px;
+}
+.server.full {
+  opacity: 0.5;
+  cursor: default;
+}
+.server.full small {
+  color: var(--ink-soft);
+}
+.servers-note {
+  color: #ffd9ad;
+  font-size: 12px;
+}
+.servers-note:empty {
+  display: none;
 }
 
 /* action bar */
@@ -1473,7 +1545,7 @@ button.said:hover,
     gap: 4px;
   }
   /* a pill too long for the row is cut short inside itself and pushes no button off the screen */
-  button.pill {
+  .pill {
     flex-shrink: 1;
     min-width: 0;
   }

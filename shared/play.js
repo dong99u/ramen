@@ -116,6 +116,13 @@ const someoneWaits = (room) => room.waiting.some((id) => !room.guests.get(id).go
 const inLine = (cart, id) =>
   (cart.waiting ?? []).includes(id) || (cart.held ?? []).some((hold) => hold?.id === id);
 
+/** The guest right ahead of this one in the line, or null. Reads the room, and a snapshot on a page. */
+const justAhead = (cart, id) => {
+  const waiting = cart.waiting ?? [];
+  const place = waiting.indexOf(id);
+  return place > 0 ? waiting[place - 1] : null;
+};
+
 /** 재촉하기: what a guest in the line may shout at one on a stool. The heckler picks one by its number. */
 export const heckleLines = Object.freeze([
   "빨리 먹고 나와!!!",
@@ -209,6 +216,19 @@ const ladleKinds = {
       }
       return { line: pick };
     },
+  },
+  /**
+   * 어깨 톡톡: from the line, at the shoulder of the guest right ahead in it. They
+   * turn round; the one who did it looks away. It changes nothing in the room.
+   */
+  tap: {
+    who: "standing",
+    target: { guest: true, who: "standing" },
+    prank: true,
+    cooldownMs: 4000,
+    perMinute: 6,
+    needs: ({ actor, target, cart }) =>
+      !inLine(cart, actor.id) ? "line" : justAhead(cart, actor.id) === target?.id ? null : "ahead",
   },
   /** 의자 흔들기: from behind a seated guest. It costs them nothing. */
   shake: {
@@ -407,6 +427,8 @@ export function whyNot(
     return { reason: "pick" };
   const aim = rule.target;
   if (aim?.place) {
+    // A guest who keeps a place in the line stays in it: the alley's things are for the guests who walk.
+    if (inLine(cart ?? {}, actor.id)) return { reason: "queued" };
     const at =
       typeof aim.place === "function"
         ? aim.place(now, rules ?? {})
