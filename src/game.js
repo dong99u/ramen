@@ -351,6 +351,7 @@ export function createGame({
     client: () => client,
     play: (kind) => doPlay(kind),
     serverNow,
+    sound: (key, how) => audio.play(key, { priority: 3, ...how }),
   });
   const guestsNow = () =>
     local.started ? (snapshot?.guests ?? []) : previewGuest ? [previewGuest] : [];
