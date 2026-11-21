@@ -6,6 +6,7 @@
  * datacenter scanners that open every new address leave before that, so they
  * never become visitors. What happened before then waits and goes after.
  */
+import { isCheckRoom } from "../shared/carts.js";
 
 const KEY = "phc_tPFaFd9kqHzzY4pFpn2YZXJjZvLK6xqKQYFte7586DyX";
 const HOST = "https://us.i.posthog.com";
@@ -196,7 +197,7 @@ export function createBootNote({ store, now = Date.now }) {
 export function isTeam({ search, store }) {
   const params = new URLSearchParams(search);
   const asked = params.get("team");
-  const checking = asked !== "0" && (params.has("track") || /^(ph|tv-|test-)/.test(params.get("room") ?? ""));
+  const checking = asked !== "0" && (params.has("track") || isCheckRoom(params.get("room")));
   try {
     const storage = store();
     if (asked === "1" || checking) storage.setItem(TEAM_KEY, "1");

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
-import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, publicNumber } from "./shared/carts.js";
+import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, isCheckRoom, publicNumber } from "./shared/carts.js";
 import { createRegulars } from "./regulars.js";
 import {
   createRoom,
@@ -206,6 +206,7 @@ export function attachRoom(server, options = {}) {
       alleyText: null,
       awayAt: -Infinity,
       awayBowlAt: -Infinity,
+      checking: isCheckRoom(root),
     };
     halls.set(code, hall);
     link(hall, root, n);
@@ -811,7 +812,8 @@ export function attachRoom(server, options = {}) {
     for (const hall of halls.values()) {
       // What the regulars do in a turn goes out with the turn: one snapshot, not one for each step they take.
       const events = [];
-      crew?.tick(hall.core, (input) => events.push(...reduce(hall.core, input, config.now())), config.now());
+      if (!hall.checking)
+        crew?.tick(hall.core, (input) => events.push(...reduce(hall.core, input, config.now())), config.now());
       events.push(...reduce(hall.core, { type: "tick" }, config.now()));
       publishState(hall);
       publishEvents(hall, events);

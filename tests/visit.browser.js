@@ -521,7 +521,7 @@ async function everyoneSees(what, fn, arg) {
 async function ladleAndPranks() {
   const base = await startServer(LADLE_RULES).address();
   assert.ok(base, "국자 서버 주소를 읽지 못했다");
-  const cart = "ladle-" + Math.random().toString(36).slice(2, 8);
+  const cart = "test-ladle-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
   const a = await openGuest("데스크톱 A (국자)", desktop, { address });
   const b = await openGuest("데스크톱 B (국자)", desktop, { address });
@@ -1101,7 +1101,7 @@ async function ladleAndPranks() {
 async function ladleInTheAlley() {
   const base = await startServer(JOIN_RULES).address();
   assert.ok(base, "국자와 골목 서버 주소를 읽지 못했다");
-  const cart = "join-" + Math.random().toString(36).slice(2, 8);
+  const cart = "test-join-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
   const a = await openGuest("데스크톱 A (만남)", desktop, { address });
   const b = await openGuest("데스크톱 B (만남)", desktop, { address });
@@ -1471,7 +1471,7 @@ const phone = {
 async function festivalRound() {
   const base = await startServer({ ...RULES, cookMs: 2500 }).address();
   assert.ok(base, "축제 서버 주소를 읽지 못했다");
-  const cart = "fest-" + Math.random().toString(36).slice(2, 8);
+  const cart = "test-fest-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
   const a = await openGuest("데스크톱 A (축제)", desktop, { address });
   const b = await openGuest("데스크톱 B (축제)", desktop, { address });
