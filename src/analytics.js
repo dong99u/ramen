@@ -37,6 +37,67 @@ export function wantsTracking({ search, hostname, prod, webdriver }) {
 }
 
 const TEAM_KEY = "ramen.team";
+const BOOT_KEY = "ramen.boot";
+
+/**
+ * The analytics event for the note an earlier load left behind, or null when
+ * there is none. A load writes its note as it starts and takes it away once
+ * the alley is up (or failed and said so), so a note still there is a load
+ * that never finished. iOS ends a page that runs out of memory without a
+ * word: such a load is neither `closed` (the page was left, pagehide) nor
+ * `hidden` (it went to the background) when it stopped.
+ */
+export function unfinishedLoad(note, now) {
+  if (!note || typeof note.at !== "number") return null;
+  return [
+    "load_unfinished",
+    {
+      ago_s: Math.max(0, Math.round((now - note.at) / 1000)),
+      lasted_ms: Math.max(0, Math.round((note.last ?? note.at) - note.at)),
+      progress: note.progress ?? 0,
+      hidden: Boolean(note.hidden),
+      closed: Boolean(note.closed),
+      phone: Boolean(note.phone),
+    },
+  ];
+}
+
+/**
+ * This load's note in `store` (localStorage): `begin` writes it and answers
+ * the event for the one before it, `update` adds what happened since,
+ * `finish` takes it away. A store that throws (private mode) keeps no note.
+ */
+export function createBootNote({ store, now = Date.now }) {
+  let note = null;
+  const save = () => {
+    try {
+      store().setItem(BOOT_KEY, JSON.stringify(note));
+    } catch {}
+  };
+  return {
+    begin(fields = {}) {
+      let before = null;
+      try {
+        before = JSON.parse(store().getItem(BOOT_KEY) ?? "null");
+      } catch {}
+      note = { at: now(), last: now(), progress: 0, ...fields };
+      save();
+      return unfinishedLoad(before, now());
+    },
+    update(fields) {
+      if (!note) return;
+      Object.assign(note, fields, { last: now() });
+      save();
+    },
+    finish() {
+      if (!note) return;
+      note = null;
+      try {
+        store().removeItem(BOOT_KEY);
+      } catch {}
+    },
+  };
+}
 
 /**
  * Whether this browser belongs to someone who builds the game. `?team=1` marks it
@@ -101,9 +162,37 @@ export function createAnalytics({ enabled, canvas = false, team = false }) {
     load,
     recordsCanvas: enabled && canvas,
 
-    loaded({ startedAt, tier, firstTier, phone, gl }) {
+    /**
+     * Follows this load with a note (`createBootNote`) and reports the last
+     * load if it never finished. `progress(fraction)` and `finish()` go to the note.
+     */
+    trackBoot({ store, phone }) {
+      const note = createBootNote({ store });
+      const before = note.begin({ phone });
+      if (before) capture(...before);
+      let shown = 0;
+      const onHidden = () => document.hidden && note.update({ hidden: true });
+      const onLeave = () => note.update({ closed: true });
+      document.addEventListener("visibilitychange", onHidden);
+      addEventListener("pagehide", onLeave);
+      return {
+        progress(fraction) {
+          const step = Math.floor(fraction * 10) / 10;
+          if (step > shown) note.update({ progress: (shown = step) });
+        },
+        finish() {
+          note.finish();
+          document.removeEventListener("visibilitychange", onHidden);
+          removeEventListener("pagehide", onLeave);
+        },
+      };
+    },
+
+    loaded({ startedAt, formAt, tier, firstTier, phone, gl }) {
       capture("alley_loaded", {
         load_ms: Math.round(performance.now() - startedAt),
+        form_ms: Math.round(formAt),
+        page_ms: Math.round(performance.now()),
         tier,
         first_tier: firstTier,
         phone,

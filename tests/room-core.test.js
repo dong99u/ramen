@@ -288,13 +288,14 @@ test("포장마차에서 멀리 떨어져서는 앉을 수 없다", () => {
   assert.deepEqual(c.view.stools, Array(6).fill(null));
 });
 
-test("포장마차는 열두 손님을 받고, 열세 번째 손님과 같은 아이디의 손님은 들어오지 못한다", () => {
+test("포장마차는 스물네 손님을 받고(의자 여섯, 줄 열다섯, 그 밖에 셋), 스물다섯 번째 손님과 같은 아이디의 손님은 들어오지 못한다", () => {
   const c = cart();
-  assert.equal(defaultRules.capacity, 12);
-  for (let n = 0; n < 12; n += 1) c.join("g" + n);
-  assert.equal(c.join("g12")[0].reason, "full");
+  assert.equal(defaultRules.capacity, 24);
+  assert.equal(defaultRules.lineMax, 15);
+  for (let n = 0; n < 24; n += 1) c.join("g" + n);
+  assert.equal(c.join("g24")[0].reason, "full");
   assert.equal(c.join("g0")[0].reason, "duplicate");
-  assert.equal(c.view.guests.length, 12);
+  assert.equal(c.view.guests.length, 24);
   assert.equal(cart({ capacity: 2 }).room.rules.capacity, 2, "정원은 규칙이다");
 });
 
@@ -825,65 +826,34 @@ test("적은 말은 세 줄까지 이어서, 그 뒤로는 1.5초에 한 줄, �
   );
 });
 
-test("한 주소에서 온 손님들의 말은 다 합쳐 손님 둘 몫까지만 들린다", () => {
-  const c = cart();
-  for (const id of ["a", "b", "c", "d", "far", "unknown"]) c.join(id);
-  const { lineMs, lineBurst, lineCrowd } = defaultRules;
-  assert.deepEqual([lineMs, lineBurst, lineCrowd], [1500, 3, 2]);
-  const gang = "203.0.113.7";
-  const table = [
-    // guest, where the server says they connect from, ms since the say before, said how, heard, ms to wait, why
-    ["a", gang, 0, "text", true, 0, "첫 손님의 세 줄"],
-    ["a", gang, 0, "text", true, 0],
-    ["a", gang, 0, "text", true, 0],
-    ["a", gang, 0, "text", false, 1500, "넷째 줄은 손님 자신의 한도에 걸린다"],
-    ["b", gang, 0, "text", true, 0, "같은 주소의 둘째 손님도 세 줄"],
-    ["b", gang, 0, "text", true, 0],
-    ["b", gang, 0, "text", true, 0, "여기까지가 손님 둘 몫"],
-    ["c", gang, 0, "text", false, 750, "셋째 손님은 제 여유가 남았어도 주소의 몫이 비어 기다린다"],
-    ["c", gang, 0, "phrase", false, 750, "인사말도 같은 몫에서 나간다"],
-    ["far", "198.51.100.4", 0, "text", true, 0, "다른 주소의 손님은 그대로 말한다"],
-    ["unknown", null, 0, "text", true, 0, "주소를 모르는 손님은 제 한도만 따른다"],
-    ["unknown", undefined, 0, "phrase", true, 0],
-    ["c", gang, 749, "text", false, 1, "주소의 몫은 손님 둘의 빠르기로 다시 찬다"],
-    ["c", gang, 1, "text", true, 0],
-    ["d", gang, 0, "phrase", false, 750],
-    ["d", gang, 750, "phrase", true, 0, "기다리면 인사말도 나간다"],
-    ["c", gang, 0, "text", false, 750, "재촉해도 제 여유는 줄지 않는다"],
-    ["c", gang, 750, "text", true, 0],
-    ["c", gang, 750, "text", true, 0],
-    ["c", gang, 60000, "text", true, 0, "한참 쉬면 주소의 몫도 다 찬다"],
-    ["d", gang, 0, "text", true, 0],
-    ["d", gang, 0, "text", true, 0],
-    ["d", gang, 0, "text", true, 0],
-    ["b", gang, 0, "text", true, 0],
-    ["b", gang, 0, "text", true, 0, "다 차도 손님 둘 몫인 여섯 줄"],
-    ["b", gang, 0, "text", false, 750],
-  ];
-  for (const [id, from, gap, how, heard, wait, why = ""] of table) {
-    const said = how === "text" ? { text: "말" } : { phrase: 0 };
-    const [event, ...rest] = c.feed({ type: "say", id, from, ...said }, gap);
-    const row = `${id} ${how} +${gap} ${why}`;
-    assert.deepEqual(rest, [], row);
-    if (heard) assert.deepEqual([event.kind, event.id], ["said", id], row);
-    else
-      assert.deepEqual(
-        event,
-        {
-          kind: "refused",
-          id,
-          t: c.now,
-          only: id,
-          action: how === "text" ? "line" : "say",
-          reason: "tooSoon",
-          wait,
-        },
-        row,
-      );
-  }
-  assert.ok(!JSON.stringify([c.view, trace(c.room)]).includes(gang), "주소는 스냅숏에도 기억에도 남지 않는다");
+test("같은 주소에서 온 손님들도 말의 한도는 저마다 따로다: 한 캠퍼스가 한 주소로 들어온다", () => {
+  const c = cart({ capacity: 60 });
+  const crowd = Array.from({ length: 40 }, (_, n) => "c" + n);
+  for (const id of crowd) c.join(id);
+  assert.equal(defaultRules.lineCrowd, undefined, "주소별 몫은 없다");
+  for (const id of crowd)
+    for (let n = 0; n < 3; n += 1)
+      assert.equal(c.feed({ type: "say", id, from: "203.0.113.7", text: "말" })[0].kind, "said", id + " " + n);
+  assert.equal(c.feed({ type: "say", id: "c0", text: "말" })[0].reason, "tooSoon", "넷째 줄은 손님 자신의 한도에 걸린다");
+  for (const id of crowd) assert.equal(c.feed({ type: "say", id, phrase: 0 })[0].kind, "said", "인사말도 저마다 센다");
 });
 
+test("나갔다 같은 id로 다시 들어온 손님은 쓰던 말의 한도를 그대로 이어받는다", () => {
+  const c = cart();
+  c.join("ha");
+  for (let n = 0; n < 3; n += 1) c.feed({ type: "say", id: "ha", text: "말" });
+  c.feed({ type: "leave", id: "ha" });
+  c.join("ha");
+  assert.deepEqual(
+    pickKeys(c.feed({ type: "say", id: "ha", text: "또" })[0], "kind", "reason"),
+    { kind: "refused", reason: "tooSoon" },
+  );
+  c.join("du");
+  assert.equal(c.feed({ type: "say", id: "du", text: "처음" })[0].kind, "said");
+  assert.ok(!JSON.stringify([c.view, trace(c.room)]).includes("lineCredit"), "한도는 스냅숏에도 기억에도 남지 않는다");
+});
+
+const pickKeys = (object, ...keys) => Object.fromEntries(keys.map((key) => [key, object?.[key]]));
 test("끊겼다 돌아온 손님은 먹던 그릇과 자리를 그대로 이어받는다", () => {
   const c = cart();
   c.arrive("other", 2);
@@ -2166,38 +2136,13 @@ test("한 그릇 더: 기다리는 손님이 있는 동안에는 거절된다", 
   assert.equal(c.guest("s").visit.phase, "menu");
 });
 
-const addressRows = [
-  ["같은 주소에서 셋까지는 줄을 선다", ["a", "a"], "a", null],
-  ["같은 주소의 네 번째 손님은 줄을 서지 못한다", ["a", "a", "a"], "a", "address"],
-  ["다른 주소의 손님은 그대로 줄을 선다", ["a", "a", "a"], "b", null],
-  ["주소를 모르는 손님은 세지 않는다", [null, null, null, null], null, null],
-  ["주소를 모르는 손님이 많아도 아는 주소는 따로 센다", [null, null, null, "a"], "a", null],
-];
-
-for (const [name, inLine, from, reason] of addressRows) {
-  test("줄: 한 주소에 세 자리 · " + name, () => {
-    const ids = inLine.map((_, n) => "w" + n);
-    const c = fullCart(patient, [...ids, "last"]);
-    inLine.forEach((address, n) => c.act(ids[n], "wait", { from: address ?? undefined }));
-    const [event] = c.act("last", "wait", { from: from ?? undefined });
-    assert.deepEqual(
-      event,
-      reason
-        ? refusal(c, "last", "wait", reason)
-        : { kind: "waited", id: "last", t: c.now, place: inLine.length + 1 },
-    );
-  });
-}
-
-test("줄: 한 주소에 세 자리 · 불린 손님도 자리로 세고, 한 손님이 나가면 다시 설 수 있다", () => {
-  const c = fullCart(patient, ["w0", "w1", "w2", "last"]);
-  for (const id of ["w0", "w1", "w2"]) c.act(id, "wait", { from: "a" });
-  c.act("g0", "stand");
-  assert.deepEqual(lineOf(c), { waiting: ["w1", "w2"], held: [[0, "w0"]] });
-  assert.equal(c.act("last", "wait", { from: "a" })[0].reason, "address");
-  c.act("w0", "sit");
-  assert.equal(c.act("last", "wait", { from: "a" })[0].place, 3);
-  assert.equal(defaultRules.waitPerAddress, 3);
+test("줄: 같은 주소에서 온 손님 여럿도 저마다 한 자리씩 줄을 선다", () => {
+  const ids = ["w0", "w1", "w2", "w3", "w4", "w5"];
+  const c = fullCart(patient, ids);
+  ids.forEach((id, n) =>
+    assert.deepEqual(c.act(id, "wait", { from: "203.0.113.7" }), [{ kind: "waited", id, t: c.now, place: n + 1 }]),
+  );
+  assert.equal(defaultRules.waitPerAddress, undefined, "주소별 자리 수는 없다");
   assert.ok(!JSON.stringify(c.view).includes('"from"'), "주소는 방 밖으로 나가지 않는다");
 });
 
