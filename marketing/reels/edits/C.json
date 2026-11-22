@@ -1,0 +1,88 @@
+{
+  "name": "C",
+  "clips": [
+    {
+      "src": "marketing/clips/hf/C5-snow.mp4",
+      "from": 2.0,
+      "len": 3.0
+    },
+    {
+      "src": "marketing/clips/hf/B5-pair.mp4",
+      "from": 0.0,
+      "len": 3.6
+    },
+    {
+      "src": "marketing/clips/hf/C4-miso.mp4",
+      "from": 0.5,
+      "len": 2.2
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.45
+    },
+    {
+      "src": "public/audio/music-minamo.mp3",
+      "volume": 0.6,
+      "from": 0,
+      "fade_in": 0.1,
+      "fade_out": 1.5
+    }
+  ],
+  "sfx": [],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 3.0,
+        "style": "hook",
+        "text": "골목 끝 라멘 포장마차에\\N방금 눈이 오기 시작함"
+      },
+      {
+        "start": 3.0,
+        "end": 4.8,
+        "style": "note",
+        "text": "옆자리는 모르는 사람"
+      },
+      {
+        "start": 4.8,
+        "end": 6.6,
+        "style": "note",
+        "text": "근데 지금 같이 접속한\\N진짜 사람"
+      },
+      {
+        "start": 6.6,
+        "end": 8.8,
+        "style": "end",
+        "text": "12분마다 비, 진눈깨비, 눈\\N{\\fs56}브라우저에서 바로 · bambiramen.com"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 3.0,
+        "style": "hook",
+        "text": "It just started snowing\\Nat the ramen cart down the alley"
+      },
+      {
+        "start": 3.0,
+        "end": 4.8,
+        "style": "note",
+        "text": "A stranger on the next stool"
+      },
+      {
+        "start": 4.8,
+        "end": 6.6,
+        "style": "note",
+        "text": "who is a real person,\\Nplaying right now"
+      },
+      {
+        "start": 6.6,
+        "end": 8.8,
+        "style": "end",
+        "text": "Rain, sleet, snow every 12 minutes\\N{\\fs56}Play in your browser · bambiramen.com"
+      }
+    ]
+  }
+}

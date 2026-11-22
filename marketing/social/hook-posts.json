@@ -1,0 +1,30 @@
+{
+  "formula": "~해서 ~게임 만들었습니다 + 반전 한 줄 (X는 습니다체, Threads는 음슴체)",
+  "A": {
+    "x1": "라면 먹고 싶어서 라멘 게임 만들었습니다\n근데 40초 안에 안 먹으면 사장님이 때림",
+    "en": "Wanted ramen, so we made a ramen game. Don't eat it in 40 seconds and the owner hits you.",
+    "alts": [
+      "한국인이면 라멘 40초 안에 먹을 수 있잖아요",
+      "식기 전에 안 먹으면 맞는 포장마차 게임 만들었습니다. 사장님 성격은 제가 만든 거 아님 (제가 만듦)",
+      "라멘 40초 안 먹고 버티면 생기는 일"
+    ]
+  },
+  "B": {
+    "x1": "친구 차슈 뺏어 먹고 싶어서 라멘 게임에 도둑질 기능 넣었습니다\n걸리면 맞음",
+    "en": "Wanted to steal my friend's chashu, so we added it to the game. Get caught, get bonked.",
+    "alts": [
+      "우정 파괴 기능 넣었습니다: 옆자리 친구 차슈 훔치기",
+      "토핑 도둑 신고 기능 있는 라멘 게임. 실제 포장마차보다 정의로움",
+      "친구 라멘에서 차슈 훔쳐 먹는 게임. 걸리면 친구가 사장님한테 이름"
+    ]
+  },
+  "C": {
+    "x1": "혼밥하기 싫어서 모르는 사람이랑 라멘 먹는 게임 만들었습니다\n옆자리 사람 진짜 사람임",
+    "en": "Didn't want to eat alone, so we made a game where strangers eat ramen next to you.",
+    "alts": [
+      "퇴근길 비 오는 날 포장마차 감성, 브라우저에서 됩니다",
+      "모르는 사람 옆에서 라멘 먹는 게임인데 이상하게 편안함",
+      "날씨를 서버에서 안 보내고 시계로 계산했더니 포장마차 전부에 같은 눈이 옴"
+    ]
+  }
+}

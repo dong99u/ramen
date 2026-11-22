@@ -1,0 +1,106 @@
+{
+  "name": "B",
+  "clips": [
+    {
+      "src": "marketing/clips/game/thief-rapped.mp4",
+      "from": 3.6,
+      "len": 2.6
+    },
+    {
+      "src": "marketing/clips/hf/B2-snatch.mp4",
+      "from": 1.3,
+      "len": 2.2
+    },
+    {
+      "src": "marketing/clips/game-phone/steal-tell-prompt.mp4",
+      "from": 0.7,
+      "len": 2.3
+    },
+    {
+      "src": "marketing/clips/hf/B5-pair.mp4",
+      "from": 1.0,
+      "len": 2.2
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.3
+    },
+    {
+      "src": "public/audio/music-hanagoyomi.mp3",
+      "volume": 0.6,
+      "from": 0,
+      "fade_in": 0.1,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [
+    {
+      "src": "public/audio/owner-hands-off.mp3",
+      "at": 0.0
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 0.7
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 1.1
+    }
+  ],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 2.6,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1100)}친구 차슈 몰래 뺏어 먹었다가\\N사장님한테 국자로 맞음"
+      },
+      {
+        "start": 2.6,
+        "end": 4.8,
+        "style": "note",
+        "text": "10초 전"
+      },
+      {
+        "start": 5.0,
+        "end": 7.1,
+        "style": "callout",
+        "text": "친구 화면에 뜬 것 ↓"
+      },
+      {
+        "start": 7.1,
+        "end": 9.3,
+        "style": "end",
+        "text": "같이 갈 친구 태그\\N{\\fs56}브라우저에서 바로 · bambiramen.com"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 2.6,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1100)}Stole my friend's chashu.\\NThe owner saw."
+      },
+      {
+        "start": 2.6,
+        "end": 4.8,
+        "style": "note",
+        "text": "10 seconds earlier"
+      },
+      {
+        "start": 5.0,
+        "end": 7.1,
+        "style": "callout",
+        "text": "What popped up on her screen ↓"
+      },
+      {
+        "start": 7.1,
+        "end": 9.3,
+        "style": "end",
+        "text": "Tag the friend you'd rob\\N{\\fs56}Play in your browser · bambiramen.com"
+      }
+    ]
+  }
+}

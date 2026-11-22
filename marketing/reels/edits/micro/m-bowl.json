@@ -1,0 +1,41 @@
+{
+  "name": "m-bowl",
+  "clips": [
+    {
+      "src": "marketing/clips/hf/A1-bowl.mp4",
+      "from": 0.0,
+      "len": 5.0
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.4
+    },
+    {
+      "src": "public/audio/music-hanadoki.mp3",
+      "volume": 0.55,
+      "fade_in": 0.4,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 5.0,
+        "style": "hook",
+        "text": "추운 날\\N라멘 한 그릇 어떠세요?"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 5.0,
+        "style": "hook",
+        "text": "Cold night.\\NRamen?"
+      }
+    ]
+  }
+}

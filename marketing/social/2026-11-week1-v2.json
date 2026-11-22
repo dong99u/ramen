@@ -1,0 +1,78 @@
+{"superseded": "Unused early drafts. They wrongly say the cart has twelve stools (it seats six; twelve guests fit per cart). Do not post.", "drafts": [
+  {
+    "slot": 1,
+    "day": "2026-11-21 (Sat) evening",
+    "angle": "ScreenshotSaturday: the owner's ladle",
+    "needs": "ladle and heckle deploy (expected 12:00-13:00)",
+    "media": "clip: bowl served, waiting, the owner walks over and bonks twice, 8-15s",
+    "ko": [
+      "라멘을 받고 40초 동안 한 입도 안 먹으면, 사장님이 와서 \"식기 전에 얼른 드세요!\" 하고 국자로 머리를 두 번 칩니다. 비 오는 겨울밤 골목 끝 포장마차에 찾아가는 웹 게임이에요. #ScreenshotSaturday #인디게임",
+      "브라우저에서 바로, 폰으로도 들어와요.\nhttps://bambiramen.com"
+    ],
+    "en": [
+      "In my ramen cart game, if you leave your bowl untouched for 40 seconds, the owner walks over, says \"Eat it before it gets cold!\" and bonks you on the head with a ladle. Twice. #ScreenshotSaturday #indiedev",
+      "Plays in the browser, phones too, nothing to install.\nhttps://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 2,
+    "day": "2026-11-23 (Mon)",
+    "angle": "Topping theft and telling the owner",
+    "needs": "ladle and heckle deploy",
+    "media": "clip: steal a topping, victim taps tell the owner, thief gets bonked",
+    "ko": [
+      "옆자리 손님 그릇에서 토핑 한 조각을 뺏어 먹을 수 있어요. 뺏긴 쪽에는 10초 동안 \"사장님한테 이르기\" 버튼이 뜨고, 이르면 사장님이 \"남의 그릇에 손대면 안 돼요!\" 하며 도둑 머리를 국자로 칩니다. 도망가도 다시 앉으면 맞아요.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "You can steal a topping from the bowl next to yours. The victim gets 10 seconds to tell the owner, and if they do, the owner bonks the thief with a ladle. Leaving doesn't save you: you get it the next time you sit down at that cart.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 3,
+    "day": "2026-11-25 (Wed)",
+    "angle": "Twelve stools, a line in the rain, heckling",
+    "needs": "ladle and heckle deploy",
+    "media": "clip: a guest in line shakes a fist, the seated guest sweats",
+    "ko": [
+      "포장마차 의자는 열두 개고, 다 차면 비를 맞으며 줄을 섭니다. 줄에서는 앉은 손님에게 \"빨리 먹고 나와!!!\"를 외칠 수 있는데, 1분에 세 번 넘게 외치면 사장님이 \"줄에서 떠들지 마세요!\" 하고 혼냅니다.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "The cart has twelve stools. When they're full you queue in the rain, and from the line you can yell \"Hurry up and get out!!!\" at whoever is still eating. Do it three times in a minute and the owner tells you to keep it down.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 4,
+    "day": "2026-11-27 (Fri)",
+    "angle": "The alley: hot can, cheers on the bench, the cat",
+    "needs": "alley props deploy (expected 14:00-15:00)",
+    "media": "clip: hot can from the vending machine, two guests clink on the bench, pet the cat",
+    "ko": [
+      "골목 자판기에서 따뜻한 캔을 뽑아 벤치에 나란히 앉아 건배할 수 있어요. 골목 고양이는 2분 30초마다 자리를 옮기고, 다가가면 고개를 돌려 쳐다보고, 쓰다듬으면 가르랑거립니다. 줄을 서 있어도 벤치에 앉으면 순서는 그대로예요.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "While you wait for a stool, you can get a hot can from the alley vending machine and clink cans with someone on the bench. Your place in line stays put. The alley cat moves every two and a half minutes, turns to look at you, and purrs when you pet it.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 5,
+    "day": "2026-11-28 (Sat)",
+    "angle": "Same sky for everyone, invite a friend",
+    "needs": "already on main (weather, invite link)",
+    "media": "photo-mode shot of two guests in snow at the cart",
+    "ko": [
+      "밤비 라멘의 날씨는 12분마다 비, 진눈깨비, 눈으로 바뀌고 어느 포장마차에서나 같은 순간에 같은 날씨예요. 초대 링크를 보내면 친구와 같은 포장마차에 나란히 앉아 눈 오는 걸 볼 수 있어요. #ScreenshotSaturday",
+      "폰에서도 설치 없이 들어와요.\nhttps://bambiramen.com"
+    ],
+    "en": [
+      "The weather in Bambi Ramen turns from rain to sleet to snow every 12 minutes, and every cart in the alley sees the same sky at the same moment. Send a friend your room link and you can watch the snow pile up on the roof together. #ScreenshotSaturday",
+      "Works on phones too, nothing to install.\nhttps://bambiramen.com"
+    ]
+  }
+]
+}

@@ -1,0 +1,73 @@
+{"superseded": "Unused early drafts. They wrongly say the cart has twelve stools (it seats six; twelve guests fit per cart). Do not post.", "drafts": [
+  {
+    "slot": 1,
+    "day": "2026-11-21 (Sat)",
+    "angle": "ScreenshotSaturday: what the game is, in one picture",
+    "media": "marketing/bambi-ramen-poster.png",
+    "ko": [
+      "비 오는 겨울밤, 골목 끝 라멘 포장마차에 찾아가는 웹 게임을 만들고 있어요. 나무 메뉴판에서 라멘을 골라 다섯 입에 비우고, 같은 방에 들어온 사람들과 한 포장마차에 앉습니다. #ScreenshotSaturday #인디게임",
+      "브라우저에서 바로 들어올 수 있어요. 설치 없이, 폰으로도요.\nhttps://bambiramen.com"
+    ],
+    "en": [
+      "I'm making a browser game about a ramen cart at the end of a rainy alley on a winter night. You pick a bowl from a wooden menu, finish it in five bites, and sit at the same cart as everyone else in your room. #ScreenshotSaturday #indiedev",
+      "Plays in the browser, phones included, nothing to install.\nhttps://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 2,
+    "day": "2026-11-23 (Mon)",
+    "angle": "One specific mechanic: five bites",
+    "media": "short clip of eating (to record)",
+    "ko": [
+      "밤비 라멘의 라멘은 한 그릇에 딱 다섯 입이에요. 스페이스를 누를 때마다 한 입씩 먹고, 다 비우면 한 그릇 더 시키거나 옆자리 사람과 비 오는 골목을 구경하면 됩니다.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "Every bowl in Bambi Ramen is exactly five bites. Space takes one. When the bowl is empty you can order another, or stay on your stool and watch the rain with whoever sat down next to you.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 3,
+    "day": "2026-11-25 (Wed)",
+    "angle": "Multiplayer hook: twelve stools and a line in the rain",
+    "media": "screenshot of a full cart with a line",
+    "ko": [
+      "포장마차 의자는 열두 개예요. 다 차면 비를 맞으며 줄을 서고, 누군가 한 그릇을 비우고 일어나면 차례가 옵니다. 급하지 않으면 뒷사람에게 차례를 양보할 수도 있어요.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "The ramen cart in my game has twelve stools. When they're all taken you wait in line in the rain until someone finishes their bowl and gets up. If you're in no hurry, you can give your turn to the person behind you.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 4,
+    "day": "2026-11-27 (Fri)",
+    "angle": "Atmosphere details for the cozy crowd",
+    "media": "close-up of the owner and the CRT TV",
+    "ko": [
+      "포장마차에 앉으면 추운 공기에 입김이 나고, 사장님 뒤 브라운관 TV에서는 광고가 흘러나오고, 잔잔한 피아노가 끝까지 깔려요. 말은 안 해도 누가 옆에 있었으면 하는 밤을 생각하며 만들었어요.",
+      "https://bambiramen.com"
+    ],
+    "en": [
+      "Sitting at the cart, your breath fogs in the cold, an old CRT TV behind the owner plays ads, and quiet piano runs under the whole visit. I made it for nights when you want someone nearby without having to talk.",
+      "https://bambiramen.com"
+    ]
+  },
+  {
+    "slot": 5,
+    "day": "2026-11-28 (Sat)",
+    "angle": "Bring a friend: invite link, emotes, high-five",
+    "media": "clip of two guests high-fiving",
+    "ko": [
+      "초대 링크를 보내면 친구와 같은 포장마차에 나란히 앉을 수 있어요. 박수, 꾸벅 인사, 웃기, 손 비비기로 말없이 반응하고, 옆자리 손님에게 하이파이브를 청할 수도 있습니다. #ScreenshotSaturday",
+      "폰에서도 설치 없이 들어와요.\nhttps://bambiramen.com"
+    ],
+    "en": [
+      "Send a friend your room link and you sit side by side at the same ramen cart. You can clap, bow, laugh, or rub your hands without typing, and ask the guest next to you for a high-five. #ScreenshotSaturday",
+      "Works on phones too, nothing to install.\nhttps://bambiramen.com"
+    ]
+  }
+]
+}

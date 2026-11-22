@@ -1,0 +1,59 @@
+{
+  "name": "m-ladle",
+  "clips": [
+    {
+      "src": "marketing/clips/game/ladle-neighbour.mp4",
+      "from": 6.1,
+      "len": 1.4
+    },
+    {
+      "src": "marketing/clips/game/ladle-neighbour.mp4",
+      "from": 8.9,
+      "len": 2.6
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.4
+    },
+    {
+      "src": "public/audio/music-hanadoki.mp3",
+      "volume": 0.55,
+      "fade_in": 0.4,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [
+    {
+      "src": "public/audio/owner-eat-up.mp3",
+      "at": 0.15
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 2.0
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 2.35
+    }
+  ],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 4.0,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1100)}라멘 식게 두면\\N사장님이 직접 옴"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 4.0,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1100)}Let your ramen go cold\\Nand the owner comes for you"
+      }
+    ]
+  }
+}

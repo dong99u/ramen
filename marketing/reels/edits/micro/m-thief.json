@@ -1,0 +1,59 @@
+{
+  "name": "m-thief",
+  "clips": [
+    {
+      "src": "marketing/clips/game-phone/steal-tell-prompt.mp4",
+      "from": 0.7,
+      "len": 2.3
+    },
+    {
+      "src": "marketing/clips/game/thief-rapped.mp4",
+      "from": 3.6,
+      "len": 2.6
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.4
+    },
+    {
+      "src": "public/audio/music-hanagoyomi.mp3",
+      "volume": 0.55,
+      "fade_in": 0.4,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [
+    {
+      "src": "public/audio/owner-hands-off.mp3",
+      "at": 2.4
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 3.0
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 3.4
+    }
+  ],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 4.9,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1000)}친구가 내 차슈 뺏어 먹음\\N→ 사장님한테 이름"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 4.9,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1000)}Friend stole my chashu\\N→ told the owner"
+      }
+    ]
+  }
+}

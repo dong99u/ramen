@@ -1,0 +1,41 @@
+{
+  "name": "m-pair",
+  "clips": [
+    {
+      "src": "marketing/clips/hf/B5-pair.mp4",
+      "from": 0.0,
+      "len": 5.0
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.4
+    },
+    {
+      "src": "public/audio/music-minamo.mp3",
+      "volume": 0.55,
+      "fade_in": 0.4,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 5.0,
+        "style": "hook",
+        "text": "옆자리 모르는 사람이 웃어 줌\\N(진짜 사람임)"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 5.0,
+        "style": "hook",
+        "text": "The stranger next to me smiled\\N(a real player)"
+      }
+    ]
+  }
+}
