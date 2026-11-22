@@ -1,0 +1,219 @@
+{
+  "name": "A",
+  "clips": [
+    {
+      "src": "marketing/clips/hf/A1-bowl.mp4",
+      "from": 0.3,
+      "len": 2.5
+    },
+    {
+      "src": "marketing/clips/hf/A2-ignore.mp4",
+      "from": 1.0,
+      "len": 2.0
+    },
+    {
+      "src": "marketing/clips/game/ladle-neighbour.mp4",
+      "from": 6.1,
+      "len": 1.4
+    },
+    {
+      "src": "marketing/clips/game/ladle-neighbour.mp4",
+      "from": 8.9,
+      "len": 2.2
+    },
+    {
+      "src": "marketing/clips/game/ladle-own-view.mp4",
+      "from": 8.6,
+      "len": 2.0
+    },
+    {
+      "src": "marketing/clips/hf/A5-alley.mp4",
+      "from": 0.0,
+      "len": 3.0
+    }
+  ],
+  "sfx": [
+    {
+      "src": "public/audio/owner-eat-up.mp3",
+      "at": 4.65
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 6.5
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 6.85
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 8.5
+    },
+    {
+      "src": "public/audio/ladle-rap.mp3",
+      "at": 9.0
+    }
+  ],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 4.5,
+        "style": "hook",
+        "text": "라멘 받고 40초 동안\\N안 먹으면 생기는 일"
+      },
+      {
+        "start": 0.0,
+        "end": 0.6,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:00"
+      },
+      {
+        "start": 0.6,
+        "end": 1.2,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:10"
+      },
+      {
+        "start": 1.2,
+        "end": 1.8,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:20"
+      },
+      {
+        "start": 1.8,
+        "end": 2.4,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:30"
+      },
+      {
+        "start": 2.4,
+        "end": 3.0,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:35"
+      },
+      {
+        "start": 3.0,
+        "end": 3.5,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:38"
+      },
+      {
+        "start": 3.5,
+        "end": 4.0,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}0:39"
+      },
+      {
+        "start": 4.0,
+        "end": 4.6,
+        "style": "timer",
+        "text": "{\\fs52}안 먹은 지\\N{\\fs96}{\\c&H3C3CFF&}0:40"
+      },
+      {
+        "start": 8.1,
+        "end": 10.1,
+        "style": "note",
+        "text": "나도 맞음"
+      },
+      {
+        "start": 10.1,
+        "end": 13.1,
+        "style": "end",
+        "text": "비 오는 겨울밤 라멘 포장마차\\N{\\fs56}브라우저에서 바로 · bambiramen.com"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 4.5,
+        "style": "hook",
+        "text": "What happens if you don't touch\\Nyour ramen for 40 seconds"
+      },
+      {
+        "start": 0.0,
+        "end": 0.6,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:00"
+      },
+      {
+        "start": 0.6,
+        "end": 1.2,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:10"
+      },
+      {
+        "start": 1.2,
+        "end": 1.8,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:20"
+      },
+      {
+        "start": 1.8,
+        "end": 2.4,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:30"
+      },
+      {
+        "start": 2.4,
+        "end": 3.0,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:35"
+      },
+      {
+        "start": 3.0,
+        "end": 3.5,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:38"
+      },
+      {
+        "start": 3.5,
+        "end": 4.0,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}0:39"
+      },
+      {
+        "start": 4.0,
+        "end": 4.6,
+        "style": "timer",
+        "text": "{\\fs52}Not eaten for\\N{\\fs96}{\\c&H3C3CFF&}0:40"
+      },
+      {
+        "start": 8.1,
+        "end": 10.1,
+        "style": "note",
+        "text": "Then it was my turn"
+      },
+      {
+        "start": 10.1,
+        "end": 13.1,
+        "style": "end",
+        "text": "A ramen cart on a rainy winter night\\N{\\fs56}Play in your browser · bambiramen.com"
+      }
+    ]
+  },
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.3
+    },
+    {
+      "src": "public/audio/music-hanadoki.mp3",
+      "volume": 0.6,
+      "from": 0,
+      "fade_in": 0.3,
+      "fade_out": 1.5
+    }
+  ],
+  "narration": {
+    "ko": [
+      {
+        "src": "marketing/audio/narration/try/A-ko-Han.mp3",
+        "at": 0.05,
+        "len": 4.5,
+        "fade": 0.12,
+        "volume": 1.0
+      }
+    ]
+  }
+}

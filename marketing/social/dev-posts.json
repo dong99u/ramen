@@ -1,0 +1,29 @@
+{
+  "A": {
+    "x": [
+      "라멘을 40초 안 먹으면 사장님이 국자로 때리는 브라우저 3D 멀티플레이 게임을 만들고 있어요. 설치 없이 링크로 들어오고, 같은 포장마차에 앉은 사람은 전부 진짜 플레이어입니다. #indiedev #threejs",
+      "만든 지 3일째. Node 서버 하나가 웹 파일과 WebSocket을 같이 받고, 서버 의존성은 ws, sirv 두 개예요. 3D 모델은 Blender 스크립트로 코드에서 뽑습니다.\n\n멀티플레이 웹게임 만들어 보신 분들, 방 하나에 몇 명까지 넣으세요? 저희는 12명에서 끊었어요.",
+      "Building a browser 3D multiplayer ramen cart where the owner bonks you with a ladle if your bowl sits untouched for 40 seconds. One Node server, two runtime deps (ws, sirv), models generated from Blender scripts.",
+      "https://bambiramen.com\n\nMusic: Hanadoki by PeriTune (CC BY 4.0)"
+    ],
+    "threads": "라멘을 40초 안 먹으면 사장님이 국자로 때리는 브라우저 3D 멀티플레이 게임을 만들고 있어요.\n\n만든 지 3일째. Node 서버 하나가 웹 파일과 WebSocket을 같이 받고, 서버 의존성은 ws, sirv 두 개예요. 3D 모델은 Blender 스크립트로 코드에서 뽑습니다.\n\n멀티플레이 웹게임 만들어 보신 분들, 방 하나에 몇 명까지 넣으세요? 저희는 12명에서 끊었어요.\n\nhttps://bambiramen.com\n\nA browser multiplayer ramen cart. Leave your bowl for 40 seconds and the owner bonks you with a ladle.\n\nMusic: Hanadoki by PeriTune (CC BY 4.0)"
+  },
+  "B": {
+    "x": [
+      "멀티플레이에 장난 기능을 넣을 때 먼저 정한 건 당하는 쪽 규칙이었어요. 토핑은 한 그릇에 한 번만 뺏기고, 장난은 3초에 한 번, 1분에 여섯 번까지. 아예 안 받는 스위치도 있어요. #indiedev #gamedev",
+      "누가 누구에게 얼마나 자주 장난칠 수 있는지는 표 하나(shared/play.js)에 적고, 서버가 그 표로 판정해요. 클라이언트는 받은 결과를 그리기만 합니다. 뺏긴 사람은 10초 안에 사장님한테 이를 수 있고요.",
+      "Pranks in a multiplayer game start with rules for the person on the receiving end: one stolen topping per bowl, one prank every 3 seconds, and a switch to opt out. The server judges every prank from one table.",
+      "https://bambiramen.com\n\nMusic: Hanagoyomi2 by PeriTune (CC BY 4.0)"
+    ],
+    "threads": "멀티플레이에 장난 기능을 넣을 때 먼저 정한 건 당하는 쪽 규칙이었어요. 토핑은 한 그릇에 한 번만 뺏기고, 장난은 3초에 한 번, 1분에 여섯 번까지. 아예 안 받는 스위치도 있어요.\n\n누가 누구에게 얼마나 자주 장난칠 수 있는지는 표 하나에 적고, 서버가 그 표로 판정해요. 뺏긴 사람은 10초 안에 사장님한테 이를 수 있습니다.\n\nhttps://bambiramen.com\n\nPranks start with rules for the person on the receiving end. The server judges every prank from one table.\n\nMusic: Hanagoyomi2 by PeriTune (CC BY 4.0)"
+  },
+  "C": {
+    "x": [
+      "포장마차 여러 개가 같은 순간에 같은 날씨를 봐요. 날씨 상태는 주고받지 않고, 시계 하나를 넣으면 비, 진눈깨비, 눈이 나오는 순수 함수로 12분 주기를 계산합니다. 바람 부는 타이밍까지요. #indiedev #threejs",
+      "그리고 연결이 잠깐 끊겨도 20초 동안은 앉아 있던 의자와 줄 순서를 서버가 지켜 줘요. 폰으로 들어왔다가 신호가 끊겨도 자리가 날아가지 않게요.",
+      "Every cart in the alley sees the same sky at the same moment. Weather is never synced: it is a pure function of one clock, a 12-minute cycle of rain, sleet and snow, gusts included.",
+      "https://bambiramen.com\n\nMusic: Minamo by PeriTune (CC BY 4.0)"
+    ],
+    "threads": "포장마차 여러 개가 같은 순간에 같은 날씨를 봐요. 날씨 상태는 주고받지 않고, 시계 하나를 넣으면 비, 진눈깨비, 눈이 나오는 순수 함수로 12분 주기를 계산합니다. 바람 부는 타이밍까지요.\n\n연결이 잠깐 끊겨도 20초 동안은 앉아 있던 의자와 줄 순서를 서버가 지켜 줘요.\n\nhttps://bambiramen.com\n\nWeather is never synced. It is a pure function of one clock, so every cart sees the same sky.\n\nMusic: Minamo by PeriTune (CC BY 4.0)"
+  }
+}

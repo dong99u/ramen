@@ -1,0 +1,41 @@
+{
+  "name": "m-snow",
+  "clips": [
+    {
+      "src": "marketing/clips/hf/C5-snow.mp4",
+      "from": 0.3,
+      "len": 4.6
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.4
+    },
+    {
+      "src": "public/audio/music-minamo.mp3",
+      "volume": 0.55,
+      "fade_in": 0.4,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 4.6,
+        "style": "hook",
+        "text": "골목에 비가\\N눈으로 바뀌는 순간"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 4.6,
+        "style": "hook",
+        "text": "The moment the rain\\Nturns to snow"
+      }
+    ]
+  }
+}
