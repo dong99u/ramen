@@ -1591,6 +1591,10 @@ button.said:hover,
   #help-status {
     font-size: 14px;
   }
+  /* the scene is small on a phone: on the street the box keeps its headline and its button, not the how-to line */
+  #help.idle #help-detail {
+    display: none;
+  }
   .key {
     min-height: 40px;
     padding: 0 13px;
