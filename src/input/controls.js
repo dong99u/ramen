@@ -9,6 +9,9 @@ const MOVE_KEYS = {
   ArrowRight: [1, 0],
 };
 const RUN_KEYS = ["ShiftLeft", "ShiftRight"];
+const JUMP_KEY = "Space";
+/** What Space presses when it has focus, for a keyboard user: Space jumps everywhere else. */
+const KEYED = "button:focus-visible, a:focus-visible, [role='button']:focus-visible";
 const DRAG_PIXELS = 7;
 const TAP_MS = 450;
 /** A finger or button held this long in one place is a long press, not a tap. */
@@ -49,11 +52,16 @@ export function stickPush(dx, dy, radius, running = false) {
  *                    z forward); run while Shift is held with a walk key or the
  *                    stick is pushed to its rim
  *   takeLook()    -> { dx, dy } pixels dragged since the last call
+ *   takeJump()    -> { presses, held } presses of Space or the jump button
+ *                    since the last call, and whether one is down now
  *   onTap(x, y), onHover(x, y), onLongPress(x, y) in client pixels
- * Keyboard WASD and arrows, drag to look, a touch stick, taps and long presses.
- * A long press is told while still held, and its lift is no tap.
+ * Keyboard WASD and arrows, Space, drag to look, a touch stick and the round
+ * jump button beside it, taps and long presses. A long press is told while
+ * still held, and its lift is no tap. Space is the jump's only while
+ * `wantsJump()` (the guest is on their feet, no wheel open): on a stool it is
+ * the help box's, to take a bite.
  */
-export function createControls({ canvas, stick, onTap, onHover, onLongPress, isTyping }) {
+export function createControls({ canvas, stick, jump = null, onTap, onHover, onLongPress, isTyping, wantsJump = () => true }) {
   const held = new Set();
   const look = { dx: 0, dy: 0 };
   const stickVector = { x: 0, z: 0, run: false };
@@ -62,9 +70,18 @@ export function createControls({ canvas, stick, onTap, onHover, onLongPress, isT
   let stickPointer = null;
   let arrowsMove = true;
   const knob = stick?.querySelector(".stick-knob");
+  /** Presses not yet taken, and whether Space and the button are down. */
+  const leap = { presses: 0, key: false, thumb: null };
 
   function onKeyDown(event) {
     if (isTyping?.() || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.code === JUMP_KEY && wantsJump() && !document.activeElement?.matches?.(KEYED)) {
+      // A button the mouse left focused does not take the press as a click.
+      event.preventDefault();
+      if (!event.repeat) leap.presses += 1;
+      leap.key = true;
+      return;
+    }
     if (RUN_KEYS.includes(event.code)) shift = true;
     if (!(event.code in MOVE_KEYS)) return;
     if (event.code.startsWith("Arrow") && !arrowsMove) return;
@@ -73,12 +90,17 @@ export function createControls({ canvas, stick, onTap, onHover, onLongPress, isT
   }
   function onKeyUp(event) {
     held.delete(event.code);
+    if (event.code === JUMP_KEY && leap.key) {
+      leap.key = false;
+      event.preventDefault();
+    }
     // One Shift coming up with the other still down is not told apart: the guest slows to a walk.
     if (RUN_KEYS.includes(event.code)) shift = false;
   }
   function clearKeys() {
     held.clear();
     shift = false;
+    leap.key = false;
   }
   /** A key held down when the guest starts typing would never be seen coming up as a walk key. */
   function onFocusIn() {
@@ -172,6 +194,22 @@ export function createControls({ canvas, stick, onTap, onHover, onLongPress, isT
     if (knob) knob.style.transform = "";
   }
 
+  function onJumpDown(event) {
+    if (leap.thumb !== null) return;
+    leap.thumb = event.pointerId;
+    leap.presses += 1;
+    try {
+      jump.setPointerCapture(event.pointerId);
+    } catch {}
+    jump.classList.add("held");
+    event.preventDefault();
+  }
+  function onJumpUp(event) {
+    if (event.pointerId !== leap.thumb) return;
+    leap.thumb = null;
+    jump.classList.remove("held");
+  }
+
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", clearKeys);
@@ -188,6 +226,11 @@ export function createControls({ canvas, stick, onTap, onHover, onLongPress, isT
     stick.addEventListener("pointerup", onStickUp);
     stick.addEventListener("pointercancel", onStickUp);
     stick.addEventListener("lostpointercapture", onStickUp);
+  }
+  if (jump) {
+    jump.addEventListener("pointerdown", onJumpDown);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) jump.addEventListener(type, onJumpUp);
+    jump.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
   return {
@@ -211,6 +254,11 @@ export function createControls({ canvas, stick, onTap, onHover, onLongPress, isT
     takeLook() {
       const out = { dx: look.dx, dy: look.dy };
       look.dx = look.dy = 0;
+      return out;
+    },
+    takeJump() {
+      const out = { presses: leap.presses, held: leap.key || leap.thumb !== null };
+      leap.presses = 0;
       return out;
     },
     setArrowsMove(value) {

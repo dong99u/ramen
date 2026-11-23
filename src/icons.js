@@ -33,6 +33,7 @@ import fish from "lucide-static/icons/fish.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
 import close from "lucide-static/icons/x.svg?raw";
 import calm from "lucide-static/icons/shield.svg?raw";
+import jump from "lucide-static/icons/arrow-big-up.svg?raw";
 
 export const icons = {
   arrow,
@@ -70,6 +71,7 @@ export const icons = {
   copy,
   close,
   calm,
+  jump,
 };
 
 export const icon = (key) =>

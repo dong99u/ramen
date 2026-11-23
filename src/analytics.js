@@ -24,6 +24,9 @@
  *                  (heckle, shake, steal, tell) or the `owner` (rap with its why, scold)
  *   stood_up       { meal, by, why? }  off the stool: `meal` menu (not ordered yet) |
  *                  ordered | eaten, `by` self | owner (with his why: idle, done)
+ *   jumped         { count, up }  this guest's 1st, 10th and 50th jump of the visit
+ *                  (a jump is many a minute, so not each one); `up` the jump left
+ *                  from the top of something, a bench or a crate
  *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
  *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
  *                  key (Tab held) | button (인사) | prompt (더 보기 on a prompt) | press (a long press on a guest)
@@ -46,7 +49,7 @@ const onMe = (event) => [
 /**
  * Room event kind → what it makes when this guest did it: [name, props], a list of
  * those, or null. `view` is { guests, meal }: the room as this page sees it, and
- * how far this guest's meal had come before the event.
+ * how far this guest's meal had come before the event, and how many times they have jumped (`jumps`, this event's jump counted).
  */
 const fromRoom = {
   joined: (event, view) => ["joined_cart", { others: view.guests - 1, carried: event.carried }],
@@ -59,7 +62,7 @@ const fromRoom = {
   played: (event, view) => {
     if (event.by) return onMe(event);
     const did = Object.hasOwn(fromPlay, event.play)
-      ? fromPlay[event.play](event)
+      ? fromPlay[event.play](event, view)
       : [
           "played",
           {
@@ -94,10 +97,14 @@ const fromRoom = {
   scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
 };
 
-/** A kind of the play table that is an analytics event of its own, by kind. */
+/** The jumps of a visit that are told: the first, and then whether it caught on. */
+const JUMPS_TOLD = [1, 10, 50];
+
+/** A kind of the play table that is an analytics event of its own, by kind: [name, props], or null for nothing. */
 const fromPlay = {
   takoyaki: () => ["takoyaki_bought", {}],
   takoyaki_share: (event) => ["takoyaki_shared", { hot: Boolean(event.hot) }],
+  jump: (event, view) => (JUMPS_TOLD.includes(view.jumps) ? ["jumped", { count: view.jumps, up: event.from > 0 }] : null),
 };
 
 /**
@@ -134,6 +141,10 @@ export function hiddenProps({ stage, bar, ms, seen, meal }) {
     ...(stage === "alley" && meal ? { meal } : null),
   };
 }
+
+/** How many times this guest has jumped this visit, counting the room's event `event`. */
+export const jumpsAfter = (jumps, event, myId) =>
+  jumps + (event.kind === "played" && event.play === "jump" && event.id === myId ? 1 : 0);
 
 /** How far this guest's meal has come on the stool, after one of the room's events: null off it. */
 export function mealAfter(meal, event, myId) {
@@ -434,8 +445,10 @@ export function createAnalytics({ enabled, canvas = false, team = false, human =
      */
     watch(client, page = null) {
       stage = "alley";
+      let jumps = 0;
       const follow = (event) => {
-        const view = { ...viewOf(client.state?.guests), meal };
+        jumps = jumpsAfter(jumps, event, client.id);
+        const view = { ...viewOf(client.state?.guests), meal, jumps };
         for (const made of eventsFor(event, client.id, view)) capture(...made);
         meal = mealAfter(meal, event, client.id);
       };

@@ -8,8 +8,10 @@
 //                and their action wheel), "place" (a thing in the alley, with
 //                its prompt in the world: play/focus.js), "prompt" (the one
 //                prompt of the game, opened by something that happened: see
-//                `prompt`), "tool" (a button of its own beside the scene) or
-//                "auto" (the room starts it; nothing is offered)
+//                `prompt`), "tool" (a button of its own beside the scene),
+//                "stick" (the round button beside the touch stick, held and
+//                let go like a key: input/controls.js reads it, so it has no
+//                click) or "auto" (the room starts it; nothing is offered)
 //   available    null when the guest can do it now, else { reason, ... } as the
 //                room's refusal would say it (see emote.js `allowed` for the view)
 //   shown        (view, target) a kind that is not for every guest or every
@@ -43,7 +45,7 @@
 //   handy        an emote that is also a key of the help box while the
 //                guest is on their feet: what to do with the thing in hand
 //   key          offer "tool" (a button that is always on screen, the
-//                camera): the letter that presses it
+//                camera) or "stick": the key that presses it
 //   spots        offer "place": (view) the spots it is done at right now,
 //                each { pick?, at: [x, y, z] the thing to tap and where its
 //                prompt floats, reach, stand: { x, z, yaw } where the guest
@@ -69,13 +71,14 @@ import tell from "./tell.js";
 import alley from "./alley.js";
 import takoyaki from "./takoyaki/index.js";
 import goldfish from "./goldfish.js";
+import jump from "./jump.js";
 import { PLACES as FESTIVAL, festAct, placeOff } from "../festival/places.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
 
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
 export const kinds = Object.freeze(
   Object.fromEntries(
-    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...takoyaki].map((kind) => [
+    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...takoyaki, jump].map((kind) => [
       kind.kind,
       kind,
     ]),

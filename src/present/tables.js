@@ -17,9 +17,10 @@ const clips = contract.clips;
 
 export const SEATED = (guest) => guest.stool !== null && guest.stool !== undefined;
 
-/** Looping clip for a guest. `pose` is the live pose, `cover` 0..1 under the canopy. */
+/** Looping clip for a guest. `pose` is the live pose (`airborne` while a jump has the feet off the floor), `cover` 0..1 under the canopy. */
 export function guestBaseClip(guest, pose, cover) {
   if (SEATED(guest)) return "sit_idle";
+  if (pose?.airborne) return "jump_air";
   if (pose?.moving) return pose.running ? "run" : "walk";
   return cover > 0.5 ? "idle" : "shiver";
 }

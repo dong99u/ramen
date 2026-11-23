@@ -15,6 +15,7 @@
 //   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the server sheet, and a long line seen from the alley and from a stool)
 //   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the prompts over a stool, the vending
 //                                   machine and another guest, the action wheel, the request bubble and 하이파이브)
+//   node scripts/shots.mjs jump    (a jump at the top of its arc on the jumper's screen and on another's, a hop up onto the bench, the phone's jump button)
 //   node scripts/shots.mjs ladle   (the owner's ladle on each of the four bodies, a stolen topping and the telling, a heckle, the scolding, a shaken stool)
 //   node scripts/shots.mjs festival   (the matsuri corners from the spawn, the takoyaki stall, the shrine, the goldfish booth and the review board,
 //                                      desktop high and phone low, with draw calls and triangles; festival-desktop-high or festival-phone-low for one)
@@ -47,7 +48,7 @@ const quick = process.argv.includes("--quick");
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const runs = wanted.length
   ? wanted
-  : ["solo-desktop", "solo-phone", "trio", "alley", "line", "play", "ladle", "around", "food", "perf"];
+  : ["solo-desktop", "solo-phone", "trio", "alley", "line", "play", "jump", "ladle", "around", "food", "perf"];
 const software = process.env.RAMEN_GL === "swiftshader";
 const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -966,6 +967,113 @@ const holdAtMark = (page, play, id, marks) =>
  * phone tells, and with the cart full the desktop joins the line, heckles, is scolded and shakes
  * the phone's stool. Last the phone's guest joins the line too, for the choice of lines at 390 px.
  */
+/**
+ * 점프: a desktop on the high tier and a phone on the low one, in one cart by
+ * the pocket park's bench. The desktop's guest jumps in place, held, and is
+ * shot at the top of the arc on its own screen and then on the phone, which
+ * draws the same jump from the room's event; then it hops up onto the bench
+ * and stands there on both screens. Last the phone's guest jumps with the
+ * round button beside the stick.
+ */
+/** A camera of our own across the pocket park from the bench, over the cart's crate: the jump side on. */
+const SIDE = { cam: [2.2, 1.55, 1.9], at: [4.35, 0.85, -0.95], fov: 62 };
+
+async function jump() {
+  const room = roomCode();
+  const desk = await open("jump-desktop", DESKTOP, `room=${room}&quality=high`);
+  const phone = await open("jump-phone", PHONE, `room=${room}&quality=low`);
+  await enter(desk, "동규", "a", 0);
+  await enter(phone, "하루", "d", 3);
+  await start(desk);
+  await start(phone);
+  await until(desk, () => window.__game.state.guests.length === 2, null, { what: "두 손님" });
+  const lookAlong = async (page, yaw) => {
+    await page.evaluate((along) => window.__game.game.director.faceAlong(along), yaw);
+    await settle(page);
+  };
+  const own = (page) => page.evaluate(() => ({ ...window.__game.game.loco.pose }));
+  const drawn = (page, id) =>
+    page.evaluate((guest) => {
+      const actor = window.__game.game.actors.get(guest);
+      return { y: actor.rig.object.position.y, base: actor.animator.state.base, shot: actor.animator.state.shot };
+    }, id);
+  /** Holds `page` still the moment it draws guest `id` with the feet above `y`. */
+  const holdAbove = (page, id, y, what) =>
+    until(
+      page,
+      ([guest, height]) => {
+        const actor = window.__game.game.actors.get(guest);
+        if (!actor || actor.rig.object.position.y < height) return false;
+        window.__game.paused = true;
+        return true;
+      },
+      [id, y],
+      { what, timeout: 6000 },
+    );
+
+  // In front of the bench, side on to the desktop's camera; the phone's guest watches from the open park.
+  await place(desk, 3.85, -0.9, Math.PI / 2);
+  await place(phone, 3.3, 1.7, 2.75);
+  await lookAlong(desk, 0.2);
+  await lookAlong(phone, 2.75);
+  await sleep(1200);
+
+  // A held jump in place, at the top of its arc on the jumper's own screen, then on the phone.
+  await desk.keyboard.down("Space");
+  await holdAbove(desk, desk.guestId, 0.46, "점프 꼭대기 (내 화면)");
+  const top = await own(desk);
+  await plain(desk, "air-own");
+  await hold(desk, false);
+  await holdAbove(phone, desk.guestId, 0.42, "점프 꼭대기 (다른 화면)");
+  const seen = await drawn(phone, desk.guestId);
+  await plain(phone, "air-other");
+  await freeShot(phone, "air-other-side", SIDE.cam, SIDE.at, SIDE.fov);
+  await hold(phone, false);
+  await desk.keyboard.up("Space");
+  assert.equal(seen.base, "jump_air", "다른 화면에서도 공중의 클립");
+  await until(phone, (id) => window.__game.game.actors.get(id).rig.object.position.y === 0, desk.guestId, { what: "다른 화면에서 착지" });
+  console.log(`JUMP own ${top.y.toFixed(3)} m (${top.leaps} leap), drawn on the phone ${seen.y.toFixed(3)} m, ${seen.base}/${seen.shot}`);
+
+  // Up onto the bench: a walk at it with the button held, and the guest stands on its seat on both screens.
+  await sleep(600);
+  await desk.evaluate(() => window.__game.game.loco.walkTo([{ x: 4.7, z: -0.9 }]));
+  await desk.keyboard.down("Space");
+  await sleep(260);
+  await desk.keyboard.up("Space");
+  await until(desk, () => {
+    const pose = window.__game.game.loco.pose;
+    return !pose.airborne && pose.floor > 0.4;
+  }, null, { what: "벤치 위 (내 화면)", timeout: 6000 });
+  await until(phone, (id) => Math.abs(window.__game.game.actors.get(id).rig.object.position.y - 0.42) < 0.01, desk.guestId, {
+    what: "벤치 위 (다른 화면)",
+  });
+  await sleep(1500);
+  const up = await own(desk);
+  assert.ok(Math.abs(up.y - 0.42) < 0.01 && up.x > 4.3, `벤치 위에 선다: ${JSON.stringify(up)}`);
+  await shot(desk, "bench-own");
+  await freeShot(desk, "bench-own-side", SIDE.cam, SIDE.at, SIDE.fov);
+  await freeShot(phone, "bench-other-side", SIDE.cam, SIDE.at, SIDE.fov);
+  console.log(`BENCH own y ${up.y.toFixed(3)} floor ${up.floor} at x ${up.x.toFixed(2)}`);
+
+  // Off the edge again: it falls back to the ground on its own.
+  await desk.evaluate(() => window.__game.game.loco.walkTo([{ x: 3.7, z: -0.9 }]));
+  await until(desk, () => window.__game.game.loco.pose.y === 0 && !window.__game.game.loco.pose.airborne, null, { what: "내려오기" });
+
+  // The phone's jump button, level with the stick; a tap is a short hop.
+  await place(phone, 2.0, 2.6, Math.PI);
+  await sleep(800);
+  await shot(phone, "button");
+  const before = (await own(phone)).leaps;
+  await phone.locator("#jump").tap();
+  await until(phone, (n) => window.__game.game.loco.pose.leaps > n, before, { what: "점프 버튼" });
+  await until(desk, (id) => window.__game.state.play.staged.some((item) => item.play === "jump" && item.id === id), phone.guestId, {
+    what: "버튼 점프가 다른 화면에",
+  });
+  console.log("JUMP BUTTON tap hop seen on the desktop");
+  await desk.context().close();
+  await phone.context().close();
+}
+
 async function ladle() {
   const hour = 3600000;
   const own = serve({ cookMs: 2500, slowMs: 6000, slowHurriedMs: 6000, lingerMs: hour, rapAgainMs: hour, idleAskMs: hour, doneAskMs: hour });
@@ -1926,6 +2034,7 @@ try {
   if (runs.includes("alley")) await alley();
   if (runs.includes("line")) await line();
   if (runs.includes("play")) await play();
+  if (runs.includes("jump")) await jump();
   if (runs.includes("ladle")) await ladle();
   for (const sky of ["rain", "snow"])
     if (runs.includes("around") || runs.includes(`around-${sky}`)) await around(sky);

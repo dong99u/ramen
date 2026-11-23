@@ -637,7 +637,9 @@ def build(coll, colour):
     kettle(mb, (1.95, 0.42, 0.42), 0.9, yaw=1.0)
     plate(mb, 6.62, 2.2, "달빛길 3")
     mb.pop()
-    P.COLS.append(("pocket_bench", (4.5, 0, -1.8), (5.15, 0.6, -0.2), 0.0))
+    # The bench is as high as its seat, so a guest can hop up and stand on it; the kettle on its far end stands up out of it.
+    P.COLS.append(("pocket_bench", (4.5, 0, -1.8), (5.15, 0.42, -0.2), 0.0))
+    P.COLS.append(("pocket_kettle", (4.6, 0.42, -1.6), (4.88, 0.62, -1.3), 0.0))
     mb.push(frame((-5.15, 0, 4.5), (1, 0, 0)))
     for k, key in enumerate(("p_yellow", "p_yellow", "p_red")):
         P.crate(mb, (3.3, 0.0 + k * 0.31, 0.42), size=(0.44, 0.3, 0.33), material=M[key], yaw=0.04 * k, bottles=k == 2)

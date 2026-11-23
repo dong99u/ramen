@@ -38,6 +38,7 @@ import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/p
 import { createProps } from "./play/props.js";
 import { BITE_WAITS, playRefusal } from "./play/words.js";
 import { createLocomotion } from "./player/locomotion.js";
+import { defaultTuning } from "./net/room-client.js";
 import {
   BITE_TIMING,
   REFUSAL,
@@ -283,6 +284,17 @@ export function createGame({
       const splash = footSplash({ running, cover: world.coverAt(x, z), snow: snowCover });
       if (splash) splashes.spawn({ x, z, ...splash });
     },
+    /**
+     * 점프: the push-off is a light step; on landing both feet come down at
+     * once, a run's splash under each on the wet ground and one heavy step.
+     */
+    onHop({ id, x, y, z, landed }) {
+      const splash = landed && y < 0.05 ? footSplash({ running: true, cover: world.coverAt(x, z), snow: snowCover }) : null;
+      if (splash) for (const side of [-0.11, 0.11]) splashes.spawn({ x: x + side, z, ...splash });
+      const own = id === client?.id;
+      const at = own ? null : new THREE.Vector3(x, y, z);
+      audio.step(landed ? { at, volume: own ? 0.9 : 0.7, rate: 0.8 } : { at, volume: own ? 0.4 : 0.3, rate: 1.15 });
+    },
     onOwnerLine(kind, line, mouth, event) {
       const key = ownerVoice(kind, event);
       if (key && audio.has(key)) {
@@ -324,7 +336,7 @@ export function createGame({
   });
   const board = createMenuBoard({ world, engine });
   const director = createDirector({ engine, world });
-  const loco = createLocomotion({ world });
+  const loco = createLocomotion({ world, onJump: tellJump });
 
   const serverNow = () => (client ? client.serverNow() : Date.now());
 
@@ -966,12 +978,14 @@ export function createGame({
   const controls = createControls({
     canvas: engine.canvas,
     stick: hud.stick,
+    jump: hud.jumpButton,
     onTap,
     onHover(x, y) {
       local.hover = mode === "seat" ? board.pick(x, y) : null;
       engine.canvas.style.cursor = local.hover ? "pointer" : "";
     },
     isTyping: hud.isTyping,
+    wantsJump: () => Boolean(local.started && me() && !SEATED(me()) && !hud.wheelOpen),
     onLongPress(x, y) {
       if (!local.started || !me() || mode === "bowl") return;
       const rect = engine.canvas.getBoundingClientRect();
@@ -983,6 +997,16 @@ export function createGame({
       hud.openWheel(wheelFor(guest.id), { via: "press" });
     },
   });
+
+  /** 점프: whether a press now makes the guest's own body jump (play/jump.js `available`, the check the room runs). */
+  function mayJump() {
+    return Boolean(client) && kinds.jump.available(playView()) === null;
+  }
+
+  /** 점프: the room hears of the guest's own jump once the page knows how long the button was held. */
+  function tellJump({ held }) {
+    if (mayJump()) client.play("jump", { pick: held });
+  }
 
   function onState(state) {
     const first = !joined;
@@ -1067,6 +1091,8 @@ export function createGame({
    *
    *   perform(id, clip, face)   a clip the guest plays of their own doing, layered
    *                             or of the whole body; false when they do not show it
+   *   leap(id, { at, held })    the jump of another guest, on its arc from `at`
+   *                             (play/jump.js); the page's own guest is its own
    *   react(id, clip, { wait }) a whole-body clip that something does to the
    *                             guest: in a mouthful it waits up to `wait`
    *                             seconds for the swallow. Shown of a guest the
@@ -1152,6 +1178,10 @@ export function createGame({
       },
       react(id, clip, { wait = 0 } = {}) {
         actors.get(id)?.perform(clip, { wait });
+      },
+      /** 점프 of another guest, on its arc from `at` on the room's clock. The page's own guest jumped already. */
+      leap(id, arc) {
+        if (id !== client.id) actors.get(id)?.leap(arc);
       },
       seated: (id) => stoolOf(id) !== null && (actors.get(id)?.seatBlend ?? 0) > 0.5,
       eating: (id) => Boolean(actors.get(id)?.eating),
@@ -1696,6 +1726,7 @@ export function createGame({
     owner: owner.position,
     look: { dx: 0, dy: 0 },
     moving: false,
+    ground: 0,
     biteDip: 0,
     sip: 0,
     attention: null,
@@ -1777,6 +1808,7 @@ export function createGame({
     const mine = local.started ? me() : null;
     const look = controls.takeLook();
     const intent = controls.move();
+    const leap = controls.takeJump();
     const seated = mine ? SEATED(mine) : false;
     controls.setArrowsMove(!seated && !hud.wheelOpen);
 
@@ -1784,7 +1816,8 @@ export function createGame({
     if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       keepPlace(myLine());
-      loco.update(dt, holdStill(intent), director.heading);
+      // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
+      loco.update(dt, holdStill(intent), director.heading, { ...leap, may: mayJump() });
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1793,6 +1826,7 @@ export function createGame({
           yaw: loco.pose.yaw,
           moving: loco.pose.moving,
           running: loco.pose.running,
+          floor: loco.pose.floor,
         });
     }
 
@@ -1813,6 +1847,8 @@ export function createGame({
 
     const list = guestsNow();
     const now = performance.now();
+    // The room's clock as the other guests are drawn: their poses play this far behind it.
+    const drawnAt = serverNow() - defaultTuning.delayMs;
     for (const guest of list) {
       const actor = actors.get(guest.id);
       if (!actor) continue;
@@ -1825,6 +1861,7 @@ export function createGame({
       if (SEATED(guest) && attended && owner.cuedAt !== guest.id)
         lookTarget = owner.rig.bones.Head.getWorldPosition(scratch);
       actor.sync(guest, pose, dt, t, {
+        now: drawnAt,
         cover: world.coverAt(position.x, position.z),
         firstPerson: own && firstPerson,
         camera,
@@ -1911,6 +1948,9 @@ export function createGame({
       sceneView.sip = focusActor.sipLift();
     }
     sceneView.moving = Boolean(mine && loco.pose.moving);
+    // 점프: the camera rises onto what the guest stands on, and not with every jump.
+    if (mine && !seated && !loco.pose.airborne) sceneView.ground = loco.pose.floor;
+    else if (!mine || seated) sceneView.ground = 0;
     sceneView.seated = Boolean(seated);
     sceneView.running = Boolean(mine && loco.pose.running);
     if (seated) {
@@ -2084,7 +2124,8 @@ export function createGame({
         }), own ? { offers: own.offers, text: own.text ?? placeText } : {}),
       );
       festival.update();
-      hud.setStick(Boolean(mine && !seated) && touch);
+      // 점프 is not for a guest who keeps a place in the line or sits on the bench.
+      hud.setStick(Boolean(mine && !seated) && touch, Boolean(mine && !seated && touch && local.linePlace < 0 && !onSpot(mine)));
     }
 
     engine.begin();

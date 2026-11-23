@@ -604,6 +604,7 @@ export function createHud({
   try {
     calm = localStorage.getItem(CALM_STORE) === "yes";
   } catch {}
+  $("jump").innerHTML = icon("jump");
 
   let askN = null;
   /**
@@ -967,7 +968,7 @@ export function createHud({
       setPrompt(null);
       setAsk(null);
       for (const id of ["help", "talk", "tools"]) $(id).hidden = true;
-      $("stick").hidden = true;
+      $("stick").hidden = $("jump").hidden = true;
       $("start").hidden = false;
       $("enter").disabled = !ready;
       if (message) {
@@ -1036,9 +1037,11 @@ export function createHud({
     setQuality(choice) {
       $("quality").value = choice;
     },
-    setStick(visible) {
+    /** The touch stick, and beside it the jump button for a guest who may jump there (`jump`). */
+    setStick(visible, jump = visible) {
       $("stick").hidden = !visible;
       game.classList.toggle("sticking", visible);
+      $("jump").hidden = !jump;
     },
     addLine,
     /** Takes a guest's lines out of the log. */
@@ -1104,6 +1107,9 @@ export function createHud({
     },
     get stick() {
       return $("stick");
+    },
+    get jumpButton() {
+      return $("jump");
     },
   };
 }
