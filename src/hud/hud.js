@@ -310,6 +310,7 @@ export function createHud({
     helpKey = key;
     actions = model.actions;
     $("help").classList.toggle("call", Boolean(model.call));
+    $("help").classList.toggle("idle", Boolean(model.idle));
     $("help-status").textContent = model.status;
     $("help-detail").textContent = model.detail;
     $("help-dots").innerHTML =

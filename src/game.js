@@ -1889,7 +1889,8 @@ export function createGame({
         firstPerson: own && firstPerson,
         camera,
         lookTarget,
-        hideTag: Boolean(guest.preview),
+        // Over the shoulder at the shooting gallery the guest's own tag would hang beside the shelves.
+        hideTag: Boolean(guest.preview) || Boolean(own && aim),
         hideLift: own && mode !== "bowl",
         badge: nameBadge(snapshot, guest),
       });

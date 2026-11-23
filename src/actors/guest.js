@@ -100,6 +100,8 @@ export function createGuestActor({ guest, model, ctx }) {
   let speed = 0;
   let stride = 0;
   let firstPerson = false;
+  /** Whether the name tag is down: in a first-person view, or while `env.hideTag` asks (a preview, aiming at the gallery). */
+  let tagHidden = false;
   let mouthOpen = 0;
   let smile = 0;
   /** What the face does while a layered clip plays: { clip, smile, mouth }. */
@@ -643,7 +645,11 @@ export function createGuestActor({ guest, model, ctx }) {
         firstPerson = Boolean(env.firstPerson);
         rig.setBodyVisible(!firstPerson);
         rig.shadow.visible = !firstPerson;
-        tag.setVisible(!firstPerson && !env.hideTag);
+      }
+      const hideTag = firstPerson || Boolean(env.hideTag);
+      if (hideTag !== tagHidden) {
+        tagHidden = hideTag;
+        tag.setVisible(!hideTag);
       }
       rig.shadow.material.opacity = 0.5 - 0.2 * seat;
       tag.setBadge(env.badge ?? null);
