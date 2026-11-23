@@ -47,6 +47,12 @@ test("의자와 줄: 빈 의자는 그 위에 앉기, 자리가 다 차면 줄 �
   assert.equal(pickFocus(pose(0, 1.75 + REACH.stool + 0.3), Math.PI, items), null, "멀면 초점이 없다");
   const line = interactables({ view: view(), wait: { at: [2.4, 0, 3.1] } });
   assert.deepEqual(line.map((item) => [item.id, item.verbs[0].label]), [["wait", "줄 서기"]]);
+  // F walks the guest to the back of the line, where they stand on its prompt facing the stools.
+  const crowd = interactables({ view: view(), wait: { at: [2.05, 0, 2.75] }, guests: [{ guest: guest("you", { stool: 5 }), at: [1.75, 1, 1.75] }] });
+  assert.equal(pickFocus(pose(2.05, 2.7, -2.6), -2.6, crowd).id, "wait", "줄 끝에 선 손님에게는 옆의 앉은 손님보다 줄 서기가 먼저다");
+  const together = interactables({ view: view(), wait: { at: [2.05, 0, 2.75] }, guests: [{ guest: guest("you"), at: [1.95, 1.2, 2.73] }] });
+  assert.equal(pickFocus(pose(1.94, 2.73, 3.9), 3.9, together).id, "wait", "함께 줄 끝에 온 두 손님은 서로가 아니라 줄 서기를 본다");
+  assert.equal(pickFocus(pose(1.94, 2.73, 3.9), 3.9, together, "guest:you").id, "wait", "오는 길에 서로에게 초점이 있었어도");
 });
 
 test("초점은 깜박이지 않는다: 지난 프레임의 것이 조금 더 가깝게 치고, 닿는 거리를 조금 넘어서도 붙든다", () => {

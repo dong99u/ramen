@@ -313,10 +313,11 @@ const isPhone = (page) => page.label.startsWith("휴대폰");
  * Does what the prompt in the world offers, the way the guest does: E on a desktop, once the
  * prompt over the thing in focus says `label`; a tap on the prompt itself on a phone.
  */
-async function use(page, label) {
+async function useFocus(page, label) {
   const button = page.locator("#prompt").getByRole("button", { name: label });
   await button.waitFor();
-  if (isPhone(page)) return button.tap();
+  // A dimmed key-cap is aria-disabled, which Playwright will not press unless forced; a forced tap skips its wait for a still target.
+  if (isPhone(page)) return button.tap((await button.getAttribute("aria-disabled")) === "true" ? { force: true } : {});
   await page.locator("#world").focus();
   await page.keyboard.press("KeyE");
 }
@@ -566,10 +567,13 @@ async function openWheel(page, id) {
   await until(page, () => !document.getElementById("wheel").hidden, null, { what: `휠 (${page.label})` });
   return wheelOf(page);
 }
-/** Does a slice of the open wheel: a click with Tab still held, then Tab let go; a tap on a phone. */
+/**
+ * Does a slice of the open wheel: a click with Tab still held, then Tab let go; a tap on a phone.
+ * A dimmed slice is marked aria-disabled, which Playwright will not press; a guest can, and is told why.
+ */
 async function wheelDo(page, label) {
-  if (isPhone(page)) return slot(page, label).tap();
-  await slot(page, label).click();
+  if (isPhone(page)) return slot(page, label).tap({ force: true });
+  await slot(page, label).click({ force: true });
   await page.keyboard.up("Tab");
 }
 /** Puts the open wheel away with nothing done: Escape and Tab let go, or a tap beside it. */
@@ -840,7 +844,7 @@ async function ladleAndPranks() {
   }
   await toasted(a, "동규 님이 내 토핑을 하나 뺏어 먹었어요!");
   const tellAsk = await until(a, () => !document.getElementById("ask").hidden && document.getElementById("ask").innerText, null, { what: "이르기 알림" });
-  assert.match(tellAsk, /^동규 님이 토핑을 집어 갔어요\s+사장님한테 이르기\s*\d+초/, "뺏긴 손님에게 이를지 묻는다");
+  assert.match(tellAsk, /^동규 님이 토핑을 집어 갔어요\s+Y\s+사장님한테 이르기\s*\d+초\s+N\s+봐주기$/, "뺏긴 손님에게 이를지 묻는다: Y와 N이 적힌 두 키");
   const tellSeconds = Number(tellAsk.match(/(\d+)초/)[1]);
   assert.ok(tellSeconds > 0 && tellSeconds <= 10, `이를 수 있는 시간은 10초다 (${tellSeconds}초)`);
   assert.equal(await askOf(b), null, "도둑에게는 묻지 않는다");
@@ -870,7 +874,7 @@ async function ladleAndPranks() {
     "줄에 서지 않은 손님의 휠에는 재촉하기가 없다",
   );
   await closeWheel(b);
-  await use(b, "줄 서기");
+  await useFocus(b, "줄 서기");
   await until(b, () => window.__game.state.waiting.includes(window.__game.state.me.id), null, { what: "줄 서기" });
   for (const page of everyone) await watch(page);
   const heckle = async (line) => {
@@ -931,7 +935,7 @@ async function ladleAndPranks() {
   for (const page of everyone) await watch(page);
   await pressOn(b, "body", a.guestId);
   await focusOn(b, a.guestId);
-  await use(b, "의자 흔들기");
+  await useFocus(b, "의자 흔들기");
   for (const page of everyone) {
     const staged = await stagedPlay(page, "shake", b.guestId, 0);
     await until(page, (id) => window.__ladle.shots[id]?.wobble, a.guestId, { what: `흔들리는 동작 (${page.label})` });
@@ -958,7 +962,7 @@ async function ladleAndPranks() {
   for (const page of everyone) await watch(page);
   await pressOn(b, "body", a.guestId);
   await focusOn(b, a.guestId);
-  await use(b, "의자 흔들기");
+  await useFocus(b, "의자 흔들기");
   await until(c, (id) => window.__ladle.shots[id]?.wobble, a.guestId, { what: "C는 흔들리는 손님을 본다" });
   await emote(b, "박수");
   for (const page of [a, c]) await heardPlay(page, "played", "clap", b.guestId);
@@ -1615,7 +1619,7 @@ async function festivalRound() {
     what: "남긴 그릇에는 더 권하지 않는다",
     timeout: 3000,
   });
-  pass("한 그릇을 비운 손님이 행동 막대의 후기 남기기로 후기를 붙이고, 후기에 서버가 센 그릇과 소속이 붙는다");
+  pass("한 그릇을 비운 손님이 도움말 상자의 후기 남기기로 후기를 붙이고, 후기에 서버가 센 그릇과 소속이 붙는다");
 
   // Another guest sees it on the cork and in the sheet, and can only read.
   await lookingAt(b, F.reviewBoard.rect.centre, [-1.6, 3.2], -0.5);
@@ -1654,12 +1658,12 @@ async function festivalRound() {
   assert.ok(await second.evaluate((button) => button.classList.contains("festive")), "두 그릇째부터 눈에 띈다");
   await settle(a);
   await shot(a, "43-second-bowl-desktop");
-  pass("두 그릇째에는 행동 막대가 오늘 2그릇째 · 후기 남기기로 권한다");
+  pass("두 그릇째에는 도움말 상자가 오늘 2그릇째 · 후기 남기기로 권한다");
 
   // 오미쿠지 on the phone: the box, a card, the same card again, the copy, the bow the others see.
   await atPlace(c, F.shrine.pray);
   await act(c, "오미쿠지 뽑기").waitFor();
-  await use(c, "오미쿠지 뽑기");
+  await useFocus(c, "오미쿠지 뽑기");
   await until(c, () => document.getElementById("sheet").dataset.kind === "omikuji" && !document.getElementById("sheet").hidden, null, { what: "오미쿠지 열림" });
   await c.getByRole("button", { name: "흔들어 뽑기" }).click();
   await c.locator(".omikuji-card:not([hidden])").waitFor();
@@ -1679,7 +1683,7 @@ async function festivalRound() {
   await c.reload();
   await enter(c, "민지", "d", 3);
   await atPlace(c, F.shrine.pray);
-  await use(c, "오미쿠지 뽑기");
+  await useFocus(c, "오미쿠지 뽑기");
   await c.locator(".omikuji-card:not([hidden])").waitFor();
   assert.equal(await c.locator(".omikuji-card").innerText(), card, "다시 들어와도 오늘의 카드는 같다");
   await c.locator("#sheet-close").click();
@@ -1688,7 +1692,7 @@ async function festivalRound() {
 
   // 소원 판: the phone hangs a wish, the desktop sees the plaque and the list.
   await atPlace(c, F.ema.use);
-  await use(c, "소원 걸기");
+  await useFocus(c, "소원 걸기");
   await until(c, () => document.getElementById("sheet").dataset.kind === "ema" && !document.getElementById("sheet").hidden, null, { what: "소원 판 열림" });
   await c.locator("#sheet .fest-write input[type=text]").fill("싸피 수료하고 취업하게 해 주세요");
   await c.locator("#sheet .fest-write button[type=submit]").click();
@@ -1702,7 +1706,7 @@ async function festivalRound() {
   await until(b, (id) => window.__game.state.festival.boards.ema[0] === id, wish.id, { what: "B의 에마 걸이에 걸린 소원" });
   await shot(b, "45-ema-rack-desktop");
   await atPlace(b, F.ema.use);
-  await use(b, "소원 걸기");
+  await useFocus(b, "소원 걸기");
   await b.locator("#sheet .fest-note", { hasText: "싸피 수료하고 취업하게 해 주세요" }).waitFor();
   await shot(b, "45-ema-sheet-desktop");
   await b.locator("#sheet-close").click();
@@ -1899,7 +1903,7 @@ async function goldfishRound() {
   await teleport(a, use.at[0], use.at[2]);
   await game(a, (yaw) => window.__game.game.director.faceAlong(yaw), use.yaw);
   await act(a, "금붕어 뜨기").waitFor();
-  await use(a, "금붕어 뜨기");
+  await useFocus(a, "금붕어 뜨기");
   await until(a, () => document.getElementById("sheet").dataset.kind === "goldfish" && !document.getElementById("sheet").hidden, null, { what: "금붕어 창" });
   const box = await a.locator("#sheet").boundingBox();
   assert.ok(box.x <= 1 && box.y <= 1 && box.width >= 1439 && box.height >= 899, `금붕어 창은 화면을 다 덮는다: ${JSON.stringify(box)}`);
@@ -1916,7 +1920,7 @@ async function goldfishRound() {
     });
   await sleep(500);
   await shot(b, "52-goldfish-crouch-desktop");
-  pass("수조 앞에서 행동 막대의 금붕어 뜨기를 누르면 수조가 화면을 다 덮고, 판을 시작하면 다른 손님들은 수조 앞에 쪼그려 앉은 모습을 본다");
+  pass("수조 앞에서 그 위에 뜬 E로 금붕어 뜨기를 하면 수조가 화면을 다 덮고, 판을 시작하면 다른 손님들은 수조 앞에 쪼그려 앉은 모습을 본다");
 
   let scooped = 0;
   for (let n = 0; n < 8 && scooped < 1; n += 1) if (await scoopOne(a, mouse(a))) scooped += 1;
@@ -2039,7 +2043,7 @@ async function takoyakiRound() {
   await stand(a, customer.at[0], customer.at[2]);
   await barStatus(a, "타코야키 포장마차예요.");
   await shot(a, "50-takoyaki-stall-desktop");
-  await use(a, "타코야키 사기");
+  await useFocus(a, "타코야키 사기");
   await everyoneSees(
     "가게 사람이 A의 배를 굽는다",
     (id) => window.__game.state.play.takoyaki.vendor?.busy && window.__game.state.guests.find((guest) => guest.id === id)?.trayAt > 0,
@@ -2072,7 +2076,7 @@ async function takoyakiRound() {
   bots.push(...filling);
   for (const [n, bot] of filling.entries()) await bot.sit(n);
   await teleport(c, 1.2, 4.4);
-  await use(c, "줄 서기");
+  await useFocus(c, "줄 서기");
   await standsAt([a, b, c], [c.guestId], [lineSlot(0).at], "C가 줄의 첫 자리에 섬");
   await game(c, () => window.__game.game.play("takoyaki"));
   await toastSays(c, "줄에 선 동안은 사러 갈 수 없어요. 줄 밖의 친구가 나눠 줄 수 있어요.");
@@ -2662,7 +2666,7 @@ try {
   await teleport(c, -0.4, 6);
   await act(c, "포장마차로 걸어가기").tap();
   await act(c, "앉기").waitFor({ timeout: 30000 });
-  await use(c, "앉기");
+  await useFocus(c, "앉기");
   await until(c, () => window.__game.state.me.stool !== null, null, { what: "C 앉기" });
   const stoolC = (await state(c)).me.stool;
   assert.equal(new Set([stoolA, stoolB, stoolC]).size, 3, "세 손님은 서로 다른 자리에 앉아야 한다");
@@ -3234,7 +3238,7 @@ try {
     };
     requestAnimationFrame(sample);
   });
-  await use(d, "앉기");
+  await useFocus(d, "앉기");
   await until(d, (stool) => window.__game.state.me.stool === stool, stoolB, { what: "남겨진 그릇 자리에 앉기" });
   for (const page of [a, c, d]) {
     const cleared = await until(
@@ -3926,7 +3930,7 @@ try {
     await teleport(a, perch.pet.at[0], perch.pet.at[2]);
     await barStatus(a, "고양이가 앉아 있어요.");
     assert.deepEqual((await promptOf(a))?.labels, ["쓰다듬기"], "고양이 옆에 서면 고양이 위에 쓰다듬기가 뜬다");
-    await use(a, "쓰다듬기");
+    await useFocus(a, "쓰다듬기");
     for (const page of [a, c, d]) await heardPlay(page, "played", "pet", a.guestId);
     for (const page of [a, c, d]) {
       await until(page, () => window.__game.state.play.pet.purring && window.__game.state.play.pet.heart, null, { what: `고양이가 가르랑거림 (${page.label})` });
@@ -4027,7 +4031,7 @@ try {
     const began = await a.evaluate(() => window.__game.game.serverNow());
     await teleport(a, machine[0], machine[2]);
     await barStatus(a, "자판기 앞이에요.");
-    await use(a, "캔 뽑기");
+    await useFocus(a, "캔 뽑기");
     for (const page of [a, c, d]) await heardSince(page, "can", a.guestId, began);
     await everyoneSees("A가 캔을 듦", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.hold === "can", a.guestId);
     const vended = await stagedPlay(a, "can", a.guestId, 0);
@@ -4124,7 +4128,7 @@ try {
     await everyoneSees("여섯 자리가 다시 참", () => window.__game.state.stools.every((holder) => holder !== null));
     await teleport(c, 1.2, 3.4);
     await barStatus(c, "자리가 모두 찼어요.");
-    await use(c, "줄 서기");
+    await useFocus(c, "줄 서기");
     await barStatus(c, "대기 1번째");
     const [seat0, seat1] = bench.seats;
     assert.deepEqual(
@@ -4141,7 +4145,7 @@ try {
     await act(c, "벤치에 앉기").waitFor();
     const promptRows = await c.evaluate(() => new Set([...document.querySelectorAll("#prompt button")].map((button) => Math.round(button.getBoundingClientRect().top))).size);
     assert.equal(promptRows, 1, "휴대폰의 프롬프트는 한 줄이다");
-    await use(c, "벤치에 앉기");
+    await useFocus(c, "벤치에 앉기");
     await everyoneSees("C가 벤치에 앉음", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.bench === 0, c.guestId);
     for (const page of [a, c, d]) {
       await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id).base === "sit_bench", c.guestId, { what: `벤치에 앉은 자세 (${page.label})` });
@@ -4167,7 +4171,7 @@ try {
     );
     assert.equal(await game(a, () => window.__game.game.play("bench", null, 0)), false);
     await toastSays(a, "누가 앉아 있는 자리예요.");
-    await use(a, "벤치에 앉기");
+    await useFocus(a, "벤치에 앉기");
     await everyoneSees("A가 둘째 자리에 앉음", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.bench === 1, a.guestId);
     // Seated, the guest is not offered the bench again.
     await act(a, "벤치에 앉기").waitFor({ state: "detached" });

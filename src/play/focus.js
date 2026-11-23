@@ -19,12 +19,21 @@ export const REACH = Object.freeze({ stool: 1.8, wait: 3.5, place: 1.8, guest: 3
 export const CONE = Object.freeze({ near: 1.3, angle: 0.8 });
 /** Metres a radian off the facing direction counts as, when two things compete for the focus. */
 const TURN_METRES = 0.55;
+/** Metres from a thing's anchor within which the guest stands on it: which way they face no longer counts. */
+const ON_IT = 0.4;
+/**
+ * Metres another guest counts as farther than a thing at the same distance:
+ * two guests who walk to the back of the line together, or stop at the
+ * vending machine side by side, are each offered the thing, not each other,
+ * even when the other guest had the focus on the way (more than `HOLD.bonus`).
+ */
+const PERSON_METRES = 0.4;
 /**
  * The focus holds against flicker: the thing focused last frame is scored
  * `bonus` metres nearer than it is, and keeps the focus a little past its
  * reach (`stretch`), so walking between two things does not swap them every frame.
  */
-export const HOLD = Object.freeze({ bonus: 0.35, stretch: 1.15 });
+export const HOLD = Object.freeze({ bonus: 0.25, stretch: 1.15 });
 
 /** The key every prompt in the world uses. */
 const USE_KEY = "E";
@@ -130,10 +139,12 @@ export function pickFocus(pose, cameraYaw, items, held = null) {
     const kept = item.id === held;
     const distance = Math.hypot(item.from.x - pose.x, item.from.z - pose.z);
     if (distance > item.reach * (kept ? HOLD.stretch : 1)) continue;
-    const bearing = Math.atan2(item.anchor[0] - pose.x, item.anchor[2] - pose.z);
-    const off = Math.min(turnOff(bearing - pose.yaw), turnOff(bearing - cameraYaw));
+    const dx = item.anchor[0] - pose.x;
+    const dz = item.anchor[2] - pose.z;
+    const bearing = Math.atan2(dx, dz);
+    const off = Math.hypot(dx, dz) < ON_IT ? 0 : Math.min(turnOff(bearing - pose.yaw), turnOff(bearing - cameraYaw));
     if (item.cone && distance > near && off > CONE.angle) continue;
-    const score = distance + off * TURN_METRES - (kept ? HOLD.bonus : 0);
+    const score = distance + off * TURN_METRES + (item.type === "guest" ? PERSON_METRES : 0) - (kept ? HOLD.bonus : 0);
     if (score < bestScore) {
       bestScore = score;
       best = item;
