@@ -1,0 +1,121 @@
+{
+  "name": "D",
+  "clips": [
+    {
+      "src": "marketing/clips/hf2/D1-feed.mp4",
+      "from": 0.15,
+      "len": 2.8
+    },
+    {
+      "src": "marketing/clips/hf2/D2-vendor.mp4",
+      "from": 0.0,
+      "len": 2.3
+    },
+    {
+      "src": "marketing/clips/raw/takoyaki-b-2026-11-23T03-31-15.mp4",
+      "from": 8.6,
+      "len": 1.4
+    },
+    {
+      "src": "marketing/clips/raw/takoyaki-b-2026-11-23T03-31-15.mp4",
+      "from": 10.95,
+      "len": 1.3
+    },
+    {
+      "src": "marketing/clips/hf2/D1-feed.mp4",
+      "from": 3.0,
+      "len": 2.0
+    }
+  ],
+  "beds": [
+    {
+      "src": "public/audio/rain.mp3",
+      "volume": 0.3
+    },
+    {
+      "src": "public/audio/music-hanagoyomi.mp3",
+      "volume": 0.6,
+      "from": 0,
+      "fade_in": 0.05,
+      "fade_out": 1.2
+    }
+  ],
+  "sfx": [
+    {
+      "src": "public/audio/exhale.mp3",
+      "at": 1.4,
+      "volume": 1.0
+    },
+    {
+      "src": "public/audio/exhale.mp3",
+      "at": 7.3,
+      "volume": 0.8
+    }
+  ],
+  "captions": {
+    "ko": [
+      {
+        "start": 0,
+        "end": 2.8,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1380)}줄 서 있는 친구한테\\N타코야키 먹여 줬더니"
+      },
+      {
+        "start": 1.3,
+        "end": 2.8,
+        "style": "callout",
+        "text": "{\\an5\\pos(560,330)}앗 뜨거!"
+      },
+      {
+        "start": 2.8,
+        "end": 5.1,
+        "style": "note",
+        "text": "{\\an5\\pos(540,1500)}5초 전"
+      },
+      {
+        "start": 5.1,
+        "end": 7.8,
+        "style": "callout",
+        "text": "{\\an5\\pos(540,1180)}친구 화면에 뜬 것 ↓"
+      },
+      {
+        "start": 7.8,
+        "end": 9.8,
+        "style": "end",
+        "text": "{\\an5\\pos(540,1450)}줄 서 있어도 먹여 줄 수 있음\\N{\\fs56}같이 갈 친구 태그 · bambiramen.com"
+      }
+    ],
+    "en": [
+      {
+        "start": 0,
+        "end": 2.8,
+        "style": "hook",
+        "text": "{\\an5\\pos(540,1380)}Fed my friend takoyaki\\Nwhile he waited in line"
+      },
+      {
+        "start": 1.3,
+        "end": 2.8,
+        "style": "callout",
+        "text": "{\\an5\\pos(560,330)}Hot hot hot!"
+      },
+      {
+        "start": 2.8,
+        "end": 5.1,
+        "style": "note",
+        "text": "{\\an5\\pos(540,1500)}5 seconds earlier"
+      },
+      {
+        "start": 5.1,
+        "end": 7.8,
+        "style": "callout",
+        "text": "{\\an5\\pos(540,1180)}What popped up on his screen ↓"
+      },
+      {
+        "start": 7.8,
+        "end": 9.8,
+        "style": "end",
+        "text": "{\\an5\\pos(540,1450)}You can feed friends in the line\\N{\\fs56}Tag yours · bambiramen.com"
+      }
+    ]
+  }
+}
