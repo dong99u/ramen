@@ -1,31 +1,32 @@
 {
-  "note": "2차 콘텐츠 (2026-11-23). 근거: marketing/social/metrics-2026-11-23.md. 모두 초안으로만 저장했고 예약하지 않았습니다.",
+  "note": "2차 콘텐츠 (2026-11-23). 근거: marketing/social/metrics-2026-11-23.md. 11/23 사용자 승인으로 아래 'schedule'대로 예약함.",
   "videos": {
-    "D": {"file": "marketing/reels/out/D-ko.mp4", "en": "marketing/reels/out/D-en.mp4", "typefully_media_id": "9f1639c1-9543-4a68-886f-d469452792d9", "music": "Hanagoyomi2 by PeriTune (CC BY 4.0)", "made_with": "Higgsfield GPT Image 2.6 키프레임 + Seedance 2.5 이미지→영상, 실제 게임 화면 1컷"},
-    "E": {"file": "marketing/reels/out/E-ko.mp4", "en": "marketing/reels/out/E-en.mp4", "typefully_media_id": "df2f61c9-06af-4afd-8008-6ead02ea6ec8", "music": "Hanadoki by PeriTune (CC BY 4.0)", "made_with": "11/23 12:40 실제 불꽃놀이 녹화"}
-  },
-  "typefully_x_drafts": {
-    "12122427": "x2-D-takoyaki: 줄 서 있는 친구 배고플까 봐 라멘 게임에 타코야키 먹여 주기 넣었습니다 / 갓 구운 첫 알은 뜨거움 (+영상 D, 링크 답글)",
-    "12122428": "x2-E-fireworks: 불꽃놀이 보고 싶어서 라멘 게임 하늘에 불꽃놀이 넣었습니다 / 오늘 점심엔 누가 자기 반 이름을 쏘아 올림 (+영상 E, 링크 답글)",
-    "12122429": "x2-goldfish: 축제 가고 싶어서 라멘 골목에 금붕어 뜨기 넣었습니다 / 황금 금붕어 한 마리에 10점, 너무 휘저으면 종이 찢어짐",
-    "12122430": "x2-friday: 불금에 약속 없어서 모르는 사람 열한 명이랑 라멘 먹는 게임 만들었습니다 / 옆자리 사람 전부 진짜 사람임"
-  },
-  "buffer_drafts": {
-    "6b03b8ccd864a011051b65c6": "IG 릴스 D",
-    "6b03b8cfd5eabfb8cc023b15": "YT Shorts D",
-    "6b03b8d4d5eabfb8cc023c62": "Threads D (질문형, 링크는 답글, 주제 인디게임)",
-    "6b03b8ddd5eabfb8cc023f1a": "IG 릴스 E",
-    "6b03b8e0a6de38de9eb80a2e": "YT Shorts E",
-    "6b03b8e8cc364169c1aab4ed": "Threads E (질문형, 링크는 답글, 주제 인디게임)"
-  },
-  "proposed_swap": {
-    "why": "X 예약분 중 초대형(월요일, 야식, 첫눈)은 11/22 '추운 날'이 5회로 가장 약했던 형식. X 월 10건 한도가 다 차 있어 새로 예약하지 않고 내용을 바꿔 끼우는 안.",
-    "x": {
-      "12081797 (11/23 21:00 monday)": "→ x2-D-takoyaki",
-      "12081802 (11/24 12:30 friendship)": "→ x2-E-fireworks (12:40 쇼 10분 전)",
-      "12081799 (11/24 21:00 latenight)": "→ x2-goldfish",
-      "12081800 (11/27 21:00 friday)": "→ x2-friday (초대형을 '만들었습니다'형으로)"
+    "D": {
+      "file": "marketing/reels/out/D-ko.mp4",
+      "en": "marketing/reels/out/D-en.mp4",
+      "typefully_media_id": "9f1639c1-9543-4a68-886f-d469452792d9",
+      "music": "Hanagoyomi2 by PeriTune (CC BY 4.0)",
+      "made_with": "Higgsfield GPT Image 2.6 키프레임 + Seedance 2.5 이미지→영상, 실제 게임 화면 1컷"
     },
-    "buffer": "D: 11/24 12:30 IG·YT·Threads, E: 11/25 12:30 IG·YT·Threads (점심 슬롯, B가 퍼진 시간)"
+    "E": {
+      "file": "marketing/reels/out/E-ko.mp4",
+      "en": "marketing/reels/out/E-en.mp4",
+      "typefully_media_id": "df2f61c9-06af-4afd-8008-6ead02ea6ec8",
+      "music": "Hanadoki by PeriTune (CC BY 4.0)",
+      "made_with": "11/23 12:40 실제 불꽃놀이 녹화"
+    }
+  },
+  "schedule": {
+    "x_typefully (기존 예약 글의 내용만 교체, 시간 유지)": {
+      "12081797 11/23 21:00": "x2-D-takoyaki (+영상 D, 링크 답글)",
+      "12081802 11/24 12:30": "x2-E-fireworks (+영상 E, 12:40 쇼 10분 전)",
+      "12081799 11/24 21:00": "x2-goldfish",
+      "12081800 11/27 21:00": "x2-friday"
+    },
+    "buffer": {
+      "11/24 12:30": "D: IG 6b03b8ccd864a011051b65c6, YT 6b03b8cfd5eabfb8cc023b15, Threads 6b03b8d4d5eabfb8cc023c62",
+      "11/25 12:30": "E: IG 6b03b8ddd5eabfb8cc023f1a, YT 6b03b8e0a6de38de9eb80a2e, Threads 6b03b8e8cc364169c1aab4ed",
+      "초안으로 내림(같은 슬롯)": "m-pair IG/YT, Threads 우정 파괴(11/24 12:30), 추운 날 IG/YT, Threads 40초(11/25 12:30)"
+    }
   }
 }
