@@ -2968,13 +2968,7 @@ try {
   await c.getByRole("button", { name: "인사", exact: true }).tap();
   await slot(c, "인사말").tap();
   await slot(c, "따뜻하네요.").tap();
-  await logLine(a, "민지", "따뜻하네요.").waitFor().catch(async (error) => {
-    await c.screenshot({ path: "test-results/debug-greet-phone.jpg", type: "jpeg" });
-    await a.screenshot({ path: "test-results/debug-greet-desktop.jpg", type: "jpeg" });
-    const said = (page) => page.evaluate(() => window.__game.events.filter((e) => ["said", "refused"].includes(e.kind)).slice(-5).map((e) => [e.kind, e.id, e.text, e.reason, e.action]));
-    console.log("DEBUG c", JSON.stringify(await said(c)), "a", JSON.stringify(await said(a)), JSON.stringify(await a.evaluate(() => document.getElementById("log").innerHTML)));
-    throw error;
-  });
+  await logLine(a, "민지", "따뜻하네요.").waitFor();
   await until(
     b,
     (id) => window.__game.events.filter((e) => e.kind === "said" && e.id === id).at(-1)?.text === null,
@@ -3999,7 +3993,10 @@ try {
 
     // One stroke at a time, and the guest who strokes sees it. A's camera is behind them, where a walk
     // up to the cat from the cart leaves it; D stands within reach of the same spot, at A's back.
-    await stand(d, perch.pet.at[0] - 0.45, perch.pet.at[2] - 0.1);
+    // D faces the cat, so the cat is what D is turned to (play/focus.js), not the bench beside it.
+    await game(d, ([x, z, yaw]) => window.__game.teleport(x, z, yaw), [perch.pet.at[0] - 0.45, perch.pet.at[2] - 0.1, perch.pet.yaw]);
+    await game(d, (yaw) => window.__game.game.director.faceAlong(yaw), perch.pet.yaw);
+    await settle(d);
     await barStatus(d, "고양이가 앉아 있어요.");
     await game(a, (yaw) => window.__game.game.director.faceAlong(yaw), perch.pet.yaw);
     await settle(a);
