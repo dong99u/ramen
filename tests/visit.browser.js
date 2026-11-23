@@ -2352,6 +2352,45 @@ try {
     `달리기: Shift와 조이스틱 끝으로 달리고, 카메라 화각이 ${(runOwn.fov - walkOwn.fov).toFixed(1)}° 넓어지고, 다른 브라우저가 달리는 클립과 ${(runSeen.speed / walkSeen.speed).toFixed(2)}배 빠르기를 보며, 자동 걷기는 걷는다`,
   );
 
+  // 점프: Space on a desktop and the round button on a phone; another browser draws the same arc.
+  /** The highest a page draws guest `id` over `ms`, and the clips it shows them in meanwhile. */
+  const topOf = (page, id, ms = 1300) =>
+    page.evaluate(
+      async ([guest, span]) => {
+        let top = 0;
+        const bases = new Set();
+        const began = performance.now();
+        while (performance.now() - began < span) {
+          const actor = window.__game.game.actors.get(guest);
+          top = Math.max(top, actor.rig.object.position.y);
+          bases.add(actor.animator.state.base);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return { top, bases: [...bases], y: window.__game.game.actors.get(guest).rig.object.position.y };
+      },
+      [id, ms],
+    );
+  await stand(a, 0.4, 14);
+  await a.locator("#world").focus();
+  const sampled = Promise.all([topOf(a, a.guestId), topOf(b, a.guestId)]);
+  await sleep(100);
+  await a.keyboard.down("Space");
+  await sleep(400);
+  await a.keyboard.up("Space");
+  const [ownJump, seenJump] = await sampled;
+  assert.ok(ownJump.top > 0.5 && ownJump.top < 0.56, `누르고 있으면 0.55 m 가까이 뛴다 (${ownJump.top.toFixed(3)} m)`);
+  assert.ok(seenJump.top > 0.45 && seenJump.top < 0.56, `다른 브라우저도 같은 높이로 그린다 (${seenJump.top.toFixed(3)} m)`);
+  assert.ok(seenJump.bases.includes("jump_air"), `다른 브라우저가 공중의 클립을 본다 (${seenJump.bases.join(", ")})`);
+  assert.deepEqual([ownJump.y, seenJump.y], [0, 0], "둘 다 땅에 내려선다");
+  const leaps = (await state(c)).pose.leaps;
+  const tapped = topOf(a, c.guestId, 1200);
+  await sleep(100);
+  await c.locator("#jump").tap();
+  const hop = await tapped;
+  assert.equal((await state(c)).pose.leaps, leaps + 1, "휴대폰의 점프 버튼으로 뛴다");
+  assert.ok(hop.top > 0.1 && hop.top < ownJump.top, `톡 누르면 낮게 뛰고, 다른 브라우저도 본다 (${hop.top.toFixed(3)} m)`);
+  pass(`점프: Space를 누르고 있으면 ${ownJump.top.toFixed(2)} m, 다른 브라우저에 ${seenJump.top.toFixed(2)} m로 보이고, 휴대폰 버튼을 톡 누르면 ${hop.top.toFixed(2)} m`);
+
   // The three stand close: A and B side by side, C a step ahead of them, every camera behind its guest.
   await stand(a, 0.6, 9);
   await stand(b, -0.6, 9);

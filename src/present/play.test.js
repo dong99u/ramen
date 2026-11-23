@@ -56,15 +56,20 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
     // A place's button is on the bar, which has room for one letter more (the festival's "오미쿠지 뽑기").
     assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 7 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
-    assert.ok(["emote", "ring", "place", "prompt", "tool", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
+    assert.ok(["emote", "ring", "place", "prompt", "tool", "stick", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
     assert.equal(typeof kind.stage, "function");
     assert.equal(typeof kind.available, rule.auto ? "undefined" : "function", `${name}: 손님이 하는 종류는 지금 되는지 답한다`);
     assert.equal(Boolean(kind.ask), Boolean(rule.consent), `${name}: 승낙이 필요한 종류만 청하는 말을 가진다`);
     assert.equal(Boolean(rule.target?.guest) && !rule.auto, kind.offer === "ring", `${name}: 손님을 고르는 종류는 고리에서 내놓는다`);
     assert.equal(typeof kind.prompt === "function", kind.offer === "prompt", `${name}: 알림 칸으로 내놓는 종류는 언제 뜨는지 안다`);
-    // A choice is a list of labels in the ring, and a spot to tap for each at a place.
-    const choices = kind.offer === "place" ? kind.spots(view()).filter((spot) => spot.pick !== undefined).length : (kind.picks?.length ?? 0);
+    // A choice is a list of labels in the ring, and a spot to tap for each at a place. The stick's button says its pick by how long it is held.
+    const choices =
+      kind.offer === "place"
+        ? kind.spots(view()).filter((spot) => spot.pick !== undefined).length
+        : kind.offer === "stick"
+          ? rule.picks
+          : (kind.picks?.length ?? 0);
     assert.equal(choices, rule.picks ?? 0, `${name}: 고를 것이 있는 종류는 방이 세는 만큼 내놓는다`);
     assert.ok(kind.offer !== "emote" || kind.did, `${name}: 혼자 하는 동작은 읽어 줄 말이 있다`);
     assert.ok(kind.did || kind.together || kind.line, `${name}: 일어난 일을 읽어 줄 말이 있다`);
