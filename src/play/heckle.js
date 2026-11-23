@@ -42,7 +42,7 @@ export default {
   picks: heckleLines,
   clips: { guest: ["fist_shake"] },
   props: ["fx_sweat"],
-  /** In the ring only for a guest who waits, around a guest on a stool. */
+  /** On the wheel of a guest on a stool, only for a guest who waits. */
   shown: (view, target) =>
     Boolean(view.me) && view.me.stool === null && target?.stool != null && inLine(view.cart, view.me.id),
   available: (view, target, pick = 0) => allowed("heckle", view, target, { pick }),

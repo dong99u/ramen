@@ -114,13 +114,16 @@ export function interactables({ view, stools = [], wait = null, guests = [] }) {
 
 /**
  * The interactable the guest is turned to, or null. `pose` is where the guest
- * is ({ x, z, yaw }, yaw 0 facing +z), `cameraYaw` where the camera looks, on
- * the same terms. Of the things within reach, the one nearest counting each
- * radian off the nearer of the two facings as `TURN_METRES` wins; a guest
- * beyond `CONE.near` must be looked at. `held` is the id focused last frame,
- * which keeps the focus as `HOLD` says.
+ * is ({ x, z, yaw, seated }, yaw 0 facing +z), `cameraYaw` where the camera
+ * looks, on the same terms. Of the things within reach, the one nearest
+ * counting each radian off the nearer of the two facings as `TURN_METRES`
+ * wins; a guest beyond `CONE.near` must be looked at, and from a stool every
+ * guest must, since the neighbours sit closer than that and the stool faces
+ * the counter. `held` is the id focused last frame, which keeps the focus as
+ * `HOLD` says.
  */
 export function pickFocus(pose, cameraYaw, items, held = null) {
+  const near = pose.seated ? 0 : CONE.near;
   let best = null;
   let bestScore = Infinity;
   for (const item of items) {
@@ -129,7 +132,7 @@ export function pickFocus(pose, cameraYaw, items, held = null) {
     if (distance > item.reach * (kept ? HOLD.stretch : 1)) continue;
     const bearing = Math.atan2(item.anchor[0] - pose.x, item.anchor[2] - pose.z);
     const off = Math.min(turnOff(bearing - pose.yaw), turnOff(bearing - cameraYaw));
-    if (item.cone && distance > CONE.near && off > CONE.angle) continue;
+    if (item.cone && distance > near && off > CONE.angle) continue;
     const score = distance + off * TURN_METRES - (kept ? HOLD.bonus : 0);
     if (score < bestScore) {
       bestScore = score;

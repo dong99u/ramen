@@ -43,7 +43,7 @@ export default {
   icon: "shake",
   offer: "guest",
   clips: { guest: ["wobble"] },
-  /** In the ring for a guest on their feet, around a guest on a stool. */
+  /** On the wheel of a guest on a stool, for a guest on their feet. */
   shown: (view, target) => Boolean(view.me) && view.me.stool === null && target?.stool != null,
   available: (view, target) => allowed("shake", view, target),
   line(event, { myId, names }) {

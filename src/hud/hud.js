@@ -1052,6 +1052,10 @@ export function createHud({
       field.value = sentLine;
       drawCount();
     },
+    /** On a stool, where the scene's top left is the owner: the help box keeps to another corner (style.css). */
+    setSeated(on) {
+      game.classList.toggle("seated", on);
+    },
     /** In the eating close-up the log keeps to its newest lines, clear of the bowl. */
     setCloseUp(on) {
       game.classList.toggle("closeup", on);

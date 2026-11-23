@@ -15,7 +15,7 @@ export const TOAST = { gap: 0.76, swivel: 0.52 };
 
 /**
  * 건배: asked of a picked guest, done by both once they say yes. Both hold a
- * can; the ring shows it only to a guest who holds one.
+ * can; the wheel and the prompt over a guest show it only to a guest who holds one.
  */
 export default {
   kind: "cheers",

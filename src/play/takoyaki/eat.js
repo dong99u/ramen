@@ -9,7 +9,7 @@ const clip = contract.clips.guest.drink;
  * 한 알 먹기: one ball from the tray in the hand. The arm brings the tray up
  * as it does a can (`drink`), the ball goes into the mouth, and a hot one
  * makes the guest cry out and fan it. Offered while a tray is held: in the
- * emote row, and on the bar for a guest on their feet.
+ * guest's own wheel, and in the help box for a guest on their feet.
  */
 export default {
   kind: "takoyaki_eat",

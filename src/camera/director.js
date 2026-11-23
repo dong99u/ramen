@@ -48,8 +48,8 @@ const SEAT_FIT = { bowl: 0.12, head: 0.15, plaque: 0.11, headLean: 0.38, margin:
  * on the back wall, and field of view. `reading` is the wide-screen view while
  * a plaque is in hand: lower and closer, which is the largest the sample bowl
  * gets with the plaque tops and the bowl both clear of the controls.
- * The tall view sits low and aims high: the bare counter front goes behind the
- * action bar, and the bulb that hangs over the middle of the counter stays
+ * The tall view sits low and aims high: the bare counter front keeps to the
+ * bottom of the screen, and the bulb that hangs over the middle of the counter stays
  * above the frame however far the view turns, because a lamp that close fills
  * the screen with bloom.
  */

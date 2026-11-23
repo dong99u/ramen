@@ -777,7 +777,7 @@ export const FIRST_PERSON = { seat: true, bowl: true, glance: true, sky: true };
 const key = (label, hint) => ({ label, hint });
 
 /**
- * 후기 남기기: offered on the bar of a guest who has just emptied a bowl here,
+ * 후기 남기기: offered in the help box of a guest who has just emptied a bowl here,
  * until they put a review up for it (`reviewed`, the bowls they had then). From
  * the second bowl it says how many and stands out; `lead` is the part a phone
  * leaves out.
@@ -789,7 +789,7 @@ function reviewAction(me, reviewed) {
   return [bowls >= 2 ? { ...action, lead: `오늘 ${bowls}그릇째 · `, festive: true } : action];
 }
 
-/** How to walk and run, read under the bar's status out in the alley: with keys, and with the touch stick. */
+/** How to walk and run, read under the help box's status out in the alley: with keys, and with the touch stick. */
 const WALK_HINT = {
   keys: "WASD · 방향키 · 화면을 눌러 이동 · Shift 달리기",
   touch: "화면을 눌러 이동 · 스틱을 끝까지 밀면 달려요",
@@ -1020,7 +1020,7 @@ const GO_REFUSAL = {
 
 /**
  * The sentence for a `refused` event, or null when there is nothing to say:
- * the bar never offers what `phase` forbids, and a second press of "자리로 가기"
+ * the help box never offers what `phase` forbids, and a second press of "자리로 가기"
  * that reaches the room after the first is not news.
  */
 export function refusal(event) {

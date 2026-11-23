@@ -100,7 +100,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
   const hidden = new Set(readHidden());
   /** The sheet that is up: { id, view, key } with `key` what it was last drawn from. */
   let open = null;
-  /** How many bowls the guest had when their last review went up: the bar stops offering one for that bowl. */
+  /** How many bowls the guest had when their last review went up: the help box stops offering one for that bowl. */
   let reviewed = null;
   let unhook = [];
 
@@ -273,7 +273,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
       for (const game of Object.values(games)) game.connect(room);
       refresh();
     },
-    /** Brought up to date with the bar: the write box follows the bowls and the link. */
+    /** Brought up to date with the help box: the write box follows the bowls and the link. */
     update() {
       drawSheet();
     },

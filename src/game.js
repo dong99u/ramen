@@ -846,7 +846,7 @@ export function createGame({
     const seat = seated ? world.seats[mine.stool]?.position : null;
     camera.getWorldDirection(scratch);
     const look = Math.atan2(scratch.x, scratch.z);
-    const pose = seat ? { x: seat.x, z: seat.z, yaw: look } : loco.pose;
+    const pose = seat ? { x: seat.x, z: seat.z, yaw: look, seated: true } : loco.pose;
     return pickFocus(pose, look, items, play.focus);
   }
 
@@ -1894,6 +1894,7 @@ export function createGame({
     if (joined) newRoom = false;
     if (seated) bowls.get(mine.stool)?.setSteam?.(mode !== "glance");
     if ((mode === "bowl") !== local.closeUp) hud.setCloseUp((local.closeUp = mode === "bowl"));
+    if (seated !== local.seatedHud) hud.setSeated((local.seatedHud = seated));
     board.setActive(mode === "seat" && mine?.visit.phase === "menu");
     board.setHover(local.hover);
     board.setSelected(mine && mine.visit.phase !== "street" ? mine.visit.dish : null);

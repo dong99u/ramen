@@ -32,7 +32,7 @@ export default {
       off: allowed("bench", view, null, { pick }),
     }));
   },
-  /** What the bar reads while the guest sits there and has nothing more pressing. */
+  /** What the help box reads while the guest sits there and has nothing more pressing. */
   bar: (view) =>
     view.me?.bench == null ? null : { status: "벤치에 앉아 쉬는 중이에요.", detail: "걸어가면 일어나요." },
   mount(ctx) {

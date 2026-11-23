@@ -13,7 +13,8 @@
 //
 //   node scripts/shots.mjs alley   (a second cart, the owner's news, a typed line, the bowl left behind and the stack)
 //   node scripts/shots.mjs line    (a full cart, the line, a call on a phone, the server sheet, and a long line seen from the alley and from a stool)
-//   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the ring, the request prompt and 하이파이브)
+//   node scripts/shots.mjs play    (a run, the four emotes standing and seated on a full and a low model, the prompts over a stool, the vending
+//                                   machine and another guest, the action wheel, the request bubble and 하이파이브)
 //   node scripts/shots.mjs ladle   (the owner's ladle on each of the four bodies, a stolen topping and the telling, a heckle, the scolding, a shaken stool)
 //   node scripts/shots.mjs festival   (the matsuri corners from the spawn, the takoyaki stall, the shrine, the goldfish booth and the review board,
 //                                      desktop high and phone low, with draw calls and triangles; festival-desktop-high or festival-phone-low for one)
@@ -93,6 +94,26 @@ async function until(page, fn, arg, { timeout = 60000, what = "" } = {}) {
 const state = (page) => page.evaluate(() => window.__game.state);
 const act = (page, id, payload) => page.evaluate(([i, p]) => window.__game.act(i, p), [id, payload]);
 const hold = (page, on) => page.evaluate((flag) => (window.__game.paused = flag), on);
+/** Until guest `id` is in focus on a page and their prompt is up, the camera still. */
+async function focusOn(page, id) {
+  await until(page, (target) => window.__game.state.play.focus === `guest:${target}` && !document.getElementById("prompt").hidden, id, {
+    what: "손님 위의 프롬프트",
+  });
+  await sleep(300);
+}
+/** Until the action wheel is up. */
+async function wheelUp(page) {
+  await until(page, () => !document.getElementById("wheel").hidden, null, { what: "휠" });
+  await sleep(250);
+}
+/** A finger held on a phone's screen until it is a long press, through the browser's own touch input. */
+async function longPress(page, at) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x, y: at.y }] });
+  await sleep(750);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
 
 async function settle(page) {
   await sleep(250);
@@ -460,6 +481,7 @@ async function alley() {
     await until(b, () => window.__game.state.camera === "seat", null, { what: "앉은 시점" });
     await settle(b);
     await b.locator("#chat").tap();
+    await b.locator("#wheel .slot", { hasText: "말하기" }).tap();
     await b.locator("#line-text").tap();
     await b.keyboard.type("눈 오는 날엔 역시 라멘이죠");
     await shot(b, "3-chat-field");
@@ -517,7 +539,8 @@ async function alley() {
   }
 }
 
-const barButton = (page, label) => page.locator("#bar-actions").getByRole("button", { name: label });
+/** A key-cap a guest can press: in the prompt over the thing in focus, or in the help box. */
+const barButton = (page, label) => page.locator("#prompt, #help-actions").getByRole("button", { name: label });
 const press = (page, locator) => (page.tag.includes("phone") ? locator.tap() : locator.click());
 
 /**
@@ -781,32 +804,43 @@ async function play() {
   for (const page of pages) await lookAlong(page, Math.PI);
   await sleep(800);
 
-  // The emote row in the greeting panel, and the switch under it.
+  // The guest's own wheel, from the 인사 button: the emotes, the greetings, the chat line and the switch.
   await desk.getByRole("button", { name: "인사", exact: true }).click();
-  await sleep(300);
-  await shot(desk, "emote-row");
+  await wheelUp(desk);
+  await desk.mouse.move(720, 640);
+  await sleep(200);
+  await shot(desk, "wheel-own");
   await desk.keyboard.press("Escape");
   await phone.getByRole("button", { name: "인사", exact: true }).tap();
-  await sleep(300);
-  await shot(phone, "emote-row");
-  await phone.locator("#world").tap({ position: { x: 195, y: 700 } });
+  await wheelUp(phone);
+  await shot(phone, "wheel-own");
+  await phone.touchscreen.tap(6, 420);
   await place(phone, -0.55, 4.6, Math.PI / 2);
 
-  // The ring: a click on the body on the desktop, a tap on the name tag on the phone.
-  const body = await desk.evaluate((id) => window.__game.locate("body", id), phone.guestId);
-  await desk.mouse.click(body.x, body.y);
-  await until(desk, () => !document.getElementById("ring").hidden, null, { what: "고리" });
-  await sleep(200);
-  await shot(desk, "ring");
+  // The prompt over the guest one looks at: [E] 하이파이브 beside them. The phone picks with a tap on the name tag.
+  await focusOn(desk, phone.guestId);
+  await shot(desk, "prompt-guest");
   const tag = await phone.evaluate((id) => window.__game.locate("tag", id), desk.guestId);
   await phone.touchscreen.tap(tag.x, tag.y);
-  await until(phone, () => !document.getElementById("ring").hidden, null, { what: "휴대폰 고리" });
-  await sleep(200);
-  await shot(phone, "ring");
-  await phone.evaluate(() => window.__game.game.closeRing());
+  await focusOn(phone, desk.guestId);
+  await shot(phone, "prompt-guest");
+  // The wheel of that guest: Tab held on the desktop, a long press on the phone.
+  await desk.locator("#world").focus();
+  await desk.keyboard.down("Tab");
+  await wheelUp(desk);
+  await shot(desk, "wheel-guest");
+  await desk.keyboard.press("Escape");
+  await desk.keyboard.up("Tab");
+  const body = await phone.evaluate((id) => window.__game.locate("body", id), desk.guestId);
+  await longPress(phone, body);
+  await wheelUp(phone);
+  await shot(phone, "wheel-guest");
+  await phone.touchscreen.tap(6, 420);
 
-  // 하이파이브: asked from the ring, the prompt on the phone, and the slap on both screens.
-  await desk.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  // 하이파이브: E on the desktop, the bubble over the asker's head on the phone, and the slap on both screens.
+  await focusOn(desk, phone.guestId);
+  await desk.locator("#world").focus();
+  await desk.keyboard.press("KeyE");
   await until(phone, () => !document.getElementById("ask").hidden, null, { what: "청하는 알림" });
   await sleep(300);
   await shot(phone, "request");
@@ -842,6 +876,22 @@ async function play() {
   await desk.keyboard.up("KeyW");
   await desk.keyboard.up("ShiftLeft");
 
+  // Walking up to things: a free stool and the vending machine float their keys over themselves.
+  for (const page of pages) {
+    await place(page, -0.35, 2.5, Math.PI);
+    await until(page, () => window.__game.state.play.focus?.startsWith("stool:"), null, { what: "의자의 프롬프트" });
+    await settle(page);
+    await shot(page, "prompt-stool");
+  }
+  const vending = (await desk.evaluate(() => window.__game.game.places())).find((spot) => spot.kind === "can").stand;
+  for (const page of pages) {
+    await place(page, vending.x, vending.z, vending.yaw);
+    await until(page, () => window.__game.state.play.focus === "place:can", null, { what: "자판기의 프롬프트" });
+    await aimCamera(page, vending.yaw + 0.5);
+    await sleep(600);
+    await shot(page, "prompt-vending");
+  }
+
   // Seated on neighbouring stools, looking at each other.
   await sitAt(desk, 2);
   await sitAt(phone, 3);
@@ -853,12 +903,13 @@ async function play() {
     await settle(page);
   }
   await emotes("seated");
-  const seat = await desk.evaluate((id) => window.__game.locate("body", id), phone.guestId);
-  await desk.mouse.click(seat.x, seat.y);
-  await until(desk, () => !document.getElementById("ring").hidden, null, { what: "앉아서 고리" });
-  await sleep(200);
-  await shot(desk, "seated-ring");
-  await desk.locator("#ring-actions").getByRole("button", { name: "하이파이브" }).click();
+  // Looking at the neighbour puts them in focus: their prompt is up without a click.
+  await focusOn(desk, phone.guestId);
+  await shot(desk, "seated-prompt");
+  await focusOn(phone, desk.guestId);
+  await shot(phone, "seated-prompt");
+  await desk.locator("#world").focus();
+  await desk.keyboard.press("KeyE");
   await until(phone, () => !document.getElementById("ask").hidden, null, { what: "앉아서 청하는 알림" });
   await sleep(300);
   await shot(phone, "seated-request");
@@ -932,8 +983,17 @@ async function ladle() {
     const [deskStool, phoneStool] = [2, 3];
     await sitAt(desk, deskStool);
     await sitAt(phone, phoneStool);
-    const ringOpen = (page) => until(page, () => !document.getElementById("ring").hidden, null, { what: "고리" });
-    const ringButton = (page, label) => page.locator("#ring-actions").getByRole("button", { name: label, exact: true });
+    /** The wheel of the guest just picked: Tab held on the desktop (let go after its slice is clicked), a long press on the phone. */
+    const ringOpen = async (page) => {
+      const id = await until(page, () => (!document.getElementById("prompt").hidden && window.__game.state.play.picked) || null, null, { what: "프롬프트" });
+      if (page.tag.includes("phone")) await longPress(page, await page.evaluate((who) => window.__game.locate("body", who), id));
+      else {
+        await page.locator("#world").focus();
+        await page.keyboard.down("Tab");
+      }
+      await wheelUp(page);
+    };
+    const ringButton = (page, label) => page.locator("#wheel .slot").filter({ has: page.getByText(label, { exact: true }) });
     const pick = (page, id) => page.evaluate((target) => window.__game.game.pick(target), id);
 
     // The four bodies under the ladle: a and c on the desktop's side, b and d on the phone's.
@@ -985,6 +1045,7 @@ async function ladle() {
     await sleep(200);
     await shot(desk, "steal-ring");
     await ringButton(desk, "토핑 뺏기").click();
+    await desk.keyboard.up("Tab");
     await until(phone, (id) => window.__game.game.playing.staged.some((item) => item.play === "steal" && item.id === id), desk.guestId, { what: "뺏어 먹기" });
     await sleep(430);
     await shot(phone, "steal-leaving-bowl");
@@ -1018,11 +1079,12 @@ async function ladle() {
     await sleep(200);
     await shot(desk, "line-ring");
     await ringButton(desk, "재촉하기").click();
-    await desk.locator("#ring-actions.picks").waitFor();
+    await desk.locator("#wheel.picks").waitFor();
     await sleep(200);
     await shot(desk, "heckle-lines");
     const shouted = holdAtMark(desk, "heckle", desk.guestId, 1);
     await ringButton(desk, "빨리 먹고 나와!!!").click();
+    await desk.keyboard.up("Tab");
     await shouted;
     await sleep(120);
     await plain(desk, "heckle-shout");
@@ -1049,6 +1111,7 @@ async function ladle() {
     await sleep(200);
     await shot(desk, "behind-ring");
     await ringButton(desk, "의자 흔들기").click();
+    await desk.keyboard.up("Tab");
     await until(desk, (id) => window.__game.game.playing.staged.some((item) => item.play === "shake" && item.id === id), desk.guestId, { what: "의자 흔들기" });
     await sleep(140);
     await shot(desk, "shake-first-swing");
@@ -1076,7 +1139,7 @@ async function ladle() {
     await sleep(200);
     await shot(phone, "line-ring");
     await press(phone, ringButton(phone, "재촉하기"));
-    await phone.locator("#ring-actions.picks").waitFor();
+    await phone.locator("#wheel.picks").waitFor();
     await sleep(200);
     await shot(phone, "heckle-lines");
     const called = holdAtMark(phone, "heckle", phone.guestId, 1);
@@ -1262,16 +1325,15 @@ async function around(sky) {
     await shot(phone, "can-bar");
     const body = await desk.evaluate((id) => window.__game.locate("body", id), phone.guestId);
     await desk.mouse.click(body.x, body.y);
-    await until(desk, () => !document.getElementById("ring").hidden, null, { what: "고리" });
-    await sleep(200);
-    await shot(desk, "ring");
+    await focusOn(desk, phone.guestId);
+    await shot(desk, "prompt-cheers");
     const name = await phone.evaluate((id) => window.__game.locate("tag", id), desk.guestId);
     await phone.touchscreen.tap(name.x, name.y);
-    await until(phone, () => !document.getElementById("ring").hidden, null, { what: "휴대폰 고리" });
-    await sleep(200);
-    await shot(phone, "ring");
-    await phone.evaluate(() => window.__game.game.closeRing());
-    await desk.locator("#ring-actions").getByRole("button", { name: "건배" }).click();
+    await focusOn(phone, desk.guestId);
+    await shot(phone, "prompt-cheers");
+    // With a can in each hand, E over the other guest is 건배.
+    await desk.locator("#world").focus();
+    await desk.keyboard.press("KeyE");
     await until(phone, () => !document.getElementById("ask").hidden, null, { what: "건배를 청하는 알림" });
     await sleep(300);
     await shot(phone, "request");
@@ -1584,6 +1646,17 @@ async function festival(device, options, tier) {
   };
   await shot(page, "1-spawn");
   await report("1-spawn");
+  // Each place of the festival floats its key over itself once the guest stands at it.
+  const spots = (await page.evaluate(() => window.__game.game.places())).filter((spot) => spot.kind.startsWith("fest_") || spot.kind === "takoyaki");
+  for (const spot of spots) {
+    await place(page, spot.stand.x, spot.stand.z, spot.stand.yaw);
+    await until(page, (kind) => window.__game.state.play.focus === `place:${kind}` && !document.getElementById("prompt").hidden, spot.kind, {
+      what: `${spot.label}의 프롬프트`,
+    });
+    await aimCamera(page, spot.stand.yaw + 0.45);
+    await sleep(900);
+    await shot(page, `6-prompt-${spot.kind.replace("fest_", "")}`);
+  }
   for (const [name, x, z, aside, target] of FESTIVAL_VIEWS) {
     const [tx, , tz] = target(where);
     const yaw = Math.atan2(tx - x, tz - z);

@@ -49,7 +49,7 @@ export function allowed(kind, view, target = null, { pick, hands = true } = {}) 
 
 /**
  * An emote: a layered clip the guest plays alone, seated or standing, from the
- * row in the greeting panel. `face` is what the face does meanwhile
+ * guest's own action wheel. `face` is what the face does meanwhile
  * ({ smile, mouth } 0..1). `sound` is { key, marks, volume, rates }: the
  * recording `key` at each of the clip's `marks` (a name in the contract's
  * `marks`), the nth at `rates[n]`.

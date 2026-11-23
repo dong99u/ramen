@@ -624,6 +624,20 @@ select {
 #help-actions:empty {
   display: none;
 }
+/* on a stool the scene's top left is the owner's face: on a wide screen the box waits in the bottom right */
+@media (min-width: 721px) {
+  #game.seated #help {
+    top: auto;
+    left: auto;
+    right: calc(12px + var(--safe-r));
+    bottom: calc(14px + var(--safe-b));
+  }
+}
+/* the wheel has the screen to itself */
+#game.wheeling #help,
+#game.wheeling #prompt {
+  visibility: hidden;
+}
 #help.call {
   border-color: rgba(255, 178, 103, 0.75);
   animation: call 1.3s ease-in-out infinite;
@@ -674,6 +688,15 @@ select {
 }
 .key .glyph {
   font-size: 12px;
+}
+/* with a keyboard the cap says it: ← is ◀ */
+@media (pointer: fine) {
+  .key kbd + .glyph {
+    display: none;
+  }
+  .key:has(.glyph) {
+    padding-right: 5px;
+  }
 }
 .key[aria-pressed="true"] {
   border-color: var(--warm);
@@ -1015,7 +1038,7 @@ button.said:hover,
   flex-wrap: wrap;
   gap: 6px;
   max-width: 300px;
-  z-index: 2;
+  z-index: 4;
   filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
 }
 #prompt[hidden] {
@@ -1548,8 +1571,12 @@ button.said:hover,
   #game.sticking #talk {
     bottom: calc(166px + var(--safe-b));
   }
+  /* while the chat line is open the on-screen keyboard has the bottom: the line sits just above it */
   #game.talking #talk {
-    bottom: calc(10px + var(--safe-b));
+    top: 0;
+    bottom: auto;
+    height: calc(var(--view-h, 100vh) - 10px - var(--safe-b));
+    justify-content: flex-end;
   }
   #log {
     max-width: 100%;
@@ -1674,6 +1701,11 @@ button.said:hover,
   .act kbd,
   .key kbd {
     display: none;
+  }
+  /* a thumb's worth: the prompt and the bubble are what a phone taps */
+  #prompt .key,
+  #ask .key {
+    min-height: 44px;
   }
   .key {
     padding: 0 14px;

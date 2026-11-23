@@ -25,7 +25,7 @@ export default {
   offer: "guest",
   /** No clip of its own: two turns of the body and two bubbles. */
   clips: { guest: [] },
-  /** In the ring only around the guest right ahead in the line. */
+  /** On the wheel only of the guest right ahead in the line. */
   shown: (view, target) => Boolean(view.me && target) && aheadOf(view.cart, view.me.id) === target.id,
   available: (view, target) => allowed("tap", view, target),
   line(event, { myId, names }) {

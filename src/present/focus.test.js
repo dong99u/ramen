@@ -79,4 +79,8 @@ test("손님의 프롬프트: 지금 할 수 있는 첫 놀이를 E로, 더 있�
   assert.equal(pickFocus(pose(0, 6, Math.PI), 0, at(0, 6 + CONE.near + 0.5))?.id, "guest:you", "카메라를 돌려 바라보면 초점이 간다");
   assert.equal(pickFocus(pose(0, 6, Math.PI), Math.PI, at(0, 6 + CONE.near - 0.3))?.id, "guest:you", "바로 옆 손님은 어느 쪽을 보든");
   assert.equal(pickFocus(pose(0, 6, Math.PI), Math.PI, at(0, 6 - REACH.guest - 0.2)), null, "닿는 거리 밖");
+  const stool = { ...pose(0, 1.75, Math.PI), seated: true };
+  const neighbour = at(0.7, 1.75);
+  assert.equal(pickFocus(stool, Math.PI, neighbour), null, "의자에서 카운터를 보는 동안에는 옆자리 손님도 초점이 아니다");
+  assert.equal(pickFocus(stool, Math.PI / 2, neighbour)?.id, "guest:you", "옆자리를 보면(Q) 초점이 간다");
 });

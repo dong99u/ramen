@@ -8,8 +8,8 @@ export const OPEN = 0.1;
 /**
  * 마시기: a sip from the can in the hand, standing, on a stool or on the
  * bench. The first sip of a can opens it, and from then on it steams.
- * It is offered only while a can is held: in the emote row, and as a button
- * of the action bar for a guest on their feet (`handy`).
+ * It is offered only while a can is held: on the guest's own wheel, and as a key
+ * of the help box for a guest on their feet (`handy`).
  */
 export default {
   kind: "drink",
