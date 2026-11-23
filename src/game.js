@@ -995,9 +995,7 @@ export function createGame({
       pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
       const guest = guestUnder(x - rect.left, y - rect.top);
-      if (!guest) return;
-      play.picked = guest.id;
-      hud.openWheel(wheelFor(guest.id), { via: "press" });
+      if (guest) hud.openWheel(wheelFor(guest.id), { via: "press" });
     },
   });
 
@@ -1829,6 +1827,8 @@ export function createGame({
     const seated = mine ? SEATED(mine) : false;
     controls.setArrowsMove(!seated && !hud.wheelOpen);
 
+    // A guest picked by a tap is let go once this guest sets off: the focus is what they walk up to again.
+    if (play.picked && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) play.picked = null;
     // 영수증 카드: it never holds a guest up. Setting off on foot puts it away.
     if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
