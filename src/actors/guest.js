@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { affiliationLabel } from "../../shared/festival.js";
+import { JUMP, heightAt } from "../../shared/jump.js";
 import { AVATAR, contract, fullBowl, world as W } from "../config.js";
 import {
   GAZE,
@@ -46,9 +47,16 @@ function angleLerp(a, b, k) {
  * the start-card preview all come through here.
  *
  * sync(guest, pose, dt, t, env) every frame:
- *   pose { x, z, yaw, moving }  live street pose (own prediction or net sample)
- *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge }
- *        badge is what the name tag carries about the line (present/tables.js lineBadge)
+ *   pose { x, z, yaw, moving, ... }  live street pose: the guest's own page's
+ *        prediction, which has the feet's height in `y` (player/locomotion.js),
+ *        or a net sample, which has the `floor` they stand on and is lifted
+ *        here along the jumps `leap` was told of
+ *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge, now }
+ *        badge is what the name tag carries about the line (present/tables.js lineBadge),
+ *        now the room's clock as the net samples are drawn
+ * leap(arc) a jump of a guest drawn from net samples: { at, held } (play/jump.js).
+ *   A take-off plays `jump`, the air `jump_air` and a landing `jump_land`;
+ *   both feet moments are reported through ctx.onHop.
  * onEvent(event, env) for events that name this guest.
  * glanceAt(glance) turns the head to a Glance from present/gaze.js; the actor
  * reports the two moments only it can see through ctx.onGuestMoment.
@@ -114,6 +122,41 @@ export function createGuestActor({ guest, model, ctx }) {
 
   /** A whole-body clip of the play round that waits for the mouthful to end: { clip, face, left, seated }. */
   let waiting = null;
+  /**
+   * 점프: the feet's height and whether they are off the floor on the last
+   * frame, the take-offs of the guest's own page seen so far, and the arc a
+   * net-drawn guest is on: { at, held, launch, from } on the room's clock,
+   * `from` taken from where the body is drawn when the arc begins.
+   */
+  const air = { y: 0, airborne: false, leaps: 0, arc: null };
+
+  /**
+   * Where the feet are on this frame, { y, airborne, took }: `took` on the
+   * frame a jump leaves the floor. The guest's own page knows; for anyone
+   * else it is the arc of the jump they were told of, or a fall onto a floor
+   * that is lower now, or a quick rise onto one that is higher.
+   */
+  function feetOf(pose, now, dt) {
+    if (pose.y !== undefined) {
+      const took = (pose.leaps ?? 0) !== air.leaps;
+      air.leaps = pose.leaps ?? 0;
+      return { y: pose.y, airborne: Boolean(pose.airborne), took };
+    }
+    const floor = pose.floor ?? 0;
+    let took = false;
+    if (!air.arc && air.y > floor + JUMP.step) air.arc = { at: now, held: JUMP.holdTicks, launch: false, from: null };
+    if (air.arc && now >= air.arc.at) {
+      if (air.arc.from === null) {
+        air.arc.from = air.y;
+        took = air.arc.launch;
+      }
+      const { y, airborne } = heightAt(now - air.arc.at, { ...air.arc, to: floor });
+      if (!airborne) air.arc = null;
+      return { y, airborne, took };
+    }
+    const y = floor > air.y ? Math.min(floor, air.y + (floor - air.y) * Math.min(1, dt * 12) + 0.01) : floor;
+    return { y, airborne: false, took };
+  }
 
   /** Plays a clip unless `bodyGoal` gives the body to something else. True when it began. */
   function playClip(clip, options = {}) {
@@ -319,6 +362,14 @@ export function createGuestActor({ guest, model, ctx }) {
     headPosition(out) {
       return rig.bones.Head.getWorldPosition(out);
     },
+    /** 점프: a jump of this guest, drawn on its arc from `at` on the room's clock (see `feetOf`). */
+    leap({ at, held }) {
+      air.arc = { at, held, launch: true, from: null };
+    },
+    /** True while the feet are off the floor. */
+    get airborne() {
+      return air.airborne;
+    },
     /**
      * Draws the body at a spot in a looping clip of its own, or lets it back
      * with null: { x, z, yaw, clip, enter, leave, seconds, from, hands }.
@@ -380,8 +431,12 @@ export function createGuestActor({ guest, model, ctx }) {
     sync(guestNow, pose, dt, t, env) {
       const seated = SEATED(guestNow);
       if (seated) seatIndex = guestNow.stool;
+      let feet = { y: 0, airborne: false, took: false };
       if (pose) {
         const jumped = Math.hypot(pose.x - street.x, pose.z - street.z) > 4;
+        // A guest the room put somewhere else is put down there, not dropped onto it.
+        if (jumped) Object.assign(air, { y: pose.y ?? pose.floor ?? 0, arc: null });
+        if (!seated) feet = feetOf(pose, env.now ?? 0, dt);
         const snap = jumped ? 1 : Math.min(1, dt * 14);
         const before = { x: street.x, z: street.z };
         street.x += (pose.x - street.x) * snap;
@@ -409,13 +464,24 @@ export function createGuestActor({ guest, model, ctx }) {
         seatPosition.set(anchor.position.x, 0, anchor.position.z);
         rig.object.position.set(
           THREE.MathUtils.lerp(street.x, seatPosition.x, ease),
-          0,
+          feet.y * (1 - ease),
           THREE.MathUtils.lerp(street.z, seatPosition.z, ease),
         );
         rig.object.rotation.y = angleLerp(street.yaw, anchor.yaw, ease);
       } else {
-        rig.object.position.set(street.x, 0, street.z);
+        rig.object.position.set(street.x, feet.y, street.z);
         rig.object.rotation.y = street.yaw;
+      }
+      const landed = air.airborne && !feet.airborne;
+      Object.assign(air, { y: feet.y, airborne: feet.airborne });
+      if (feet.took) {
+        animator.play("jump", { fade: 0.08 });
+        ctx.onHop?.({ id: guest.id, x: street.x, y: feet.y, z: street.z, landed: false });
+      }
+      if (landed) {
+        // On the move the legs go straight back to the walk; standing, the knees take the weight.
+        if (!pose?.moving) animator.play("jump_land", { fade: 0.05 });
+        ctx.onHop?.({ id: guest.id, x: street.x, y: feet.y, z: street.z, landed: true });
       }
 
       braced = Math.max(0, braced - dt);
@@ -428,6 +494,7 @@ export function createGuestActor({ guest, model, ctx }) {
         settled.k = THREE.MathUtils.clamp(settled.k + toward, 0, 1);
         const there = settled.k * settled.k * (3 - 2 * settled.k);
         rig.object.position.x = THREE.MathUtils.lerp(rig.object.position.x, settled.x, there);
+        rig.object.position.y *= 1 - there;
         rig.object.position.z = THREE.MathUtils.lerp(rig.object.position.z, settled.z, there);
         rig.object.rotation.y = angleLerp(rig.object.rotation.y, settled.yaw, there);
         if (settled.out && settled.k === 0) settled = null;
@@ -456,7 +523,7 @@ export function createGuestActor({ guest, model, ctx }) {
       }
 
       if (settled && !settled.out) animator.setBase(settled.clip, SETTLE.in);
-      else animator.setBase(guestBaseClip(guestNow, pose, env.cover));
+      else animator.setBase(guestBaseClip(guestNow, pose && { ...pose, airborne: feet.airborne }, env.cover));
       const base = animator.state.base;
       stride =
         base === "walk"

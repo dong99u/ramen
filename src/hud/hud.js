@@ -558,10 +558,13 @@ export function createHud({
     const stick = $("stick");
     if (stick.classList.contains("held")) return;
     const top = $("bar").hidden ? 0 : $("bar").getBoundingClientRect().top;
-    if (top > 0) stick.style.setProperty("--bar-top", `${Math.round(game.getBoundingClientRect().bottom - top)}px`);
-    else stick.style.removeProperty("--bar-top");
+    // The jump button stands level with the stick, so it moves with it.
+    for (const node of [stick, $("jump")])
+      if (top > 0) node.style.setProperty("--bar-top", `${Math.round(game.getBoundingClientRect().bottom - top)}px`);
+      else node.style.removeProperty("--bar-top");
   }
   new ResizeObserver(liftStick).observe($("bar"));
+  $("jump").innerHTML = icon("jump");
   for (const type of ["pointerup", "pointercancel"])
     $("stick").addEventListener(type, () => setTimeout(liftStick));
 
@@ -914,7 +917,7 @@ export function createHud({
       setRing(null);
       setAsk(null);
       for (const id of ["bar", "say", "tools"]) $(id).hidden = true;
-      $("stick").hidden = true;
+      $("stick").hidden = $("jump").hidden = true;
       $("start").hidden = false;
       $("enter").disabled = !ready;
       if (message) {
@@ -984,8 +987,10 @@ export function createHud({
     setQuality(choice) {
       $("quality").value = choice;
     },
-    setStick(visible) {
+    /** The touch stick, and beside it the jump button for a guest who may jump there (`jump`). */
+    setStick(visible, jump = visible) {
       $("stick").hidden = !visible;
+      $("jump").hidden = !jump;
     },
     addLine,
     /** Takes a guest's lines out of the log. */
@@ -1051,6 +1056,9 @@ export function createHud({
     },
     get stick() {
       return $("stick");
+    },
+    get jumpButton() {
+      return $("jump");
     },
   };
 }

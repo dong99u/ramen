@@ -193,10 +193,11 @@ export function createAudio({ base = "/", onState } = {}) {
   /**
    * Plays one recording. `at` is a THREE.Vector3 world position for sounds
    * that belong to someone else at the cart; without it the sound is the
-   * listener's own. `seconds` cuts a long recording short and `fade` is how
-   * long it takes to come in and to go out (a purr).
+   * listener's own. `seconds` cuts a long recording short, `from` starts it
+   * that many seconds in, and `fade` is how long it takes to come in and to
+   * go out (a purr).
    */
-  function play(key, { delay = 0, volume = 1, rate = 1, pan = 0, at = null, priority = 1, seconds = Infinity, fade = 0 } = {}) {
+  function play(key, { delay = 0, volume = 1, rate = 1, pan = 0, at = null, priority = 1, seconds = Infinity, fade = 0, from = 0 } = {}) {
     if (!unlocked || muted || disposed || context.state !== "running") return 0;
     const buffer = buffers.get(key);
     if (!buffer) return 0;
@@ -227,7 +228,7 @@ export function createAudio({ base = "/", onState } = {}) {
       place.pan.value = pan;
     }
     const start = context.currentTime + delay;
-    const duration = Math.min(buffer.duration / rate, seconds);
+    const duration = Math.min((buffer.duration - from) / rate, seconds);
     const rise = Math.max(0.015, Math.min(fade, duration / 2));
     const fall = Math.max(0.055, Math.min(fade, duration / 2));
     gain.gain.setValueAtTime(0, start);
@@ -242,8 +243,8 @@ export function createAudio({ base = "/", onState } = {}) {
       gain.disconnect();
       place.disconnect();
     };
-    source.start(start);
-    if (duration < buffer.duration / rate) source.stop(start + duration + 0.02);
+    source.start(start, from);
+    if (duration < (buffer.duration - from) / rate) source.stop(start + duration + 0.02);
     return duration;
   }
 
@@ -313,6 +314,19 @@ export function createAudio({ base = "/", onState } = {}) {
     }
   }
 
+  /**
+   * One footstep of the walk's recording, on its own: a jump's push-off and
+   * landing. Lower `rate` is a heavier foot. Nothing while the recording is
+   * still on its way.
+   */
+  function step({ at = null, volume = 1, rate = 1 } = {}) {
+    const buffer = buffers.get("steps");
+    if (!buffer) return 0;
+    const slice = buffer.duration / FILES.steps.slices;
+    const from = Math.floor(Math.random() * FILES.steps.slices) * slice;
+    return play("steps", { at, volume, rate, from, seconds: slice / rate, priority: 2 });
+  }
+
   function duck(level, seconds) {
     if (!unlocked || muted) return;
     fade(ambience.gain, level, 0.15);
@@ -325,6 +339,7 @@ export function createAudio({ base = "/", onState } = {}) {
   return {
     unlock,
     play,
+    step,
     chime,
     voice,
     duck,

@@ -80,7 +80,7 @@ test("타코야키의 종류: 사기, 건네받기, 한 알 먹기, 나눠 주�
     perMinute: 6,
   });
   assert.equal(plays.takoyaki_share.prank, undefined, "장난이 아니라 청이다");
-  assert.deepEqual(sendable(plays).slice(-3), ["takoyaki", "takoyaki_eat", "takoyaki_share"]);
+  assert.deepEqual(sendable(plays).filter((kind) => kind.startsWith("takoyaki")), ["takoyaki", "takoyaki_eat", "takoyaki_share"]);
   assert.deepEqual(defaultRules.takoyakiMs, undefined, "굽는 시간은 규칙으로 줄 수 있고, 없으면 4초");
   assert.equal(TAKOYAKI.cookMs, 4000);
   for (const [message, expected] of [

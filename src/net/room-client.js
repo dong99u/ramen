@@ -24,6 +24,7 @@ import {
   tickHz,
   toServer,
 } from "../../shared/protocol.js";
+import { readFloor } from "../../shared/jump.js";
 
 export { phrases };
 
@@ -56,13 +57,14 @@ export const defaultTuning = Object.freeze({
 const mix = (a, b, k) => a + (b - a) * k;
 const turn = (from, to, k) =>
   from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
-/** A pose as the page holds it. The room says `run` only for a guest who runs. */
-const poseOf = ({ x, z, yaw, moving, run, running = run === true }) => ({
+/** A pose as the page holds it. The room says `run` only for a guest who runs, and `floor` only for one up on something. */
+const poseOf = ({ x, z, yaw, moving, run, running = run === true, floor = 0 }) => ({
   x,
   z,
   yaw,
   moving,
   running,
+  ...(floor ? { floor } : null),
 });
 const samePose = (a, b) =>
   Boolean(a && b) &&
@@ -70,7 +72,8 @@ const samePose = (a, b) =>
   a.z === b.z &&
   a.yaw === b.yaw &&
   a.moving === b.moving &&
-  a.running === b.running;
+  a.running === b.running &&
+  a.floor === b.floor;
 const sameGaze = (a, b) => a.yaw === b.yaw && a.pitch === b.pitch;
 const gazeOf = (guest) => clampGaze(guest?.gaze?.[0], guest?.gaze?.[1]);
 
@@ -569,6 +572,8 @@ export function connectRoom(options = {}) {
         yaw: turn(from.yaw, to.yaw, k),
         moving: from.moving || to.moving,
         running: from.running || to.running,
+        // A floor does not slide from one height to the next: the guest is on one or the other.
+        ...((k < 0.5 ? from : to).floor ? { floor: (k < 0.5 ? from : to).floor } : null),
       };
     }
     const before = track[index - 1];
@@ -581,6 +586,7 @@ export function connectRoom(options = {}) {
       yaw: from.yaw,
       moving: late < tuning.holdMs,
       running: from.running && late < tuning.holdMs,
+      ...(from.floor ? { floor: from.floor } : null),
     };
   }
 
@@ -624,11 +630,13 @@ export function connectRoom(options = {}) {
       listeners[type].add(listener);
       return () => listeners[type].delete(listener);
     },
+    /** The guest's own pose on the street, { x, z, yaw, moving, running, floor }: sent at most `tickHz` times a second. */
     move(next) {
       const { x, z, yaw } = next;
       if (![x, z, yaw].every(Number.isFinite)) return;
       const moving = Boolean(next.moving);
-      pose = { x, z, yaw, moving, running: moving && Boolean(next.running) };
+      const floor = readFloor(next.floor ?? 0) ?? 0;
+      pose = { x, z, yaw, moving, running: moving && Boolean(next.running), ...(floor ? { floor } : null) };
       posedAt = clock();
       const wait = movedAt + tuning.moveMs - clock();
       if (wait <= 0) return flushMove();

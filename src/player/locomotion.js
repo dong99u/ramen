@@ -1,5 +1,9 @@
+import { TICK_MS, standing, tickFeet } from "../../shared/jump.js";
 import { AVATAR } from "../config.js";
-import { clampToStreet, resolveCircle } from "../world/colliders.js";
+import { clampToStreet, floorUnder, resolveCircle } from "../world/colliders.js";
+
+/** Asks for no jump. */
+const STILL = Object.freeze({ presses: 0, held: false, may: false });
 
 function turnToward(from, to, maxStep) {
   const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -7,19 +11,31 @@ function turnToward(from, to, maxStep) {
 }
 
 /**
- * The local guest's predicted street pose { x, z, yaw, moving, running }.
- * It is input integration only: the room snapshot still decides stools,
- * phases and everything other guests see. `route` is a list of {x,z}
- * waypoints from a tap or the walk-to-cart button. Only the guest's own hand
- * runs: a route is always walked.
+ * The local guest's predicted street pose { x, z, yaw, moving, running, y,
+ * floor, airborne, leaps }. It is input integration only: the room snapshot
+ * still decides stools, phases and everything other guests see. `route` is a
+ * list of {x,z} waypoints from a tap or the walk-to-cart button. Only the
+ * guest's own hand runs: a route is always walked.
+ *
+ * 점프 (shared/jump.js): `y` is the height of the feet, `floor` the height
+ * of what is under them now (the ground, or the top of something low), and
+ * `leaps` counts take-offs. The height runs on the jump's own fixed tick,
+ * counting coyote time and the jump buffer in whole ticks, and is drawn
+ * blended between the last two ticks. `onJump({ held, from })` is told once
+ * a jump's `held` is known: that is when the room hears of it.
  */
-export function createLocomotion({ world }) {
-  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false, running: false };
+export function createLocomotion({ world, onJump = null }) {
+  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false, running: false, y: 0, floor: 0, airborne: false, leaps: 0 };
   let route = [];
   let stuck = 0;
   let onArrive = null;
   /** The heading the guest turns to once a walk is over, or null: a place in the line faces the cart. */
   let facing = null;
+  /** 점프: the feet on the jump's own tick (shared/jump.js `tickFeet`), the time left over, and presses kept between two ticks. */
+  let feet = standing();
+  let spare = 0;
+  let pending = 0;
+  const floorAt = (y) => floorUnder(world.colliders, pose.x, pose.z, y);
 
   function stop() {
     route = [];
@@ -38,6 +54,10 @@ export function createLocomotion({ world }) {
       pose.z = z;
       if (Number.isFinite(yaw)) pose.yaw = yaw;
       pose.moving = pose.running = false;
+      // Wherever the room puts a guest, it puts them on the ground.
+      feet = { ...standing(), leaps: feet.leaps };
+      pose.y = pose.floor = 0;
+      pose.airborne = false;
       stop();
     },
     /** `face` is a heading to turn to when the walk is over. */
@@ -48,8 +68,13 @@ export function createLocomotion({ world }) {
       facing = Number.isFinite(face) ? face : null;
     },
     stop,
-    /** intent { x, z, run } camera-relative, cameraYaw the heading the camera looks along. */
-    update(dt, intent, cameraYaw) {
+    /**
+     * intent { x, z, run } camera-relative, cameraYaw the heading the camera
+     * looks along, jump { presses, held, may }: presses of the jump button
+     * since the last frame, whether it is down now, and whether the guest may
+     * jump at all (a press when they may not is dropped, not kept).
+     */
+    update(dt, intent, cameraYaw, jump = STILL) {
       let vx = 0;
       let vz = 0;
       const manual = Math.hypot(intent.x, intent.z);
@@ -91,10 +116,21 @@ export function createLocomotion({ world }) {
       if (speed > 0.01) {
         pose.x += vx * dt;
         pose.z += vz * dt;
-        resolveCircle(pose, AVATAR.radius, world.colliders);
+        resolveCircle(pose, AVATAR.radius, world.colliders, 2, feet.y);
         clampToStreet(pose, AVATAR.radius);
         pose.yaw = turnToward(pose.yaw, Math.atan2(vx, vz), AVATAR.turnRate * dt);
       }
+      pending = jump.may ? pending + jump.presses : 0;
+      // A long stall (a tab in the background) is not caught up tick by tick.
+      for (spare += Math.min(dt, 0.25) * 1000; spare >= TICK_MS; spare -= TICK_MS) {
+        const { told } = tickFeet(feet, { floorAt, pressed: pending > 0, held: jump.held, may: jump.may });
+        pending = 0;
+        if (told) onJump?.(told);
+      }
+      pose.y = feet.before + (feet.y - feet.before) * (spare / TICK_MS);
+      pose.airborne = feet.body !== null;
+      pose.floor = feet.body ? floorAt(feet.y) : feet.y;
+      pose.leaps = feet.leaps;
       const travelled = Math.hypot(pose.x - before.x, pose.z - before.z);
       pose.moving = travelled > speed * dt * 0.25 && speed > 0.05;
       pose.running = run && pose.moving;
