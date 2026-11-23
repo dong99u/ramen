@@ -878,8 +878,8 @@ async function play() {
   await desk.keyboard.up("ShiftLeft");
 
   // Walking up to things: a free stool and the vending machine float their keys over themselves.
-  for (const page of pages) {
-    await place(page, -0.35, 2.5, Math.PI);
+  for (const [page, x] of [[desk, -0.35], [phone, 1.05]]) {
+    await place(page, x, 2.5, Math.PI);
     await until(page, () => window.__game.state.play.focus?.startsWith("stool:"), null, { what: "의자의 프롬프트" });
     await settle(page);
     await shot(page, "prompt-stool");

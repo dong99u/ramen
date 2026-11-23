@@ -509,7 +509,7 @@ export function createHud({
   /**
    * Puts an element that floats over the world at its anchor ({ x, y } in CSS
    * pixels of the canvas, or null x for none in view), kept inside the screen:
-   * `over` stands it above the point, `beside` to its right, and with no point
+   * `over` stands it above the point, `beside` to its side, and with no point
    * it waits at the top in the middle (`docked`).
    */
   function float(el, at, how) {
@@ -521,7 +521,8 @@ export function createHud({
       x = (frame.width - box.width) / 2;
       y = FLOAT.docked;
     } else if (how === "beside") {
-      x = at.x + FLOAT.beside;
+      // Beside on the right, or on the left near the right edge: never pushed back over the guest it is about.
+      x = at.x + FLOAT.beside + box.width <= frame.width - FLOAT.edge ? at.x + FLOAT.beside : at.x - FLOAT.beside - box.width;
       y = at.y - box.height / 2;
     } else {
       x = at.x - box.width / 2;

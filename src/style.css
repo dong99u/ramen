@@ -1625,7 +1625,11 @@ button.said:hover,
   }
   #wheel {
     --r: 118px;
-    --slot: 76px;
+    --slot: 80px;
+  }
+  #wheel .slot {
+    font-size: 11.5px;
+    padding: 0 2px;
   }
   #toast {
     top: calc(90px + var(--safe-t));

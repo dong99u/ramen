@@ -2624,6 +2624,9 @@ try {
   await b.locator("#ask-no").click();
   await toastSays(c, "하루 님이 다음에 하재요.");
   await askGone(b, "거절하면 알림이 사라진다");
+  // A phone has no Tab: a long press on the guest opens their wheel, and a press beside it puts it away.
+  assert.equal((await openWheel(c, b.guestId)).title, "하루 님", "휴대폰은 손님을 길게 눌러 그 손님의 휠을 연다");
+  await closeWheel(c);
   assert.ok(
     !(await c.evaluate((id) => window.__game.events.some((e) => e.kind === "played" && e.play === "highfive" && e.id === id), c.guestId)),
     "거절한 하이파이브는 일어나지 않는다",
