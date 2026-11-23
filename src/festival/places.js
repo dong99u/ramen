@@ -66,6 +66,17 @@ export const PLACES = Object.freeze([
     detail: "포이로 금붕어를 떠 보세요. 소속을 고르면 반 순위에 올라가요.",
     open: (festival) => festival.open("goldfish"),
   },
+  {
+    id: "shooting",
+    label: "사격",
+    icon: "target",
+    stand: standAt(F.shooting.use),
+    at: [F.shooting.shelves[0].minX, F.shooting.shelves[1].y, (F.shooting.walk.minZ + F.shooting.walk.maxZ) / 2],
+    reach: (F.shooting.shelves[1].maxZ - F.shooting.shelves[1].minZ) / 2,
+    status: "코르크 총 사격 판이에요.",
+    detail: "코르크 6발로 경품을 떨어뜨려 보세요. 소속을 고르면 반 순위에 올라가요.",
+    open: (festival) => festival.open("shooting"),
+  },
 ]);
 
 export const placeById = Object.freeze(Object.fromEntries(PLACES.map((place) => [place.id, place])));

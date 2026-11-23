@@ -331,7 +331,8 @@ export function createHud({
   window.addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
     if (wheel.isOpen) return wheel.key(event);
-    if (event.repeat) return;
+    // A picture's countdown or a round at the shooting gallery has the screen: no prompt, no wheel.
+    if (event.repeat || game.classList.contains("shooting")) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
     if (typing || $("help").hidden || !$("carts").hidden || !$("sheet").hidden) return;
     if (event.code === "KeyM") {

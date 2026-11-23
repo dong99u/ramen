@@ -95,6 +95,8 @@ const fromRoom = {
   launched: (event) => ["firework_launched", { preset: event.preset, tagged: Boolean(event.tagged) }],
   // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
   scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
+  // 사격: how a round went and whether it counted for a class, never which class.
+  shot_scored: (event) => ["shooting_scored", { shots: event.shots, hits: event.hits, score: event.score, ranked: event.rank != null }],
 };
 
 /** The jumps of a visit that are told: the first, and then whether it caught on. */
@@ -105,6 +107,8 @@ const fromPlay = {
   takoyaki: () => ["takoyaki_bought", {}],
   takoyaki_share: (event) => ["takoyaki_shared", { hot: Boolean(event.hot) }],
   jump: (event, view) => (JUMPS_TOLD.includes(view.jumps) ? ["jumped", { count: view.jumps, up: event.from > 0 }] : null),
+  // 사격: a cork is a beat of a round, which `shooting_scored` counts whole.
+  cork: () => null,
 };
 
 /**

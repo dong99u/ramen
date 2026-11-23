@@ -2279,7 +2279,7 @@ test("국자와 장난: 재촉하고, 흔들고, 뺏고, 이르고, 맞고, 꾸�
   assert.deepEqual([heckler.room, shaker.room, next.room, other.room], ["ladle", "ladle", "ladle-2", "else"]);
   assert.deepEqual(
     next.welcome.plays,
-    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump"],
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump"],
     "인사에 손님이 보낼 수 있는 종류가 실린다",
   );
   assert.deepEqual(pick(next.welcome.rules, "rapLeadMs", "tellMs"), { rapLeadMs: 30, tellMs: 10000 });

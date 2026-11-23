@@ -132,6 +132,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         return { x, y, visible: true, onScreen: x > 0 && x < rect.right && y > 0 && y < rect.bottom };
       }
       else if (kind === "bowl" && game.bowls.get(id)) game.bowls.get(id).object.getWorldPosition(point);
+      else if (kind === "point") point.fromArray(id);
       else if (kind === "place") {
         // A thing of the alley by its play kind and, where it has several spots, the pick: { kind, pick }.
         const spot = game.places().find((item) => item.kind === id.kind && (item.pick ?? null) === (id.pick ?? null));

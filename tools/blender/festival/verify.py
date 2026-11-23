@@ -71,7 +71,7 @@ class Street:
                 polys.extend([base + i for i in p.vertices] for p in obj.data.polygons)
         self.tree = BVHTree.FromPolygons(verts, polys)
         spec = CONTRACT["world"]
-        self.pocket, self.run = spec["pocket"], spec["alleyRun"]
+        self.pocket, self.run, self.bay = spec["pocket"], spec["alleyRun"], spec["festival"]["shooting"]["walk"]
         self.step = 0.05
         self.reached = self.flood((0.0, sum(spec["spawnZ"]) / 2))
 
@@ -87,7 +87,9 @@ class Street:
         p, a = self.pocket, self.run
         in_run = a["minX"] + radius <= x <= a["maxX"] - radius and p["maxZ"] - radius < z <= a["maxZ"] - radius
         in_pocket = p["minX"] + radius <= x <= p["maxX"] - radius and p["minZ"] + radius <= z <= p["maxZ"] - radius
-        return (in_run or in_pocket) and self.clearance(x, z)[0] >= radius - 1e-6
+        b = self.bay
+        in_bay = b["minX"] + radius <= x <= b["maxX"] - radius and b["minZ"] + radius <= z <= b["maxZ"] - radius
+        return (in_run or in_pocket or in_bay) and self.clearance(x, z)[0] >= radius - 1e-6
 
     def flood(self, start):
         key = lambda x, z: (round(x / self.step), round(z / self.step))
@@ -137,7 +139,7 @@ def check(street, nodes):
         to = Vector((target[0] - x, 0, target[2] - z))
         say(facing(s["yaw"]).dot(to.normalized()) > 0.9, "%s faces its target %.2f m away" % (label, to.length))
 
-    tako, gold, shrine, ema, board = spec["takoyaki"], spec["goldfish"], spec["shrine"], spec["ema"], spec["reviewBoard"]
+    tako, gold, shrine, ema, board, shoot = spec["takoyaki"], spec["goldfish"], spec["shrine"], spec["ema"], spec["reviewBoard"], spec["shooting"]
     g = tako["griddle"]
     stand("takoyaki vendor", tako["vendor"], g["at"])
     stand("takoyaki customer", tako["customer"], g["at"])
@@ -148,8 +150,10 @@ def check(street, nodes):
     rack = nodes["ema_rack"].matrix_world.translation
     stand("ema use", ema["use"], (rack.x, 0, -rack.y))
     stand("review board use", board["use"], board["rect"]["centre"])
+    shelf_mid = (shoot["shelves"][0]["minX"], 1.2, (shoot["walk"]["minZ"] + shoot["walk"]["maxZ"]) / 2)
+    stand("shooting use", shoot["use"], shelf_mid)
 
-    for key, place in (("takoyaki", tako), ("goldfish", gold), ("shrine", shrine), ("ema", ema), ("reviewBoard", board)):
+    for key, place in (("takoyaki", tako), ("goldfish", gold), ("shrine", shrine), ("ema", ema), ("reviewBoard", board), ("shooting", shoot)):
         node = nodes.get(place["node"])
         say(node is not None and len(node.children) >= 2, "%s: node %s parents its meshes" % (key, place["node"]))
         say(place["collider"] in [b[0] for b in street.boxes], "%s: %s is a walk collider" % (key, place["collider"]))
@@ -200,6 +204,36 @@ def check(street, nodes):
     edge = street.ray((cx - r["width"] / 2 - 0.015, cy, cz + 0.5), (0, 0, -1))
     say(edge is not None and edge.z > cz + 0.002, "the rectangle ends at the frame (%.4f m proud just outside)" % ((edge.z - cz) if edge else -1))
 
+    use = shoot["use"]["at"]
+    say(street.reachable(shoot["walk"]["maxX"] - AVATAR_RADIUS - 0.02, use[2]), "the bay's floor reaches the counter")
+    say(abs(shoot["walk"]["maxX"] - shoot["counter"]["x"]) < 1e-6 and use[0] < shoot["counter"]["x"] - AVATAR_RADIUS,
+        "the shooter stands %.2f m short of the counter" % (shoot["counter"]["x"] - use[0]))
+    top = street.below(shoot["counter"]["x"] + 0.1, 1.5, use[2])
+    say(top is not None and abs(top - shoot["counter"]["top"]) < 0.01, "counter top at %.3f m, contract says %.2f" % (top or -1, shoot["counter"]["top"]))
+    for k, shelf in enumerate(shoot["shelves"]):
+        z = (shelf["minZ"] + shelf["maxZ"]) / 2 + 0.13
+        h = street.below((shelf["minX"] + shelf["maxX"]) / 2, shelf["y"] + 0.02, z)
+        say(h is not None and abs(h - shelf["y"]) < 0.004, "shelf %d top at %.3f m between the prizes, contract says %.2f" % (k, h or -1, shelf["y"]))
+    seen = 0
+    for p in shoot["prizes"]:
+        node = nodes.get(p["node"])
+        x, y, z = p["at"]
+        d, h, w = p["size"]
+        at = game(node.matrix_world.translation) if node else None
+        say(node is not None and len(node.children) == 1 and (at - Vector(p["at"])).length < 0.002,
+            "%s (%s) is an empty at its base with one mesh" % (p["node"], p["kind"]))
+        shelf = shoot["shelves"][p["shelf"]]
+        say(abs(y - shelf["y"]) < 1e-6 and shelf["minX"] < x - d / 2 and x + d / 2 <= shelf["maxX"] - 0.009 and shelf["minZ"] < z - w / 2 and z + w / 2 < shelf["maxZ"],
+            "%s stands on shelf %d, its back %.3f m short of the edge" % (p["node"], p["shelf"], shelf["maxX"] - x - d / 2))
+        tip = street.below(x, y + h + 0.1, z)
+        say(tip is not None and abs(tip - (y + h)) < 0.012, "%s is %.3f m tall where the contract says %.3f" % (p["node"], (tip or y) - y, h))
+        eye = Vector((use[0], 1.55, use[2]))
+        aim_at = Vector((x - d / 2, y + h * 0.6, z))
+        seen += street.ray(eye, (aim_at - eye).normalized()) is not None and (street.ray(eye, (aim_at - eye).normalized()) - aim_at).length < 0.03
+    say(seen == len(shoot["prizes"]), "the shooter sees %d of %d prizes with nothing in the way" % (seen, len(shoot["prizes"])))
+    behind = street.ray((shoot["shelves"][0]["maxX"] + 0.05, 1.4, use[2]), (1, 0, 0))
+    say(behind is not None and abs(behind.x - shoot["curtain"]) < 0.02, "the curtain hangs at x %.3f behind the shelves, contract says %.3f" % (behind.x if behind else -1, shoot["curtain"]))
+
     for label, ((x0, x1), (z0, z1)) in KEEP_CLEAR.items():
         hit = [n for n, lo, hi in street.festival_boxes if lo[0] < x1 and hi[0] > x0 and lo[2] < z1 and hi[2] > z0]
         say(not hit, "%s strip (x %.1f..%.1f, z %.1f..%.1f) is free of festival colliders%s" % (label, x0, x1, z0, z1, (": " + ", ".join(hit)) if hit else ""))
@@ -246,7 +280,9 @@ def render(objs):
         ("shrine", (2.0, 1.6, 0.9), (4.2, 1.1, 2.6)),
         ("ema", (2.6, 1.6, 4.3), (3.6, 1.3, 2.85)),
         ("review", (-1.9, 1.5, 3.4), spec["reviewBoard"]["rect"]["centre"]),
+        ("shooting", (-0.6, 1.7, 20.6), (5.2, 1.2, 18.2)),
         ("mouth", (0.0, 1.65, 7.5), (0.0, 1.0, 2.0)),
+        ("aim", (3.55, 1.62, 18.4), (6.6, 1.22, 18.17)),
     ]
     paths = []
     for tag, eye, target in views:
@@ -272,11 +308,11 @@ def render(objs):
         bpy.data.images.remove(image)
         os.remove(p)
     h, w = tiles[0].shape[:2]
-    canvas = np.full((2 * h + 4, 3 * w + 8, 4), 0.03, np.float32)
+    canvas = np.full((3 * h + 8, 3 * w + 8, 4), 0.03, np.float32)
     canvas[..., 3] = 1
     for i, tile in enumerate(tiles):
         row, col = divmod(i, 3)
-        y = (1 - row) * (h + 4)
+        y = (2 - row) * (h + 4)
         canvas[y:y + h, col * (w + 4):col * (w + 4) + w] = tile
     image = bpy.data.images.new("sheet", canvas.shape[1], canvas.shape[0])
     image.pixels.foreach_set(canvas.ravel())

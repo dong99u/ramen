@@ -727,6 +727,15 @@ export function connectRoom(options = {}) {
       if (!post(toServer.goldfish(caught, ms))) refused("goldfish", "connecting");
     },
     /**
+     * 사격: the corks of the round this guest began at the counter (shared/
+     * shooting.js `readShots`). The room answers this guest with
+     * `shot_scored` or `refused` (action "shooting"). Playing alone nothing is counted.
+     */
+    shooting(shots) {
+      if (local) return refused("shooting", "offline");
+      if (!post(toServer.shooting(shots))) refused("shooting", "connecting");
+    },
+    /**
      * 단골 도장: the stamp card filled. The look keeps the ★ for a reconnect and
      * the next hello; the room is told now. A room of an older build answers
      * with an error nobody sees.
