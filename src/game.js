@@ -811,12 +811,15 @@ export function createGame({
 
   /**
    * Where a point of the world is on the canvas, in CSS pixels: null behind
-   * the camera, and off the screen too unless `clamp` (the HUD then keeps it
-   * at the edge). `point` is a scratch vector and is spent.
+   * the camera, and off the screen too, unless `clamp`: the HUD then keeps it
+   * at the edge, or docks it with no point behind the camera. `point` is a
+   * scratch vector and is spent.
    */
   function onScreen(point, { clamp = false } = {}) {
     point.project(camera);
-    if (point.z >= 1 || (!clamp && (Math.abs(point.x) > 1 || Math.abs(point.y) > 1))) return null;
+    // Behind the camera a kept point waits docked at the top of the screen (hud.js `float`): what E does is still said.
+    if (point.z >= 1) return clamp ? { x: null, y: null } : null;
+    if (!clamp && (Math.abs(point.x) > 1 || Math.abs(point.y) > 1)) return null;
     return { x: ((point.x + 1) / 2) * engine.size.width, y: ((1 - point.y) / 2) * engine.size.height };
   }
 
