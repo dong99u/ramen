@@ -56,6 +56,9 @@ export const PLAY_REFUSAL = {
   empty: "다 썼어요.",
 };
 
+/** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
+const QUIET = ["jump"];
+
 /**
  * Where the general sentence would not tell the guest what to do, a kind says
  * it in its own words: by kind, then by reason. A `pose` or `phase` row is by
@@ -127,6 +130,7 @@ export const ANSWER_REFUSAL = {
 
 /** The sentence for a `refused` play, or for what `available` of a kind answered: { reason, of?, need?, play? }. */
 export function playRefusal(event) {
+  if (QUIET.includes(event.play)) return null;
   const own = KIND_REFUSAL[event.play]?.[event.reason];
   const mine = typeof own === "object" ? own[event.of ?? "me"] : own;
   if (mine) return mine;

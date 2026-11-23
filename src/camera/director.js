@@ -106,7 +106,11 @@ function smoother(k) {
  *
  * update(dt, t, scene) where scene is:
  *   { mode, avatar:{position,yaw}, head:Vector3, seat, bowl:Vector3,
- *     neighbours:Vector3[], owner:Vector3, look:{dx,dy}, moving, running, biteDip }
+ *     neighbours:Vector3[], owner:Vector3, look:{dx,dy}, moving, running, biteDip,
+ *     ground }
+ * `ground` is the height of what the guest stands on (점프: the top of a bench
+ * or a crate). The follow camera rises onto it slowly, and never follows the
+ * feet through a jump: the arc is the body's, the view stays steady.
  */
 export function createDirector({ engine, world }) {
   const camera = engine.camera;
@@ -134,6 +138,8 @@ export function createDirector({ engine, world }) {
   let distance = FOLLOW.distance;
   /** 0..1 how much of a run the follow camera is in. */
   let rush = 0;
+  /** Metres the follow camera is lifted by what the guest stands on, on its way to `scene.ground`. */
+  let lift = 0;
   let peekYaw = 0;
   let peekPitch = 0;
   let exposure = 1;
@@ -201,7 +207,8 @@ export function createDirector({ engine, world }) {
       shoulderSide * approach * (portrait() ? APPROACH.tallShoulder : APPROACH.shoulder);
     shoulder += (wantShoulder - shoulder) * Math.min(1, dt * 2.2);
     watch += ((watching ? 1 : 0) - watch) * Math.min(1, dt * 3);
-    pivot.y = THREE.MathUtils.lerp(FOLLOW.height - APPROACH.drop * approach, watchHeight, watch);
+    lift += ((scene.ground ?? 0) - lift) * Math.min(1, dt * 3);
+    pivot.y = THREE.MathUtils.lerp(FOLLOW.height - APPROACH.drop * approach, watchHeight, watch) + lift;
     const reach = portrait() ? FOLLOW.distance * 1.12 : FOLLOW.distance;
     const pitch = orbitPitch - APPROACH.pitch * approach;
     direction.set(

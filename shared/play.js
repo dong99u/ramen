@@ -2,6 +2,7 @@ import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
 import { CORK, SHOOTING } from "./shooting.js";
+import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
 import { weatherAt } from "./weather.js";
 
@@ -50,6 +51,9 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *   weather     the kind of sky it needs, by the shared weather at the room's time
  *   cooldownMs  how long before the same guest may do it again
  *   perMinute   how many of it one guest may do in a minute
+ *   apart       counted apart: it takes nothing from the room's `playsPerMinute`,
+ *               which all the other kinds share, so a guest who jumps a lot
+ *               may still clap
  *   state       what the kind keeps where everyone may see it: each name with
  *               the value it starts at (a number, a string, a boolean or null),
  *               under how long it lasts
@@ -345,6 +349,7 @@ const alleyKinds = {
         yaw: world.play.bench.seats[pick].yaw,
         moving: false,
         running: false,
+        floor: 0,
         posedAt: room.now,
       });
       return { seat: pick };
@@ -397,6 +402,7 @@ const festivalKinds = {
         yaw: world.festival.goldfish.use.yaw,
         moving: false,
         running: false,
+        floor: 0,
         posedAt: room.now,
         scoop: true,
         scoopAt: room.now,
@@ -490,8 +496,31 @@ const shootingKinds = {
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds });
+/** What a guest does with their own body, on their feet in the alley. */
+const bodyKinds = {
+  /**
+   * 점프 (shared/jump.js): told once the page knows how long the button was
+   * held (`pick`, ticks up to `JUMP.holdTicks`: a full jump), so every page
+   * draws the same arc. `from` is the floor the guest stood on, as their last
+   * pose said. Nobody on a stool, on the bench, at the goldfish tub, at the
+   * 사격 counter or in the line jumps.
+   */
+  jump: {
+    who: "standing",
+    phase: ["street"],
+    picks: JUMP.holdTicks + 1,
+    cooldownMs: JUMP.restMs,
+    perMinute: 150,
+    apart: true,
+    unseen: true,
+    needs: ({ actor, cart }) =>
+      afoot({ actor }) ?? (actor.scoop || actor.aim ? { reason: "pose", of: "me", need: "standing" } : null) ?? (inLine(cart, actor.id) ? "line" : null),
+    apply: (room, actor, target, { pick }) => ({ held: pick, from: actor.floor ?? 0 }),
+  },
+};
+
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

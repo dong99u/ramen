@@ -6,6 +6,7 @@ import {
   eventsFor,
   hiddenProps,
   isTeam,
+  jumpsAfter,
   mealAfter,
   viewOf,
   receiptEvent,
@@ -156,6 +157,23 @@ test("a note put up is counted by board and bowls, never by what it says", () =>
   assert.deepEqual(made, ["note_written", { board: "review", bowls: 3 }]);
   assert.deepEqual(eventFor({ kind: "noted", id: me, board: "ema", bowls: 0 }, me, view), ["note_written", { board: "ema", bowls: 0 }]);
   assert.equal(eventFor({ kind: "noted", id: "you", board: "ema" }, me, view), null);
+});
+
+test("점프: the 1st, 10th and 50th jump of a visit, never each one, and nobody else's", () => {
+  let jumps = 0;
+  const told = [];
+  for (let n = 0; n < 60; n += 1) {
+    const event = { kind: "played", id: me, play: "jump", held: 8, from: n === 9 ? 0.42 : 0 };
+    jumps = jumpsAfter(jumps, event, me);
+    told.push(...eventsFor(event, me, { ...view, jumps }));
+  }
+  assert.deepEqual(told, [
+    ["jumped", { count: 1, up: false }],
+    ["jumped", { count: 10, up: true }],
+    ["jumped", { count: 50, up: false }],
+  ]);
+  assert.equal(jumpsAfter(3, { kind: "played", id: "you", play: "jump" }, me), 3, "다른 손님의 점프는 세지 않는다");
+  assert.deepEqual(eventsFor({ kind: "played", id: "you", play: "jump", held: 8, from: 0 }, me, { ...view, jumps: 1 }), []);
 });
 
 test("타코야키: a tray bought and a ball shared are events of their own, from the guest who did it", () => {

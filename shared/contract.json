@@ -1356,6 +1356,21 @@
         "duration": 0.8,
         "note": "From the first frame of crouch_idle back to standing."
       },
+      "jump": {
+        "loop": false,
+        "duration": 0.3,
+        "note": "Standing, whole body: the take-off of 점프, off the balls of the feet with the legs straight and both arms swung up, drawing into the tuck. Ends on the first frame of jump_air. It poses the body only: the game lifts the root along the arc of shared/jump.js."
+      },
+      "jump_air": {
+        "loop": true,
+        "duration": 0.8,
+        "note": "In the air: knees drawn up, toes hanging, arms out for balance, a little flail between two tucks. Plays as the base clip while the root is off its floor."
+      },
+      "jump_land": {
+        "loop": false,
+        "duration": 0.4,
+        "note": "From the first frame of jump_air: the feet meet the floor, the knees give and the hips sink 14 cm, then the body rises back to standing (the first frame of idle)."
+      },
       "sit_bench": {
         "loop": true,
         "duration": 5.0,

@@ -190,7 +190,7 @@
    "guest_a_normalgl": 2048,
    "guest_a_orm": 1024
   },
-  "megabytes": 3.31,
+  "megabytes": 3.38,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -446,6 +446,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -489,7 +504,7 @@
    "guest_b_normalgl": 2048,
    "guest_b_orm": 1024
   },
-  "megabytes": 3.5,
+  "megabytes": 3.57,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -745,6 +760,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -788,7 +818,7 @@
    "guest_c_normalgl": 2048,
    "guest_c_orm": 1024
   },
-  "megabytes": 3.23,
+  "megabytes": 3.3,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -1044,6 +1074,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -1087,7 +1132,7 @@
    "guest_d_normalgl": 2048,
    "guest_d_orm": 1024
   },
-  "megabytes": 3.43,
+  "megabytes": 3.5,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -1340,6 +1385,21 @@
    },
    "crouch_up": {
     "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
     "loop": false,
     "rootMotion": false
    },
@@ -1541,7 +1601,7 @@
    "guest_a_normalgl": 1024,
    "guest_a_orm": 512
   },
-  "megabytes": 2.3,
+  "megabytes": 2.36,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -1797,6 +1857,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -1840,7 +1915,7 @@
    "guest_b_normalgl": 1024,
    "guest_b_orm": 512
   },
-  "megabytes": 2.33,
+  "megabytes": 2.4,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -2096,6 +2171,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -2139,7 +2229,7 @@
    "guest_c_normalgl": 1024,
    "guest_c_orm": 512
   },
-  "megabytes": 2.24,
+  "megabytes": 2.31,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -2395,6 +2485,21 @@
     "loop": false,
     "rootMotion": false
    },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
+    "loop": false,
+    "rootMotion": false
+   },
    "sit_bench": {
     "duration": 5.0,
     "loop": true,
@@ -2438,7 +2543,7 @@
    "guest_d_normalgl": 1024,
    "guest_d_orm": 512
   },
-  "megabytes": 2.35,
+  "megabytes": 2.42,
   "bones": 57,
   "meshes": [
    "Acc_scarf",
@@ -2691,6 +2796,21 @@
    },
    "crouch_up": {
     "duration": 0.8,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump": {
+    "duration": 0.3,
+    "loop": false,
+    "rootMotion": false
+   },
+   "jump_air": {
+    "duration": 0.8,
+    "loop": true,
+    "rootMotion": false
+   },
+   "jump_land": {
+    "duration": 0.4,
     "loop": false,
     "rootMotion": false
    },

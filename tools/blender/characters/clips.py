@@ -376,6 +376,38 @@ POSES = {
     },
     "crouch_far": {"base": "crouch", "arm_R": {"at": (0.06, 0.29, 0.42)}, "spine": (25, 0, 0)},
     "crouch_near": {"base": "crouch", "arm_R": {"at": (0.06, 0.33, 0.33)}, "head": (-12, 0, 0)},
+    # 점프: the game lifts the root along the arc of shared/jump.js; these only pose the body on it.
+    # Off the ground on the balls of the feet, legs straight and both arms swung up and forward.
+    "jump_push": {
+        "base": "stand",
+        "hips": {"drop": -0.02, "rot": (-4, 0, 0)},
+        "spine": (-4, 0, 0), "chest": (-3, 0, 0), "neck": (2, 0, 0), "head": (-8, 0, 0),
+        "legs": {"at": (0, 0, 0), "space": "rest", "heel": 40},
+        "arms": {"upper": (0.2, 0.55, 0.8), "fore": (0.05, 0.9, 0.45), "curl": 0.3, "thumb": 0.2, "shrug": 10},
+    },
+    # In the air: knees drawn up, the left one higher, the toes hanging and the arms out to the sides for balance.
+    "jump_tuck": {
+        "base": "stand",
+        "hips": {"rot": (8, 0, 0)},
+        "spine": (8, 0, 0), "chest": (4, 0, 0), "neck": (-2, 0, 0), "head": (-6, 0, 0),
+        "arms": {"upper": (0.7, -0.45, 0.2), "fore": (0.45, -0.05, 0.85), "curl": 0.5, "thumb": 0.35, "shrug": 6},
+        "leg_L": {"at": (0.0, 0.24, 0.1), "space": "rest", "pole": (0.15, 0.1, 1.0), "foot": (14, 0, 0)},
+        "leg_R": {"at": (0.0, 0.16, -0.06), "space": "rest", "pole": (0.15, 0.1, 1.0), "foot": (20, 0, 0)},
+    },
+    "jump_tuck_b": {
+        "base": "jump_tuck",
+        "arms": {"upper": (0.75, -0.3, 0.15), "fore": (0.5, 0.1, 0.8), "curl": 0.5, "thumb": 0.35, "shrug": 8},
+        "leg_L": {"at": (0.0, 0.2, 0.06)},
+        "leg_R": {"at": (0.0, 0.19, -0.02)},
+    },
+    # Landed: the knees give, the hips sink and lean in, and the arms come forward to catch the weight.
+    "jump_land": {
+        "base": "stand",
+        "hips": {"drop": 0.14, "shift": (0, 0, -0.04), "rot": (18, 0, 0)},
+        "spine": (16, 0, 0), "chest": (6, 0, 0), "neck": (-8, 0, 0), "head": (-12, 0, 0),
+        "legs": {"at": (0.03, 0, 0.02), "space": "rest", "pole": (0.35, 0.1, 1.0)},
+        "arms": {"upper": (0.45, -0.55, 0.55), "fore": (0.1, -0.1, 0.99), "curl": 0.45, "thumb": 0.3},
+    },
 
     # --------------------------------------------------- guests: the whole body, seated
     "sflinch_duck": {
@@ -830,6 +862,18 @@ CLIPS = {
         "crouch_up": {
             "duration": 0.8, "loop": False,
             "keys": [(0, "crouch_near"), (0.35, "crouch_half", {"ease": "in"}), (0.8, "stand", {"ease": "out"})],
+        },
+        "jump": {
+            "duration": 0.3, "loop": False,
+            "keys": [(0, "jump_push"), (0.1, "jump_push"), (0.3, "jump_tuck", {"ease": "out"})],
+        },
+        "jump_air": {
+            "duration": 0.8, "loop": True,
+            "keys": [(0, "jump_tuck"), (0.4, "jump_tuck_b"), (0.8, "jump_tuck")],
+        },
+        "jump_land": {
+            "duration": 0.4, "loop": False,
+            "keys": [(0, "jump_tuck"), (0.06, "jump_land", {"ease": "snap"}), (0.14, "jump_land"), (0.4, "stand", {"ease": "out"})],
         },
         "sit_bench": {
             "duration": 5.0, "loop": True,

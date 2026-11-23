@@ -5,6 +5,7 @@ import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
+import { readFloor } from "./jump.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -166,6 +167,8 @@ const parsers = {
     if (typeof raw.moving !== "boolean") return bad("moving");
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("time");
     if (raw.run !== undefined && typeof raw.run !== "boolean") return bad("run");
+    const floor = raw.floor === undefined ? 0 : readFloor(raw.floor);
+    if (floor === null) return bad("floor");
     return ok({
       type: "move",
       x: raw.x,
@@ -175,6 +178,8 @@ const parsers = {
       t: raw.t ?? null,
       // 달리기: only a guest who is moving runs, and a page from before it never says so.
       ...(raw.run && raw.moving ? { run: true } : {}),
+      // 점프: what the feet stand on, from the ground up to the highest top a guest can reach.
+      ...(floor ? { floor } : {}),
     });
   },
 
@@ -368,6 +373,7 @@ export const inputFor = {
     moving: msg.moving,
     at,
     ...(msg.run ? { run: true } : {}),
+    ...(msg.floor ? { floor: msg.floor } : {}),
   }),
   play: (msg, id) => ({
     type: "play",
@@ -504,7 +510,7 @@ export const toServer = {
     ...(calm ? { calm: true } : {}),
     ...(aff ? { aff } : {}),
   }),
-  move: ({ x, z, yaw, moving, running, t }) => ({
+  move: ({ x, z, yaw, moving, running, floor, t }) => ({
     type: "move",
     x,
     z,
@@ -512,6 +518,7 @@ export const toServer = {
     moving,
     t,
     ...(running ? { run: true } : {}),
+    ...(floor ? { floor } : {}),
   }),
   /** `play("clap")`, `play("highfive", { target: id })`, and `pick` where the kind takes a choice. */
   play: (kind, { target, pick } = {}) => ({

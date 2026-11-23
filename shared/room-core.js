@@ -446,6 +446,7 @@ function seat(room, guest, stool) {
     yaw: seatYaw,
     moving: false,
     running: false,
+    floor: 0,
     posedAt: room.now,
     gaze: ahead,
   });
@@ -811,11 +812,12 @@ function tooOften(room, actor, kind, rule) {
   if (wait > 0) return { reason: "tooSoon", wait };
   actor.plays = actor.plays.filter(([, at]) => at > room.now - minute);
   const same = actor.plays.filter(([played]) => played === kind);
+  const shared = rule.apart ? [] : actor.plays.filter(([played]) => !room.plays[played]?.apart);
   const over =
     same.length >= (rule.perMinute ?? Infinity)
       ? same
-      : actor.plays.length >= room.rules.playsPerMinute
-        ? actor.plays
+      : shared.length >= room.rules.playsPerMinute
+        ? shared
         : null;
   return over ? { reason: "tooMany", wait: over[0][1] + minute - room.now } : null;
 }
@@ -963,6 +965,8 @@ const handlers = {
       yaw: input.at?.yaw ?? seatYaw,
       moving: false,
       running: false,
+      // 점프: the height of what the guest stands on, the ground or the top of something low (shared/jump.js).
+      floor: 0,
       calm: input.calm === true,
       aff: input.aff ?? null,
       bowls: 0,
@@ -1033,6 +1037,8 @@ const handlers = {
       yaw: input.yaw,
       moving: input.moving,
       running: input.moving && input.run === true,
+      // A page from before the jump never says, and its guest stays on the ground.
+      floor: input.floor ?? 0,
     };
     if (onSpot(room, guest)) {
       // Poses sent before the page knew it was put there say nothing: only walking off does.
@@ -1496,6 +1502,7 @@ export function snapshot(room) {
       visit: { ...guest.visit },
       // Most guests walk, take a prank and look straight ahead, and all of that is sent as nothing at all.
       ...(guest.running ? { run: true } : null),
+      ...(guest.floor ? { floor: guest.floor } : null),
       ...(guest.calm ? { calm: true } : null),
       ...(guest.aff ? { aff: { ...guest.aff } } : null),
       ...(guest.bowls ? { bowls: guest.bowls } : null),

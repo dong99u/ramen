@@ -61,6 +61,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           settled: actor.settledIn,
           badge: actor.badge,
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
+          airborne: actor.airborne,
         })),
         adScreen: game.world.adScreen.state,
         festival: game.festival.describe(),
