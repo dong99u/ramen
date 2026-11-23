@@ -413,8 +413,12 @@ export function createHud({
   /** The greetings, said from the guest's own wheel (인사말). */
   let phrases = [];
   let greetedAt = -Infinity;
-  /** A greeting is not said twice in this many milliseconds: a double press is one greeting. */
-  const GREET_MS = 1400;
+  /**
+   * The room takes one greeting in so many milliseconds (room-core `sayMs`): a
+   * greeting chosen sooner after the last is said once the room will take it,
+   * not dropped.
+   */
+  const GREET_MS = 1300;
   /**
    * What the guest's own wheel adds to the emotes the game gives it: the
    * greetings, the chat line and the 장난 받지 않기 switch. Each is the HUD's
@@ -424,9 +428,10 @@ export function createHud({
     greet: {
       slice: () => ({ id: "greet", label: "인사말", icon: "message", picks: phrases }),
       choose(pick) {
-        if (performance.now() - greetedAt < GREET_MS) return;
-        greetedAt = performance.now();
-        onSay(pick);
+        const wait = greetedAt + GREET_MS - performance.now();
+        greetedAt = performance.now() + Math.max(0, wait);
+        if (wait > 0) setTimeout(() => onSay(pick), wait);
+        else onSay(pick);
       },
     },
     chat: { slice: () => ({ id: "chat", label: "말하기", icon: "send" }), choose: () => setChatOpen(true) },
