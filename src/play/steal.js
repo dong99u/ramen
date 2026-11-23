@@ -23,9 +23,9 @@ export default {
   kind: "steal",
   label: "토핑 뺏기",
   icon: "steal",
-  offer: "ring",
+  offer: "guest",
   clips: { guest: ["eat"] },
-  /** In the ring between two guests on stools. */
+  /** On the wheel between two guests on stools. */
   shown: (view, target) => Boolean(view.me) && view.me.stool !== null && target?.stool != null,
   available: (view, target) => allowed("steal", view, target),
   line(event, { myId, names }) {

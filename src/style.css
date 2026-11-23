@@ -167,6 +167,20 @@ select {
   background: #8d93a6;
   box-shadow: none;
 }
+/* the top row stays out of the way of the scene: quiet until a pointer is on it */
+.top-tools .pill,
+.top-tools .tool {
+  min-height: 36px;
+  background: rgba(10, 11, 18, 0.42);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: rgba(246, 239, 227, 0.86);
+}
+.top-tools .tool:hover,
+.top-tools .tool:focus-visible {
+  background: var(--panel);
+  border-color: var(--panel-line);
+  color: var(--ink);
+}
 /* the 서버 button beside the pill opens the cart sheet */
 #servers-open[aria-expanded="true"] {
   border-color: rgba(255, 178, 103, 0.7);
@@ -545,57 +559,51 @@ select {
   display: none;
 }
 
-/* action bar */
-#bar {
+/*
+ * the help box: what the guest is doing and the keys that do the next thing, in the top left corner
+ * under the lantern, as a game's help text. It never reaches the middle of the screen.
+ */
+#help {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(18px + var(--safe-b));
-  margin-inline: auto;
-  width: fit-content;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  max-width: min(880px, calc(100vw - 24px));
-  padding: 12px 14px 12px 20px;
-  border-radius: 20px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  top: calc(66px + var(--safe-t));
+  left: calc(12px + var(--safe-l));
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px 11px;
+  border-radius: 12px;
+  background: rgba(10, 11, 18, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
   z-index: 2;
 }
-#bar[hidden] {
+#help[hidden] {
   display: none;
 }
-.bar-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-#bar-status {
-  font-size: 16px;
+#help-status {
+  font-size: 15px;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
-#bar-detail {
-  font-size: 13px;
+#help-detail {
+  font-size: 12.5px;
+  line-height: 1.4;
   color: var(--ink-soft);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-#bar-dots {
+#help-detail:empty {
+  display: none;
+}
+#help-dots {
   display: flex;
   gap: 5px;
   margin-top: 3px;
 }
-#bar-dots:empty {
+#help-dots:empty {
   display: none;
 }
-#bar-dots i {
+#help-dots i {
   width: 18px;
   height: 6px;
   border-radius: 4px;
@@ -603,15 +611,112 @@ select {
   box-shadow: 0 0 8px rgba(255, 160, 80, 0.6);
   transition: background 0.3s, box-shadow 0.3s;
 }
-#bar-dots i.empty {
+#help-dots i.empty {
   background: rgba(255, 255, 255, 0.16);
   box-shadow: none;
 }
-#bar-actions {
+#help-actions {
   display: flex;
-  gap: 8px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
 }
+#help-actions:empty {
+  display: none;
+}
+/* on a stool the scene's top left is the owner's face: on a wide screen the box waits in the bottom right */
+@media (min-width: 721px) {
+  #game.seated #help {
+    top: auto;
+    left: auto;
+    right: calc(12px + var(--safe-r));
+    bottom: calc(14px + var(--safe-b));
+  }
+}
+/* the wheel has the screen to itself */
+#game.wheeling #help,
+#game.wheeling #prompt {
+  visibility: hidden;
+}
+#help.call {
+  border-color: rgba(255, 178, 103, 0.75);
+  animation: call 1.3s ease-in-out infinite;
+}
+@keyframes call {
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 178, 103, 0.3);
+  }
+}
+
+/*
+ * a key-cap: the key in a light cap, then what it does. The help box, the prompt over the world and
+ * the request bubble are made of them. On a touch screen the cap goes and the whole thing is the button.
+ */
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 11px 0 5px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 13, 20, 0.78);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.key:hover {
+  border-color: rgba(255, 190, 120, 0.6);
+}
+.key kbd {
+  min-width: 24px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #f3ece0;
+  color: #1c1610;
+  font: 700 12px var(--body);
+  text-align: center;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+.key.main kbd {
+  background: linear-gradient(180deg, #ffc98a, #f0894a);
+  color: #2a1206;
+}
+.key.festive {
+  border-color: rgba(255, 178, 103, 0.75);
+}
+.key .glyph {
+  font-size: 12px;
+}
+/* with a keyboard the cap says it: ← is ◀ */
+@media (pointer: fine) {
+  .key kbd + .glyph {
+    display: none;
+  }
+  .key:has(.glyph) {
+    padding-right: 5px;
+  }
+}
+.key[aria-pressed="true"] {
+  border-color: var(--warm);
+  color: #ffe2bf;
+}
+.key:disabled,
+.key[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.key .count {
+  min-width: 2.4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #ffd9ad;
+}
+.key .lead {
+  color: #ffd9ad;
+}
+
 .act {
   display: inline-flex;
   align-items: center;
@@ -661,17 +766,6 @@ select {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-#bar.call {
-  border-color: rgba(255, 178, 103, 0.75);
-  animation: call 1.3s ease-in-out infinite;
-}
-@keyframes call {
-  50% {
-    box-shadow:
-      0 18px 50px rgba(0, 0, 0, 0.45),
-      0 0 0 5px rgba(255, 178, 103, 0.3);
-  }
-}
 .act kbd {
   font: 600 11px var(--body);
   padding: 2px 6px;
@@ -681,160 +775,31 @@ select {
   opacity: 0.8;
 }
 
-/* talking: the greetings and the line field under the 인사 button, and beside them the log of what was said */
+/* talking: the log of what was said and, opened with T or Enter, the chat line under it, in the bottom left corner */
 #talk {
   position: absolute;
-  top: calc(60px + var(--safe-t));
   left: calc(12px + var(--safe-l));
-  right: calc(12px + var(--safe-r));
+  bottom: calc(14px + var(--safe-b));
+  width: min(400px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
   display: flex;
-  flex-direction: row-reverse;
-  align-items: flex-start;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   pointer-events: none;
   z-index: 3;
 }
-#say {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(320px, 100%);
-  /* --view-h is what the on-screen keyboard leaves, so the field never slips under it */
-  max-height: calc(var(--view-h, 100vh) - 70px - var(--safe-t));
-  margin-right: var(--say-right, 0px);
-  padding: 8px;
-  border-radius: 16px;
-  background: rgba(13, 15, 24, 0.5);
-  pointer-events: auto;
-}
-#say[hidden],
-#say:not(.open) {
+#talk[hidden] {
   display: none;
 }
-#chips {
-  display: grid;
-  gap: 6px;
-  justify-items: end;
-  min-height: 0;
-  overflow-y: auto;
-}
-#chips button {
-  min-height: 38px;
-  padding: 0 14px;
-  border-radius: 999px 6px 999px 999px;
-  border: 1px solid var(--panel-line);
-  background: var(--panel);
-  backdrop-filter: blur(10px);
-  font-size: 13px;
-  cursor: pointer;
-}
-#chips button:hover {
-  border-color: rgba(255, 190, 120, 0.6);
-}
-#chips button:disabled {
-  opacity: 0.45;
-}
-/* 놀이: the emote row under the greetings, and the buttons it shares with the ring */
-#emotes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
-  gap: 6px;
-}
-#emotes:empty {
+#line[hidden] {
   display: none;
-}
-#emotes button,
-#ring-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--panel-line);
-  background: var(--panel);
-  backdrop-filter: blur(10px);
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-#emotes button:hover,
-#ring-actions button:hover {
-  border-color: rgba(255, 190, 120, 0.6);
-}
-#emotes button[aria-disabled="true"],
-#ring-actions button[aria-disabled="true"] {
-  opacity: 0.45;
-}
-#emotes button {
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  min-height: 52px;
-  padding: 0 4px;
-  font-size: 12px;
-}
-#emotes .icon,
-#ring-actions .icon {
-  width: 20px;
-  height: 20px;
-}
-.switch {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-height: 32px;
-  padding: 0 4px;
-  font-size: 13px;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-.switch input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.switch-track {
-  position: relative;
-  flex: none;
-  width: 38px;
-  height: 22px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid var(--panel-line);
-  transition: background 0.15s;
-}
-.switch-track::after {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--ink);
-  transition: transform 0.15s;
-}
-.switch input:checked + .switch-track {
-  background: var(--warm-deep);
-}
-.switch input:checked + .switch-track::after {
-  transform: translateX(16px);
-}
-.switch input:checked ~ span:last-child {
-  color: var(--ink);
-}
-.switch input:focus-visible + .switch-track {
-  outline: 2px solid var(--warm);
-  outline-offset: 2px;
 }
 #line {
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
+  pointer-events: auto;
 }
 /* 16px and no smaller: a phone zooms the page into a field with smaller letters */
 #line-text {
@@ -888,8 +853,8 @@ select {
   gap: 4px;
   min-width: 0;
   max-width: min(340px, 100%);
-  max-height: calc(var(--view-h, 100vh) * 0.4);
-  margin: 0 auto 0 0;
+  max-height: calc(var(--view-h, 100vh) * 0.34);
+  margin: 0;
   padding: 0;
   overflow: hidden;
   list-style: none;
@@ -1061,112 +1026,187 @@ button.said:hover,
   justify-content: center;
 }
 
-/* 놀이: the ring of actions around a picked guest. Its origin is the guest; the script moves it. */
-#ring {
+/*
+ * the prompt over the thing in focus (play/focus.js): its keys float in the world over the thing, or
+ * beside a guest, and the script moves it. Its key-caps are the buttons a phone taps.
+ */
+#prompt {
   position: absolute;
   left: 0;
   top: 0;
-  width: 0;
-  height: 0;
-  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 300px;
+  z-index: 4;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
 }
-#ring[hidden] {
+#prompt[hidden] {
   display: none;
 }
-#ring-name {
+#prompt .key {
+  min-height: 38px;
+  font-size: 14px;
+}
+
+/* 놀이: a request from another guest, a bubble over their head with its two answers */
+#ask {
   position: absolute;
   left: 0;
   top: 0;
-  transform: translate(-50%, -50%);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(13, 15, 24, 0.78);
-  border: 1px solid rgba(255, 178, 103, 0.6);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  pointer-events: none;
-}
-#ring-actions button {
-  position: absolute;
-  left: -36px;
-  top: -36px;
-  width: 72px;
-  height: 72px;
-  padding: 0;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 50%;
-  border-color: rgba(255, 226, 190, 0.3);
-  font-size: 11px;
-  font-weight: 600;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  transform: rotate(var(--a)) translateY(-96px) rotate(calc(-1 * var(--a)));
-}
-#ring-actions .icon {
-  width: 24px;
-  height: 24px;
-}
-/* a kind with a choice: what to say, as a short list beside the guest */
-#ring-actions.picks {
-  position: absolute;
-  left: 44px;
-  top: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 8px;
-  transform: translateY(-50%);
-}
-#ring-actions.picks button {
-  position: static;
-  width: auto;
-  height: 46px;
-  padding: 0 18px;
-  border-radius: 23px;
-  font-size: 15px;
-  font-weight: 700;
-  white-space: nowrap;
-  transform: none;
-}
-
-/* 놀이: a request from another guest takes the place of the bar's own text until it is answered */
-#ask {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
+  max-width: min(330px, calc(100vw - 20px));
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(251, 247, 238, 0.96);
+  color: #23262f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  z-index: 3;
 }
 #ask[hidden] {
   display: none;
 }
-#bar.asking .bar-text {
-  display: none;
-}
-#bar.asking {
-  border-color: rgba(255, 178, 103, 0.75);
+#ask::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
 }
 #ask-line {
-  min-width: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  word-break: keep-all;
 }
 .ask-answers {
   display: flex;
+  gap: 6px;
+}
+#ask .key {
+  min-height: 38px;
+  background: rgba(35, 38, 47, 0.92);
+  color: var(--ink);
+}
+
+/* the action wheel: what can be done right now, on a ring round the middle of the screen */
+#wheel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 50%, rgba(6, 7, 12, 0.55), rgba(6, 7, 12, 0.2) 60%, transparent);
+  z-index: 6;
+  --r: 150px;
+  --slot: 86px;
+}
+#wheel[hidden] {
+  display: none;
+}
+#wheel-items {
+  position: relative;
+  grid-area: 1 / 1;
+  width: calc(var(--r) * 2 + var(--slot));
+  height: calc(var(--r) * 2 + var(--slot));
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 0 calc(var(--r) - var(--slot) / 2 - 8px), rgba(13, 15, 24, 0.55) calc(var(--r) - var(--slot) / 2 - 7px) calc(var(--r) + var(--slot) / 2 + 7px), transparent calc(var(--r) + var(--slot) / 2 + 8px));
+}
+#wheel .slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--slot);
+  height: var(--slot);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 226, 190, 0.28);
+  background: rgba(13, 15, 24, 0.9);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  word-break: keep-all;
+  text-align: center;
+  cursor: pointer;
+  transform: translate(-50%, -50%) rotate(var(--a)) translateX(var(--r)) rotate(calc(-1 * var(--a)));
+  transition: background 0.12s, border-color 0.12s;
+}
+#wheel .slot .icon {
+  width: 24px;
+  height: 24px;
+}
+#wheel .slot kbd {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font: 600 10px var(--body);
+  opacity: 0.55;
+}
+#wheel .slot.on,
+#wheel .slot:focus-visible {
+  border-color: var(--warm);
+  background: linear-gradient(180deg, rgba(255, 185, 111, 0.95), rgba(233, 118, 58, 0.95));
+  color: #2a1206;
+}
+#wheel .slot[aria-disabled="true"] {
+  opacity: 0.45;
+}
+#wheel .slot[aria-pressed="true"] {
+  border-color: var(--warm);
+  box-shadow: 0 0 0 2px rgba(255, 178, 103, 0.45);
+}
+.wheel-hub {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  max-width: calc(var(--r) * 2 - var(--slot) - 16px);
+  text-align: center;
+  pointer-events: none;
+}
+#wheel-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+#wheel-now {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  word-break: keep-all;
+}
+/* a slice with choices opens them in its place: a short list down the middle */
+#wheel.picks #wheel-items {
+  width: auto;
+  height: auto;
+  display: grid;
   gap: 8px;
-  flex: none;
+  margin-top: 70px;
+  background: none;
 }
-#ask .act {
-  min-height: 44px;
-  padding: 0 14px;
+#wheel.picks .slot {
+  position: static;
+  width: auto;
+  height: 46px;
+  padding: 0 34px 0 18px;
+  border-radius: 23px;
+  font-size: 15px;
+  transform: none;
 }
-/* a second row of buttons in the bar is told from the first by a line */
-#bar.asking #bar-actions:not(:empty) {
-  padding-left: 14px;
-  border-left: 1px solid var(--panel-line);
+#wheel.picks .slot kbd {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+#wheel.picks .wheel-hub {
+  align-self: start;
+  margin-top: 22vh;
 }
 
 /* 놀이: buttons of their own beside the scene (the camera), under the top row on the right */
@@ -1384,7 +1424,7 @@ button.said:hover,
 #stick {
   position: absolute;
   left: calc(22px + var(--safe-l));
-  bottom: calc(150px + var(--safe-b));
+  bottom: calc(26px + var(--safe-b));
   width: 124px;
   height: 124px;
   border-radius: 50%;
@@ -1420,7 +1460,8 @@ button.said:hover,
 #jump {
   position: absolute;
   right: calc(26px + var(--safe-r));
-  bottom: calc(170px + var(--safe-b));
+  /* level with the stick's middle */
+  bottom: calc(46px + var(--safe-b));
   width: 84px;
   height: 84px;
   padding: 0;
@@ -1445,7 +1486,7 @@ button.said:hover,
   transform: scale(0.94);
 }
 #jump[hidden],
-#ring:not([hidden]) ~ #jump {
+#game.wheeling #jump {
   display: none;
 }
 
@@ -1540,46 +1581,55 @@ button.said:hover,
     /* it hangs over the scene, where a neighbour's name tag can be: a tap there is the scene's */
     pointer-events: none;
   }
+  /* a phone's help box hangs under the weather, clear of the camera button on the right */
+  #help {
+    top: calc(118px + var(--safe-t));
+    left: calc(10px + var(--safe-l));
+    max-width: calc(100vw - 84px - var(--safe-l) - var(--safe-r));
+    padding: 9px 10px 10px;
+  }
+  #help-status {
+    font-size: 14px;
+  }
+  .key {
+    min-height: 40px;
+    padding: 0 13px;
+  }
+  /* the log and the chat line keep to the right of the stick while it is out */
   #talk {
-    top: calc(86px + var(--safe-t));
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  #say {
+    left: calc(10px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    bottom: calc(12px + var(--safe-b));
     width: auto;
-    max-height: calc(var(--view-h, 100vh) - 96px - var(--safe-t));
-    margin-right: 0;
   }
-  #chips {
-    display: flex;
-    flex-wrap: wrap;
+  #game.sticking #talk {
+    bottom: calc(166px + var(--safe-b));
+  }
+  /* while the chat line is open the on-screen keyboard has the bottom: the line sits just above it */
+  #game.talking #talk {
+    top: 0;
+    bottom: auto;
+    height: calc(var(--view-h, 100vh) - 10px - var(--safe-b));
     justify-content: flex-end;
   }
-  /* over the bowl the panel is kept short: the greetings are one row that scrolls sideways, so it ends above the rim */
-  #game.closeup #chips {
-    flex: none;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  #game.closeup #chips button {
-    flex: none;
-  }
   #log {
-    align-self: flex-start;
     max-width: 100%;
-    margin: 0;
   }
-  /* the keyboard takes the lower half while the panel is open: the newest lines only */
+  /* the keyboard takes the lower half while the chat line is open: the newest lines only */
   #game.talking #log li:nth-last-child(n + 4) {
     display: none;
   }
-  /* the bowl fills the phone below the log in the eating close-up */
+  /* the bowl fills the phone in the eating close-up */
   #game.closeup:not(.talking) #log li:nth-last-child(n + 3) {
     display: none;
+  }
+  #wheel {
+    --r: 118px;
+    --slot: 80px;
+  }
+  #wheel .slot {
+    font-size: 11.5px;
+    padding: 0 2px;
   }
   #toast {
     top: calc(90px + var(--safe-t));
@@ -1668,93 +1718,14 @@ button.said:hover,
     width: 31px;
     height: 31px;
   }
-  #bar {
-    left: calc(10px + var(--safe-l));
-    right: calc(10px + var(--safe-r));
-    bottom: calc(10px + var(--safe-b));
-    width: auto;
-    max-width: none;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px;
-  }
-  #bar-actions {
-    flex-wrap: wrap;
-  }
   .act {
     flex: 1 1 auto;
     justify-content: center;
     min-height: 50px;
   }
-  /* the picked guest's actions are a thumb-sized row above the action bar, to the right of the stick */
-  #ring {
-    left: calc(156px + var(--safe-l));
-    right: calc(10px + var(--safe-r));
-    top: auto;
-    bottom: var(--ring-bottom, 160px);
-    width: auto;
-    height: auto;
-    display: flex;
-    flex-wrap: wrap-reverse;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 8px;
-    /* the row is as wide as the screen beside the stick: only its buttons take a tap, the rest is the scene's */
-    pointer-events: none;
-  }
-  #ring-name {
-    position: static;
-    transform: none;
-  }
-  #ring-actions {
-    display: flex;
-    flex-wrap: wrap-reverse;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-  #ring-actions button {
-    position: static;
-    width: auto;
-    min-width: 64px;
-    height: 56px;
-    padding: 0 10px;
-    border-radius: 16px;
-    transform: none;
-    pointer-events: auto;
-  }
-  #ring-actions.picks {
-    position: static;
-    flex-direction: column;
-    align-items: flex-end;
-    transform: none;
-  }
-  #ring-actions.picks button {
-    height: 48px;
-  }
   #side {
     right: calc(10px + var(--safe-r));
     top: calc(60px + var(--safe-t));
-  }
-  /* the stick keeps its place above the bar when a request makes the bar taller */
-  #stick {
-    bottom: calc(var(--bar-top, 132px + var(--safe-b)) + 18px);
-  }
-  #jump {
-    bottom: calc(var(--bar-top, 132px + var(--safe-b)) + 38px);
-  }
-  #ask {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  #ask .act {
-    flex: 0 1 auto;
-    min-height: 46px;
-  }
-  #bar.asking #bar-actions:not(:empty) {
-    padding-left: 0;
-    border-left: 0;
   }
   .act.glyph {
     flex: 0 0 50px;
@@ -1765,7 +1736,19 @@ button.said:hover,
 }
 
 @media (pointer: coarse) {
-  .act kbd {
+  .act kbd,
+  .key kbd {
+    display: none;
+  }
+  /* a thumb's worth: the prompt and the bubble are what a phone taps */
+  #prompt .key,
+  #ask .key {
+    min-height: 44px;
+  }
+  .key {
+    padding: 0 14px;
+  }
+  #wheel .slot kbd {
     display: none;
   }
 }
@@ -1783,25 +1766,15 @@ button.said:hover,
   .fine {
     display: none;
   }
-  #bar {
-    bottom: calc(8px + var(--safe-b));
-    padding: 8px 10px 8px 14px;
-  }
   #stick {
-    bottom: calc(84px + var(--safe-b));
+    bottom: calc(12px + var(--safe-b));
     width: 104px;
     height: 104px;
   }
   #jump {
-    bottom: calc(96px + var(--safe-b));
+    bottom: calc(24px + var(--safe-b));
     width: 80px;
     height: 80px;
-  }
-  #say {
-    width: min(400px, 100%);
-  }
-  #chips {
-    grid-template-columns: auto auto;
   }
 }
 
@@ -1813,7 +1786,7 @@ button.said:hover,
   #flash.on {
     animation: none;
   }
-  #bar.call {
+  #help.call {
     animation: none;
   }
   #stamp-slots .fresh .seal {

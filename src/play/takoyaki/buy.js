@@ -8,7 +8,7 @@ const stand = TAKOYAKI.customer;
 /** The middle of the griddle, a tap on it. */
 const GRIDDLE = F.griddle.at;
 
-/** What the bar says at the stall, and while the guest's own tray is on the griddle. */
+/** What the help box says at the stall, and while the guest's own tray is on the griddle. */
 export const STALL_BAR = {
   here: { status: "타코야키 포장마차예요.", detail: "갓 구운 여섯 알, 그냥 드려요." },
   waiting: { status: "앞 손님 타코야키를 굽는 중이에요.", detail: "잠깐만 기다려 주세요." },

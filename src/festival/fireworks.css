@@ -1,13 +1,10 @@
-/* 불꽃놀이: the chip over the action bar, its two buttons during a show, and the preset sheet */
+/* 불꽃놀이: the chip at the foot of the help box, its two keys during a show, and the preset sheet */
 .fw {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 10px);
-  transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  pointer-events: none;
+  gap: 6px;
+  margin-top: 6px;
   white-space: nowrap;
 }
 .fw[hidden] {
@@ -46,20 +43,14 @@
   border-color: rgba(255, 220, 140, 0.8);
   color: #fff3d6;
 }
-.fw .act {
-  min-height: 40px;
-  padding: 0 14px;
-  background: rgba(13, 15, 24, 0.82);
-  backdrop-filter: blur(10px);
+.fw .key {
+  min-height: 34px;
 }
-.fw .act[hidden] {
+.fw .key[hidden] {
   display: none;
 }
 .fw .fw-launch:not(:disabled) {
-  border: 0;
-  background: linear-gradient(180deg, #ffb96f, #e9763a);
-  color: #2a1206;
-  box-shadow: 0 8px 22px rgba(232, 116, 58, 0.35);
+  border-color: rgba(255, 178, 103, 0.75);
 }
 @keyframes fw-spark {
   50% {
@@ -125,9 +116,6 @@
   .fw-chip {
     padding: 6px 11px;
     font-size: 12px;
-  }
-  .fw .act kbd {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -5,14 +5,20 @@ import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
 import { LOG } from "../present/speech.js";
 import { LAMPS, NEW_CART, PICK_CART, cartPill, confirmMove } from "../present/tables.js";
+import { createWheel } from "./wheel.js";
 
 const $ = (id) => document.getElementById(id);
 const LAMP_OUT_MS = 2000;
 const BODY_LABEL = { a: "하나", b: "두리", c: "세나", d: "네오" };
 const STORE = "ramen-guest";
 const CALM_STORE = "ramen-calm";
-/** Pixels from a picked guest to the middle of each button of the ring, and the degrees between two buttons. */
-const RING = { radius: 96, step: 46, edge: 12, picks: 300 };
+/**
+ * Pixels the things that float over the world keep from the edges of the
+ * screen: the top row of buttons above, the rest around. A prompt beside a
+ * guest stands `beside` pixels to the right of them; a bubble over a head
+ * stands `over` pixels above it, clear of the name tag.
+ */
+const FLOAT = { top: 64, edge: 10, beside: 26, over: 40, docked: 78 };
 const KEY_HINT = {
   Enter: "Enter",
   NumpadEnter: "Enter",
@@ -30,7 +36,7 @@ const KEY_HINT = {
 /** The words on the prompt's two buttons when what is asked names none of its own. */
 const ASK = { yes: "받기", no: "거절" };
 
-/** Enter talks when the action bar has no use for it; T always does. */
+/** Enter talks when the help box has no use for it; T always does. */
 const TALK_KEYS = ["Enter", "NumpadEnter", "KeyT"];
 /** Lines the live region reads out together at most. */
 const SPOKEN_MOST = 4;
@@ -53,23 +59,32 @@ function readStored() {
 }
 
 /**
- * The HTML controls: loading, start card, action bar, greeting chips and the
- * line field, the log of what was said, the cart pill and its sheet, mute,
- * invite link, quality select, toasts and the live region. It draws what it is
- * given and reports clicks and keys. It keeps no visit state.
+ * The HTML controls: loading, start card, the help box in the corner, the
+ * prompt and the request bubble that float over the world, the action wheel,
+ * the chat line and the log of what was said, the cart pill and its sheet,
+ * mute, invite link, quality select, toasts and the live region. It draws what
+ * it is given and reports clicks and keys. It keeps no visit state.
+ *
+ * Keys, like a game's: E does what the prompt in the world offers, Tab held
+ * opens the wheel, T or Enter the chat line, Y and N answer a request, and the
+ * help box's own keys (주문하기 Enter, 일어서기 X…) are printed on its key-caps.
+ * On a touch screen every key-cap is itself the button.
  *
  * `onSay(said)` gets a greeting's number or a typed line and answers false when
  * it could not be sent; `onHide(guestId)` is the viewer asking not to hear a guest;
  * `onGo(choice)` is a cart picked in the sheet, `{ cart }` or `{ open: true }`.
  *
- * 놀이: the emote row, the ring around a picked guest and the request prompt
- * are drawn from what the play registry offers ({ kind, label, icon, off }),
- * so this file knows no kind. `onPlay(kind, guestId, pick)` is a press on one
- * of them (guestId null from the emote row; `pick` the number of the choice
- * of a kind that has several; a button that is `off` reports its press too,
- * so the guest can be told why), `onAnswer(n, yes)` the answer to the prompt
- * `n`, `onCalm(on)` the 장난 받지 않기 switch, `onRingClose()` anything that
- * puts the ring away.
+ * 놀이: the prompt, the wheel and the request bubble are drawn from what the
+ * play registry offers ({ kind, label, icon, off }), so this file knows no
+ * kind. `onUse()` is E or a press on the prompt; `onWheel({ self })` answers
+ * the wheel to open (of the guest in focus, or the guest's own with `self`);
+ * `onPlay(kind, guestId, pick)` is a slice of the wheel (guestId null on the
+ * guest's own wheel; `pick` the number of the choice of a kind that has
+ * several; a slice that is `off` reports its press too, so the guest can be
+ * told why), `onWheelOpened({ guest, via })` the wheel coming up,
+ * `onAnswer(n, yes)` the answer to the request `n`, `onCalm(on)` the 장난 받지
+ * 않기 switch on the guest's own wheel, `onUnfocus()` Escape letting go of a
+ * guest picked by a tap.
  */
 export function createHud({
   onStart,
@@ -82,9 +97,12 @@ export function createHud({
   onQuality,
   onInvite,
   onPlay,
+  onUse,
+  onWheel,
+  onWheelOpened,
   onAnswer,
   onCalm,
-  onRingClose,
+  onUnfocus,
 }) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
@@ -252,34 +270,49 @@ export function createHud({
   $("stamps").addEventListener("click", hideStamps);
 
   game.addEventListener("click", (event) => {
-    if (event.detail && document.activeElement?.matches?.("button") && !$("bar").hidden) focusWorld();
+    if (event.detail && document.activeElement?.matches?.("button") && !$("help").hidden) focusWorld();
   });
 
-  let barKey = "";
+  let helpKey = "";
   let actions = [];
-  $("bar-actions").addEventListener("click", (event) => {
+  $("help-actions").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-act]");
     if (button && !button.disabled) onAction(button.dataset.act);
   });
 
-  /** A countdown changes every second; the buttons are rebuilt only when something else does, so a press is never lost between two of them. */
+  /** A countdown changes every second; the key-caps are rebuilt only when something else does, so a press is never lost between two of them. */
   const counted = (seconds) => `${seconds}초`;
-  function setBar(model) {
+  /** One key-cap: the key, then what it does. A cap with a glyph (◀ ▶) shows the glyph and says its label. */
+  function keyCap(action) {
+    const classes = ["key", action.primary ? "main" : "", action.festive ? "festive" : ""].join(" ");
+    const pressed = action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`;
+    const label = action.glyph ? ` aria-label="${action.label}" title="${action.label}"` : "";
+    const count = action.seconds === undefined ? "" : `<span class="count">${counted(action.seconds)}</span>`;
+    const lead = action.lead ? `<span class="lead">${action.lead}</span>` : "";
+    const what = action.glyph ? `<span class="glyph">${action.glyph}</span>` : `<span>${lead}${action.label}</span>`;
+    return `<button type="button" class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}><kbd>${action.hint}</kbd>${what}${count}</button>`;
+  }
+  /**
+   * The help box (present/tables.js `actionBar`): what the guest is doing, in
+   * the top left corner as a game's help text, and the keys that do the next
+   * thing. `call` marks the box while the line calls the guest.
+   */
+  function setHelp(model) {
     const key = JSON.stringify(model, (name, value) => (name === "seconds" ? undefined : value));
-    if (key === barKey) {
+    if (key === helpKey) {
       for (const action of model.actions) {
         if (action.seconds === undefined) continue;
-        const count = $("bar-actions").querySelector(`[data-act="${action.id}"] .count`);
+        const count = $("help-actions").querySelector(`[data-act="${action.id}"] .count`);
         if (count && count.textContent !== counted(action.seconds)) count.textContent = counted(action.seconds);
       }
       return;
     }
-    barKey = key;
+    helpKey = key;
     actions = model.actions;
-    $("bar").classList.toggle("call", Boolean(model.call));
-    $("bar-status").textContent = model.status;
-    $("bar-detail").textContent = model.detail;
-    $("bar-dots").innerHTML =
+    $("help").classList.toggle("call", Boolean(model.call));
+    $("help-status").textContent = model.status;
+    $("help-detail").textContent = model.detail;
+    $("help-dots").innerHTML =
       model.remaining === undefined
         ? ""
         : Array.from(
@@ -287,25 +320,21 @@ export function createHud({
             (_, i) => `<i class="${i < model.remaining ? "" : "empty"}"></i>`,
           ).join("");
     const focused = document.activeElement?.dataset?.act;
-    $("bar-actions").innerHTML = model.actions
-      .map((action) => {
-        const classes = ["act", action.primary ? "main" : "", action.glyph ? "glyph" : "", action.festive ? "festive" : ""].join(" ");
-        const pressed = action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`;
-        const label = action.glyph ? ` aria-label="${action.label}" title="${action.label}"` : "";
-        const hint = action.glyph ? "" : `<kbd>${action.hint}</kbd>`;
-        const count = action.seconds === undefined ? "" : `<span class="count">${counted(action.seconds)}</span>`;
-        const lead = action.lead ? `<span class="lead">${action.lead}</span>` : "";
-        return `<button class="${classes}" data-act="${action.id}"${pressed}${label} ${action.disabled ? "disabled" : ""}>${lead}${action.glyph ?? action.label}${count}${hint}</button>`;
-      })
-      .join("");
+    $("help-actions").innerHTML = model.actions.map(keyCap).join("");
     if (focused)
-      $("bar-actions").querySelector(`[data-act="${focused}"]:not(:disabled)`)?.focus({ preventScroll: true });
+      $("help-actions").querySelector(`[data-act="${focused}"]:not(:disabled)`)?.focus({ preventScroll: true });
   }
 
+  /** The scene has the keyboard: nothing of the page (a button, a field) holds it. */
+  const worldHasKeys = () => [null, document.body, $("world")].includes(document.activeElement);
+
   window.addEventListener("keydown", (event) => {
-    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    if (wheel.isOpen) return wheel.key(event);
+    // A picture's countdown or a round at the shooting gallery has the screen: no prompt, no wheel.
+    if (event.repeat || game.classList.contains("shooting")) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
-    if (typing || $("bar").hidden || !$("carts").hidden || !$("sheet").hidden) return;
+    if (typing || $("help").hidden || !$("carts").hidden || !$("sheet").hidden) return;
     if (event.code === "KeyM") {
       $("audio").click();
       return;
@@ -313,6 +342,17 @@ export function createHud({
     if (askN !== null && (event.code === "KeyY" || event.code === "KeyN")) {
       event.preventDefault();
       onAnswer(askN, event.code === "KeyY");
+      return;
+    }
+    // Tab moves between the page's buttons as ever while one of them has the keyboard.
+    if (event.code === "Tab" && worldHasKeys()) {
+      event.preventDefault();
+      openWheel(onWheel({ self: false }), { held: true, via: "key" });
+      return;
+    }
+    if (event.code === "KeyE" && prompt) {
+      event.preventDefault();
+      onUse();
       return;
     }
     const hint = KEY_HINT[event.code];
@@ -326,8 +366,13 @@ export function createHud({
     }
     if (!TALK_KEYS.includes(event.code) || (onButton && hint === "Enter")) return;
     event.preventDefault();
-    setSayOpen(true, { focus: true });
+    setChatOpen(true);
   });
+  window.addEventListener("keyup", (event) => {
+    if (event.code === "Tab") wheel.release();
+  });
+  // A Tab held while the window lost the keyboard never comes up: the wheel goes.
+  window.addEventListener("blur", () => wheel.release());
 
   $("audio").onclick = () => onMute();
   $("invite").onclick = () => onInvite();
@@ -336,75 +381,169 @@ export function createHud({
     focusWorld();
   };
   const field = $("line-text");
-  const finePointer = matchMedia("(pointer: fine)");
-  /** The greetings and the line field under the 인사 button. While it is open the log shows its older lines too. */
-  function setSayOpen(open, { focus = false } = {}) {
+  /**
+   * The chat line: a slim field at the bottom left, under the log of what was
+   * said, opened with T or Enter (or 말하기 on the wheel) and closed by sending,
+   * Escape or a press elsewhere. While it is open the log shows its older lines too.
+   */
+  function setChatOpen(open) {
     if (open) {
       setCartsOpen(false);
-      const edge = $("talk").getBoundingClientRect().right;
-      const chat = $("chat").getBoundingClientRect().right;
-      $("say").style.setProperty("--say-right", `${Math.max(0, Math.round(edge - chat))}px`);
+      wheel.close();
     }
-    $("say").classList.toggle("open", open);
+    $("line").hidden = !open;
     game.classList.toggle("talking", open);
-    $("chat").setAttribute("aria-expanded", String(open));
-    if (open && focus) field.focus({ preventScroll: true });
-    if (!open && $("say").contains(document.activeElement)) focusWorld();
+    if (open) field.focus({ preventScroll: true });
+    if (!open && $("line").contains(document.activeElement)) focusWorld();
   }
-  $("chat").onclick = () => {
-    const open = !$("say").classList.contains("open");
-    setSayOpen(open, { focus: finePointer.matches });
-  };
   game.addEventListener("pointerdown", (event) => {
-    if (!event.target.closest("#say, #chat, #log")) setSayOpen(false);
+    if (!event.target.closest("#line, #log")) setChatOpen(false);
     if (!event.target.closest("#carts, #servers-open")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
-    // A tap on the scene is the game's to read: it may pick another guest.
-    if (!event.target.closest("#ring, #world")) onRingClose();
   });
   window.addEventListener("keydown", (event) => {
-    if (event.code !== "Escape" || event.isComposing) return;
+    if (event.code !== "Escape" || event.isComposing || wheel.isOpen) return;
     if (!$("sheet").hidden) return closeSheet();
-    setSayOpen(false);
+    setChatOpen(false);
     setCartsOpen(false);
     closeOffer();
-    onRingClose();
-  });
-  $("chips").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-say]");
-    if (!button) return;
-    onSay(Number(button.dataset.say));
-    setSayOpen(false);
-    for (const chip of $("chips").children) chip.disabled = true;
-    setTimeout(() => {
-      for (const chip of $("chips").children) chip.disabled = false;
-    }, 1400);
+    onUnfocus();
   });
 
-  const playButton = (offer) =>
-    `<button type="button" data-play="${offer.kind}"${offer.off ? ' aria-disabled="true"' : ""}>${icon(offer.icon)}<span>${offer.label}</span></button>`;
-  const offerKey = (list) => JSON.stringify(list.map((offer) => [offer.kind, offer.label, offer.icon, Boolean(offer.off)]));
-
-  let emoteKey = "";
-  /** The emote row under the greetings, from the play registry's offers. */
-  function setEmotes(list) {
-    const key = offerKey(list);
-    if (key === emoteKey) return;
-    emoteKey = key;
-    $("emotes").innerHTML = list.map(playButton).join("");
+  /** The greetings, said from the guest's own wheel (인사말). */
+  let phrases = [];
+  let greetedAt = -Infinity;
+  /**
+   * The room takes one greeting in so many milliseconds (room-core `sayMs`): a
+   * greeting chosen sooner after the last is said once the room will take it,
+   * not dropped.
+   */
+  const GREET_MS = 1300;
+  /**
+   * What the guest's own wheel adds to the emotes the game gives it: the
+   * greetings, the chat line and the 장난 받지 않기 switch. Each is the HUD's
+   * own, so a slice of them never reaches `onPlay`.
+   */
+  const OWN = {
+    greet: {
+      slice: () => ({ id: "greet", label: "인사말", icon: "message", picks: phrases }),
+      choose(pick) {
+        const wait = greetedAt + GREET_MS - performance.now();
+        greetedAt = performance.now() + Math.max(0, wait);
+        if (wait > 0) setTimeout(() => onSay(pick), wait);
+        else onSay(pick);
+      },
+    },
+    chat: { slice: () => ({ id: "chat", label: "말하기", icon: "send" }), choose: () => setChatOpen(true) },
+    calm: {
+      slice: () => ({ id: "calm", label: "장난 받지 않기", icon: "calm", pressed: calm }),
+      choose() {
+        calm = !calm;
+        try {
+          localStorage.setItem(CALM_STORE, calm ? "yes" : "no");
+        } catch {}
+        onCalm(calm);
+      },
+    },
+  };
+  const wheel = createWheel({
+    root: $("wheel"),
+    onChoose(item, target, pick) {
+      if (!target && Object.hasOwn(OWN, item.id)) OWN[item.id].choose(pick);
+      else onPlay(item.id, target, pick);
+      if (!$("line").contains(document.activeElement)) focusWorld();
+    },
+    onClose() {
+      game.classList.remove("wheeling");
+    },
+  });
+  /**
+   * Opens the wheel for what `onWheel` answered: { title, target, items }, each
+   * item a play offer ({ kind, label, icon, off, picks }). The guest's own
+   * wheel (no target) has the HUD's own slices after the emotes.
+   */
+  function openWheel(model, { held = false, via, expand = null } = {}) {
+    if (!model) return;
+    setChatOpen(false);
+    setCartsOpen(false);
+    const plays = model.items.map(({ kind, label, icon: look, off, picks }) => ({ id: kind, label, icon: look, off: Boolean(off), picks }));
+    const items = model.target ? plays : [...plays, ...Object.values(OWN).map((own) => own.slice())];
+    wheel.open({ title: model.title, target: model.target, items }, { held, expand });
+    game.classList.add("wheeling");
+    onWheelOpened({ guest: Boolean(model.target), via });
   }
-  $("emotes").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-play]");
-    if (!button) return;
-    onPlay(button.dataset.play, null);
-    if (button.getAttribute("aria-disabled") !== "true") setSayOpen(false);
+  $("chat").onclick = () => openWheel(onWheel({ self: true }), { via: "button" });
+
+  /**
+   * The prompt over the thing in focus, or null for none:
+   * { id, x, y, beside, verbs: [{ key, label, off }], more }, x and y the
+   * anchor's place on the canvas in CSS pixels. It stands over the anchor, or
+   * `beside` it (a guest, whose face it would hide), kept on the screen. Each
+   * key-cap is a button: a tap on a phone does what E does. "더 보기" (Tab) opens
+   * the wheel of the guest in focus.
+   */
+  let prompt = null;
+  let promptKey = "";
+  function setPrompt(model) {
+    const el = $("prompt");
+    prompt = model;
+    if (!model) {
+      if (!el.hidden && el.contains(document.activeElement)) focusWorld();
+      el.hidden = true;
+      promptKey = "";
+      return;
+    }
+    const key = JSON.stringify([model.id, model.verbs, model.more, model.beside]);
+    if (key !== promptKey) {
+      promptKey = key;
+      const verbs = model.verbs.map(
+        (verb) => `<button type="button" class="key main" data-use${verb.off ? ' aria-disabled="true"' : ""}><kbd>${verb.key}</kbd><span></span></button>`,
+      );
+      const more = model.more ? [`<button type="button" class="key" data-more><kbd>Tab</kbd><span>더 보기</span></button>`] : [];
+      el.innerHTML = [...verbs, ...more].join("");
+      el.querySelectorAll("[data-use] span").forEach((span, i) => (span.textContent = model.verbs[i].label));
+      el.classList.toggle("beside", Boolean(model.beside));
+      el.hidden = false;
+    }
+    float(el, model, model.beside ? "beside" : "over");
+  }
+  $("prompt").addEventListener("click", (event) => {
+    if (event.target.closest("[data-use]")) onUse();
+    else if (event.target.closest("[data-more]")) openWheel(onWheel({ self: false }), { via: "prompt" });
   });
+
+  /**
+   * Puts an element that floats over the world at its anchor ({ x, y } in CSS
+   * pixels of the canvas, or null x for none in view), kept inside the screen:
+   * `over` stands it above the point, `beside` to its side, and with no point
+   * it waits at the top in the middle (`docked`).
+   */
+  function float(el, at, how) {
+    const frame = game.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    let x;
+    let y;
+    if (at.x === null || at.x === undefined) {
+      x = (frame.width - box.width) / 2;
+      y = FLOAT.docked;
+    } else if (how === "beside") {
+      // Beside on the right, or on the left near the right edge: never pushed back over the guest it is about.
+      x = at.x + FLOAT.beside + box.width <= frame.width - FLOAT.edge ? at.x + FLOAT.beside : at.x - FLOAT.beside - box.width;
+      y = at.y - box.height / 2;
+    } else {
+      x = at.x - box.width / 2;
+      y = at.y - box.height - (how === "head" ? FLOAT.over : 0);
+    }
+    x = Math.min(frame.width - box.width - FLOAT.edge, Math.max(FLOAT.edge, x));
+    y = Math.min(frame.height - box.height - FLOAT.edge, Math.max(FLOAT.top, y));
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
 
   let toolKey = "";
   let tools = [];
   /** The buttons that stand beside the scene, from the play registry's offers: { kind, label, icon, off, key }. */
   function setTools(list) {
-    const key = offerKey(list);
+    const key = JSON.stringify(list.map((offer) => [offer.kind, offer.label, offer.icon, Boolean(offer.off)]));
     tools = list;
     if (key === toolKey) return;
     toolKey = key;
@@ -424,7 +563,7 @@ export function createHud({
   window.addEventListener("keydown", (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
     const typing = document.activeElement?.matches?.("input, select, textarea");
-    if (typing || $("bar").hidden || $("side").hidden || !$("sheet").hidden || game.classList.contains("closeup")) return;
+    if (typing || wheel.isOpen || $("help").hidden || $("side").hidden || !$("sheet").hidden || game.classList.contains("closeup")) return;
     const tool = tools.find((offer) => offer.key && event.code === `Key${offer.key}`);
     if (!tool) return;
     event.preventDefault();
@@ -467,120 +606,26 @@ export function createHud({
   $("picture-keep").onclick = () => picture?.press();
   $("picture-close").onclick = () => showPicture(null);
 
+  /** 장난 받지 않기, as this browser last left it: a switch on the guest's own wheel. */
   let calm = false;
   try {
     calm = localStorage.getItem(CALM_STORE) === "yes";
   } catch {}
-  $("calm").checked = calm;
-  $("calm").addEventListener("change", () => {
-    calm = $("calm").checked;
-    try {
-      localStorage.setItem(CALM_STORE, calm ? "yes" : "no");
-    } catch {}
-    onCalm(calm);
-  });
-
-  let ringKey = "";
-  let ringOf = null;
-  /** The kind of the ring whose choices are up in place of the ring's buttons, or null. */
-  let ringPicks = null;
-  let ringActions = [];
-  /**
-   * The ring of actions for a picked guest, or null for none.
-   * { id, name, x, y, actions }: x, y are the guest's place on the canvas in
-   * CSS pixels. On a wide screen the buttons stand on an arc beside the guest
-   * and follow them; on a narrow one they are a row above the action bar,
-   * clear of the stick. A kind with `picks` opens them when it is pressed: a
-   * short list of what to say, in the ring's place.
-   */
-  function setRing(model) {
-    const el = $("ring");
-    if (!model) {
-      if (ringOf === null) return;
-      ringOf = null;
-      ringPicks = null;
-      ringKey = "";
-      if (el.contains(document.activeElement)) focusWorld();
-      el.hidden = true;
-      return;
-    }
-    if (model.id !== ringOf) ringPicks = null;
-    const choosing = model.actions.find((offer) => offer.kind === ringPicks && offer.picks && !offer.off) ?? null;
-    if (!choosing) ringPicks = null;
-    const key = model.id + model.name + offerKey(model.actions) + (ringPicks ?? "");
-    if (key !== ringKey) {
-      ringKey = key;
-      ringOf = model.id;
-      ringActions = model.actions;
-      $("ring-name").textContent = `${model.name || "손님"} 님`;
-      const count = model.actions.length;
-      const step = Math.min(RING.step, 360 / Math.max(1, count));
-      $("ring-actions").classList.toggle("picks", Boolean(choosing));
-      $("ring-actions").innerHTML = choosing
-        ? choosing.picks.map((label, i) => `<button type="button" data-play="${choosing.kind}" data-pick="${i}"></button>`).join("")
-        : model.actions.map(playButton).join("");
-      [...$("ring-actions").children].forEach((button, i) => {
-        // The choices are sentences of the game's own, set as text all the same.
-        if (choosing) button.textContent = choosing.picks[i];
-        else button.style.setProperty("--a", `${90 + (i - (count - 1) / 2) * step}deg`);
-      });
-      el.hidden = false;
-    }
-    const frame = game.getBoundingClientRect();
-    if (narrow.matches) {
-      el.style.transform = "";
-      el.style.setProperty("--ring-bottom", `${Math.round(frame.bottom - $("bar").getBoundingClientRect().top + 8)}px`);
-      return;
-    }
-    const reach = RING.radius + 40 + RING.edge;
-    const floor = $("bar").hidden ? frame.height : $("bar").getBoundingClientRect().top - frame.top;
-    const x = Math.min(frame.width - (choosing ? RING.picks : reach), Math.max(reach, model.x));
-    const y = Math.min(floor - reach, Math.max(reach + 48, model.y));
-    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-  }
-  $("ring-actions").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-play]");
-    if (!button || ringOf === null) return;
-    const kind = button.dataset.play;
-    const offer = ringActions.find((item) => item.kind === kind);
-    if (button.dataset.pick !== undefined) onPlay(kind, ringOf, Number(button.dataset.pick));
-    else if (offer?.picks && !offer.off) ringPicks = kind;
-    else onPlay(kind, ringOf);
-  });
-
-  /**
-   * How far the bar's top is from the bottom of the game, for the stick, which
-   * sits just above the bar on a narrow screen (--bar-top in style.css). A
-   * stick under a thumb stays where it is until the thumb lifts: the walk is
-   * read from where the thumb is in it.
-   */
-  function liftStick() {
-    const stick = $("stick");
-    if (stick.classList.contains("held")) return;
-    const top = $("bar").hidden ? 0 : $("bar").getBoundingClientRect().top;
-    // The jump button stands level with the stick, so it moves with it.
-    for (const node of [stick, $("jump")])
-      if (top > 0) node.style.setProperty("--bar-top", `${Math.round(game.getBoundingClientRect().bottom - top)}px`);
-      else node.style.removeProperty("--bar-top");
-  }
-  new ResizeObserver(liftStick).observe($("bar"));
   $("jump").innerHTML = icon("jump");
-  for (const type of ["pointerup", "pointercancel"])
-    $("stick").addEventListener(type, () => setTimeout(liftStick));
 
   let askN = null;
   /**
-   * The one prompt, or null for none: { n, line, seconds, yes, no }. `yes`
-   * and `no` are the words of its two buttons, 받기 and 거절 when it names
-   * none. It takes the place of the bar's own text, so the bar grows by no
-   * more than a line and nothing new lies over the scene.
+   * The request bubble, or null for none: { n, line, seconds, yes, no, x, y }.
+   * It floats over the head of the guest who asks (x, y in CSS pixels of the
+   * canvas), or at the top of the screen with no head in view (x null).
+   * `yes` and `no` are the words of its two key-caps, 받기 and 거절 when it
+   * names none; Y and N press them, and so does a tap.
    */
   function setAsk(model) {
     const shown = Boolean(model);
     if ($("ask").hidden === shown) {
       if (!shown && $("ask").contains(document.activeElement)) focusWorld();
       $("ask").hidden = !shown;
-      $("bar").classList.toggle("asking", shown);
     }
     askN = model?.n ?? null;
     if (!model) return;
@@ -589,6 +634,7 @@ export function createHud({
       if ($(id).textContent !== label) $(id).textContent = label;
     const left = counted(Math.max(0, model.seconds));
     if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
+    float($("ask"), model, "head");
   }
   $("ask-yes").onclick = () => askN !== null && onAnswer(askN, true);
   $("ask-no").onclick = () => askN !== null && onAnswer(askN, false);
@@ -613,7 +659,7 @@ export function createHud({
     sentLine = text;
     field.value = "";
     drawCount();
-    setSayOpen(false);
+    setChatOpen(false);
   });
 
   const view = window.visualViewport;
@@ -723,7 +769,7 @@ export function createHud({
   }
   function setCartsOpen(open, { focus = false } = {}) {
     if (open === !$("carts").hidden || (open && !sheet)) return;
-    if (open) setSayOpen(false);
+    if (open) setChatOpen(false);
     asking = null;
     sheetKey = "";
     $("carts").hidden = !open;
@@ -822,9 +868,9 @@ export function createHud({
   function openSheet({ title, body, onClose = null, kind = "" }) {
     sheetClose?.();
     sheetClose = onClose;
-    setSayOpen(false);
+    setChatOpen(false);
     setCartsOpen(false);
-    onRingClose();
+    wheel.close();
     $("sheet").dataset.kind = kind;
     $("sheet-title").textContent = title;
     $("sheet-body").replaceChildren(body);
@@ -861,11 +907,22 @@ export function createHud({
     toast,
     showStamps,
     hideStamps,
-    setBar,
-    setEmotes,
-    setRing,
+    setHelp,
+    setPrompt,
     setAsk,
     setTools,
+    openWheel,
+    /** Puts the wheel away, as Escape does. */
+    closeWheel() {
+      wheel.close();
+    },
+    get wheelOpen() {
+      return wheel.isOpen;
+    },
+    /** What the wheel shows, for the browser test (wheel.js `describe`). */
+    get wheel() {
+      return wheel.describe();
+    },
     /** A picture is being taken: the controls leave the screen until it is over. */
     setShooting(on) {
       game.classList.toggle("shooting", on);
@@ -913,10 +970,11 @@ export function createHud({
       $("loading").classList.add("done");
       setTimeout(() => ($("loading").hidden = true), 800);
       setCartsOpen(false);
-      setSayOpen(false);
-      setRing(null);
+      setChatOpen(false);
+      wheel.close();
+      setPrompt(null);
       setAsk(null);
-      for (const id of ["bar", "say", "tools"]) $(id).hidden = true;
+      for (const id of ["help", "talk", "tools"]) $(id).hidden = true;
       $("stick").hidden = $("jump").hidden = true;
       $("start").hidden = false;
       $("enter").disabled = !ready;
@@ -937,16 +995,15 @@ export function createHud({
     },
     showGame() {
       $("start").hidden = true;
-      $("bar").hidden = false;
-      $("say").hidden = false;
+      $("help").hidden = false;
+      $("talk").hidden = false;
       $("tools").hidden = false;
       $("side").hidden = false;
       focusWorld();
     },
-    setChips(phrases) {
-      $("chips").innerHTML = phrases
-        .map((phrase, i) => `<button data-say="${i}">${phrase}</button>`)
-        .join("");
+    /** The greetings of the guest's own wheel (인사말), in the order the room numbers them. */
+    setChips(list) {
+      phrases = list;
     },
     setGuests(count, status) {
       pill.count = count;
@@ -990,6 +1047,7 @@ export function createHud({
     /** The touch stick, and beside it the jump button for a guest who may jump there (`jump`). */
     setStick(visible, jump = visible) {
       $("stick").hidden = !visible;
+      game.classList.toggle("sticking", visible);
       $("jump").hidden = !jump;
     },
     addLine,
@@ -1003,6 +1061,10 @@ export function createHud({
       if (field.value) return;
       field.value = sentLine;
       drawCount();
+    },
+    /** On a stool, where the scene's top left is the owner: the help box keeps to another corner (style.css). */
+    setSeated(on) {
+      game.classList.toggle("seated", on);
     },
     /** In the eating close-up the log keeps to its newest lines, clear of the bowl. */
     setCloseUp(on) {
@@ -1044,10 +1106,6 @@ export function createHud({
         return wide
           ? { left: card.right - frame.left, bottom: 0 }
           : { left: 0, bottom: frame.bottom - card.top };
-      }
-      if (!$("bar").hidden) {
-        const bar = $("bar").getBoundingClientRect();
-        return { left: 0, bottom: frame.bottom - bar.top };
       }
       return { left: 0, bottom: 0 };
     },

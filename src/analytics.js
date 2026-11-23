@@ -27,6 +27,9 @@
  *   jumped         { count, up }  this guest's 1st, 10th and 50th jump of the visit
  *                  (a jump is many a minute, so not each one); `up` the jump left
  *                  from the top of something, a bench or a crate
+ *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
+ *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
+ *                  key (Tab held) | button (인사) | prompt (더 보기 on a prompt) | press (a long press on a guest)
  */
 import { isCheckRoom } from "../shared/carts.js";
 

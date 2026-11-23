@@ -1,9 +1,10 @@
-// 타코야키 on the page: what the bar offers at the stall and with a tray in hand,
-// what the ring offers, and how the stall's refusals, requests and plays read.
+// 타코야키 on the page: the prompt at the stall and the help box with a tray in
+// hand, what the wheel offers, and how the stall's refusals, requests and plays read.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TAKOYAKI } from "../../shared/takoyaki.js";
-import { barOffers, kinds, offers, playLine, requestPrompt } from "../play/index.js";
+import { interactables } from "../play/focus.js";
+import { helpOffers, kinds, offers, playLine, requestPrompt } from "../play/index.js";
 import { STALL_BAR } from "../play/takoyaki/buy.js";
 import { READY } from "../play/takoyaki/ready.js";
 import { playRefusal } from "../play/words.js";
@@ -19,18 +20,19 @@ const names = new Map([
 ]);
 const tray = { hold: "tako", tako: 4 };
 const atStall = { x: stall.x, z: stall.z };
-const actions = (patch) => barOffers(view(patch)).offers.map((offer) => offer.label);
+const actions = (patch) => helpOffers(view(patch)).offers.map((offer) => offer.label);
 
-test("포장마차 앞의 막대: 사기 버튼과 가게의 말, 앞 손님 것을 굽는 동안과 내 것을 굽는 동안의 말", () => {
-  const here = barOffers(view({ me: guest("me", atStall) }));
-  assert.deepEqual(here.offers.map(({ kind, label, status }) => [kind, label, status]), [["takoyaki", "타코야키 사기", STALL_BAR.here.status]]);
-  assert.deepEqual(actions({ me: guest("me", { x: stall.x + 2, z: stall.z }) }), [], "가게에서 멀면 없다");
+test("포장마차 앞의 프롬프트: 사기와 가게의 말, 앞 손님 것을 굽는 동안과 내 것을 굽는 동안에는 프롬프트 없이 도움말 상자의 말", () => {
+  const stallPrompt = (patch) => interactables({ view: view(patch) }).find((item) => item.spot?.kind === "takoyaki") ?? null;
+  const here = stallPrompt({ me: guest("me", atStall) });
+  assert.deepEqual([here.anchor, here.verbs, here.spot.status], [here.spot.at, [{ key: "E", label: "타코야키 사기", off: false }], STALL_BAR.here.status]);
+  assert.equal(stallPrompt({ me: guest("me", { x: stall.x + 2, z: stall.z }) }), null, "가게에서 멀면 없다");
+  assert.ok(stallPrompt({ me: guest("me", { x: stall.x + 1.2, z: stall.z }) }), "한두 걸음 앞에서 뜨고, E가 남은 걸음을 걷는다");
   const busy = { guests: [guest("you", { ...atStall, trayAt: NOW + 2000, hold: "tako" }), guest("me", atStall)] };
-  const waiting = barOffers(view({ me: guest("me", atStall), cart: busy }));
-  assert.deepEqual([waiting.offers.length, waiting.text], [0, STALL_BAR.waiting], "앞 손님 것을 굽는 동안에는 기다리라고 말한다");
-  const mine = barOffers(view({ me: guest("me", { ...atStall, hold: "tako", tako: 0, trayAt: NOW + 2000 }) }));
-  assert.deepEqual([mine.offers.map((offer) => offer.kind), mine.text], [[], STALL_BAR.mine], "내 것을 굽는 동안");
-  assert.deepEqual(actions({ me: guest("me", { ...atStall, waiting: true }), cart: { waiting: ["me"], held: [] } }), [], "줄에 선 손님에게는 사기가 없다");
+  assert.deepEqual([stallPrompt({ me: guest("me", atStall), cart: busy }), helpOffers(view({ me: guest("me", atStall), cart: busy })).text], [null, STALL_BAR.waiting], "앞 손님 것을 굽는 동안에는 기다리라고 말한다");
+  const mine = { me: guest("me", { ...atStall, hold: "tako", tako: 0, trayAt: NOW + 2000 }) };
+  assert.deepEqual([stallPrompt(mine), helpOffers(view(mine)).text], [null, STALL_BAR.mine], "내 것을 굽는 동안");
+  assert.equal(stallPrompt({ me: guest("me", { ...atStall, waiting: true }), cart: { waiting: ["me"], held: [] } }), null, "줄에 선 손님에게는 사기가 없다");
 });
 
 test("배를 든 손님: 막대와 인사 칸에 한 알 먹기, 고른 손님의 고리에 나눠 주기", () => {
@@ -39,7 +41,7 @@ test("배를 든 손님: 막대와 인사 칸에 한 알 먹기, 고른 손님�
   const row = offers("emote", view({ me: guest("me", tray) })).map((offer) => [offer.kind, offer.off?.reason ?? null]);
   assert.deepEqual(row.at(-1), ["takoyaki_eat", null], "앉아서는 인사 칸에서 먹는다");
   assert.deepEqual(offers("emote", view()).some((offer) => offer.kind === "takoyaki_eat"), false);
-  const ring = (me, target) => offers("ring", view({ me }), target).map((offer) => [offer.kind, offer.off?.reason ?? null]);
+  const ring = (me, target) => offers("guest", view({ me }), target).map((offer) => [offer.kind, offer.off?.reason ?? null]);
   assert.deepEqual(ring(guest("me", tray), guest("you", { x: 1 })), [["highfive", "full"], ["takoyaki_share", null]]);
   assert.deepEqual(ring(guest("me"), guest("you", { x: 1 })), [["highfive", null]], "배가 없으면 나눠 주기는 보이지 않는다");
   assert.deepEqual(ring(guest("me", tray), guest("you", { x: 1, calm: true })).at(-1), ["takoyaki_share", null], "장난 받지 않기와 상관없다");

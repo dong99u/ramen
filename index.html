@@ -70,7 +70,7 @@
           >
             <i data-i="server"></i><span>서버</span>
           </button>
-          <button class="tool" id="chat" aria-label="인사" aria-expanded="false" aria-controls="say">
+          <button class="tool" id="chat" aria-label="인사" aria-haspopup="dialog" aria-controls="wheel">
             <i data-i="message"></i><span>인사</span>
           </button>
           <button class="tool" id="invite" aria-label="초대 링크 복사">
@@ -139,11 +139,16 @@
         <small class="fine">버튼을 누르면 빗소리가 켜져요.</small>
       </form>
 
-      <div id="talk">
-        <section id="say" aria-label="다른 손님에게 말하기" hidden>
-          <div id="chips" role="group" aria-label="인사말"></div>
-          <div id="emotes" role="group" aria-label="감정 표현"></div>
-          <form id="line" autocomplete="off">
+      <section id="help" aria-label="지금 할 수 있는 일" hidden>
+        <strong id="help-status"></strong>
+        <span id="help-detail"></span>
+        <span id="help-dots" aria-hidden="true"></span>
+        <div id="help-actions"></div>
+      </section>
+
+      <div id="talk" hidden>
+        <ol id="log" aria-label="방금 나눈 말"></ol>
+        <form id="line" autocomplete="off" hidden>
             <input
               id="line-text"
               name="line"
@@ -157,13 +162,6 @@
             <small id="line-count" aria-hidden="true"></small>
             <button id="line-send" type="submit" aria-label="보내기"><i data-i="send"></i></button>
           </form>
-          <label class="switch" for="calm">
-            <input id="calm" type="checkbox" role="switch" />
-            <span class="switch-track" aria-hidden="true"></span>
-            <span>장난 받지 않기</span>
-          </label>
-        </section>
-        <ol id="log" aria-label="방금 나눈 말"></ol>
       </div>
 
       <section id="carts" role="dialog" aria-labelledby="carts-title" hidden>
@@ -181,9 +179,19 @@
 
       <div id="stick" aria-hidden="true" hidden><span class="stick-knob"></span></div>
 
-      <section id="ring" role="group" aria-labelledby="ring-name" hidden>
-        <strong id="ring-name"></strong>
-        <div id="ring-actions"></div>
+      <div id="prompt" role="group" aria-label="지금 바라보는 것" hidden></div>
+      <section id="ask" role="group" aria-labelledby="ask-line" hidden>
+        <strong id="ask-line"></strong>
+        <div class="ask-answers">
+          <button class="key main" id="ask-yes" type="button">
+            <kbd>Y</kbd><span id="ask-yes-label">받기</span><span class="count" id="ask-count"></span>
+          </button>
+          <button class="key" id="ask-no" type="button"><kbd>N</kbd><span id="ask-no-label">거절</span></button>
+        </div>
+      </section>
+      <section id="wheel" role="dialog" aria-modal="true" aria-labelledby="wheel-title" hidden>
+        <div id="wheel-items"></div>
+        <div class="wheel-hub" aria-live="polite"><strong id="wheel-title"></strong><span id="wheel-now"></span></div>
       </section>
       <button id="jump" type="button" aria-label="점프" title="점프 (Space)" hidden></button>
 
@@ -210,23 +218,6 @@
         <div id="sheet-body"></div>
       </section>
 
-      <section id="bar" aria-label="지금 할 수 있는 일" hidden>
-        <div id="ask" role="group" aria-labelledby="ask-line" hidden>
-          <strong id="ask-line"></strong>
-          <div class="ask-answers">
-            <button class="act main" id="ask-yes" type="button">
-              <span id="ask-yes-label">받기</span><span class="count" id="ask-count"></span><kbd>Y</kbd>
-            </button>
-            <button class="act" id="ask-no" type="button"><span id="ask-no-label">거절</span><kbd>N</kbd></button>
-          </div>
-        </div>
-        <div class="bar-text">
-          <strong id="bar-status"></strong>
-          <span id="bar-detail"></span>
-          <span id="bar-dots" aria-hidden="true"></span>
-        </div>
-        <div id="bar-actions"></div>
-      </section>
 
       <div id="toast" role="status"></div>
       <div id="notice" role="alert" hidden></div>

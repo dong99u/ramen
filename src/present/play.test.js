@@ -53,17 +53,17 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
   for (const [name, kind] of Object.entries(kinds)) {
     const rule = plays[name];
     assert.equal(kind.kind, name);
-    // A place's button is on the bar, which has room for one letter more (the festival's "오미쿠지 뽑기").
+    // A place's label floats in its prompt, which has room for one letter more (the festival's "오미쿠지 뽑기").
     assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 7 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
-    assert.ok(["emote", "ring", "place", "prompt", "tool", "stick", "round", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
+    assert.ok(["emote", "guest", "place", "prompt", "tool", "stick", "round", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
     assert.equal(typeof kind.stage, "function");
     assert.equal(typeof kind.available, rule.auto ? "undefined" : "function", `${name}: 손님이 하는 종류는 지금 되는지 답한다`);
     assert.equal(Boolean(kind.ask), Boolean(rule.consent), `${name}: 승낙이 필요한 종류만 청하는 말을 가진다`);
-    assert.equal(Boolean(rule.target?.guest) && !rule.auto, kind.offer === "ring", `${name}: 손님을 고르는 종류는 고리에서 내놓는다`);
+    assert.equal(Boolean(rule.target?.guest) && !rule.auto, kind.offer === "guest", `${name}: 손님에게 하는 종류는 그 손님의 프롬프트와 휠에서 내놓는다`);
     assert.equal(typeof kind.prompt === "function", kind.offer === "prompt", `${name}: 알림 칸으로 내놓는 종류는 언제 뜨는지 안다`);
-    // A choice is a list of labels in the ring, and a spot to tap for each at a place. The stick's button says its pick
+    // A choice is a list of labels on the wheel, and a spot to tap for each at a place. The stick's button says its pick
     // by how long it is held, and a beat of a game's round is the game's to choose.
     const choices =
       kind.offer === "place"
@@ -92,7 +92,7 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
     "인사 칸의 감정 표현 줄",
   );
   assert.deepEqual(
-    offers("ring", view(), guest("you", { x: 1 })).map((offer) => [offer.kind, offer.label, offer.off]),
+    offers("guest", view(), guest("you", { x: 1 })).map((offer) => [offer.kind, offer.label, offer.off]),
     [["highfive", "하이파이브", null]],
     "고른 손님 둘레의 고리",
   );
@@ -416,27 +416,27 @@ test("화면을 누르면 무엇을 하는지: 손님 고르기는 걷기와 앉
     assert.equal(tapAction({ mode, phase, ...under }), action, why);
 });
 
-test("묻는 것은 한 번에 하나: 줄의 호출, 다른 손님의 청, 고른 손님의 고리 차례다", () => {
+test("묻는 것은 한 번에 하나: 줄의 호출, 다른 손님의 청, 초점이 간 것의 프롬프트 차례다", () => {
   const request = { n: 17, until: NOW + 5000, line: "하루 님이 하이파이브를 청해요" };
   const table = [
-    // call, request, ring, mode -> the request shown, the ring kept
+    // call, request, focus, mode -> the request shown, the focus kept
     [null, null, null, "follow", null, null, "아무 일도 없을 때"],
     [null, request, null, "follow", request, null, "청이 오면 보여 준다"],
-    [null, request, "you", "follow", request, null, "청이 오면 고리는 닫힌다"],
-    [{ accepted: false }, request, "you", "follow", null, null, "호출이 먼저다: 청도 고리도 물러난다"],
-    [{ accepted: false }, null, "you", "follow", null, null, "호출 중에는 고리도 닫힌다"],
+    [null, request, "guest:you", "follow", request, null, "청이 오면 프롬프트는 물러난다: E와 Y, N이 함께 뜨지 않는다"],
+    [{ accepted: false }, request, "guest:you", "follow", null, null, "호출이 먼저다: 청도 프롬프트도 물러난다"],
+    [{ accepted: false }, null, "stool:2", "follow", null, null, "호출 중에는 의자의 프롬프트도 없다"],
     [{ accepted: true }, request, null, "follow", request, null, "자리로 가기를 누른 뒤에는 기다리던 청이 뜬다"],
-    [{ accepted: true }, null, "you", "follow", null, "you", "자리로 걸어가는 동안의 고리"],
-    [null, null, "you", "follow", null, "you", "골목에서 고른 손님"],
-    [null, null, "you", "seat", null, "you", "자리에서 고른 손님"],
-    [null, null, "you", "glance", null, "you", "옆자리를 보며 고른 손님"],
-    [null, null, "you", "bowl", null, null, "먹는 클로즈업에서는 고리가 뜨지 않는다"],
-    [null, request, null, "bowl", request, null, "클로즈업에서도 청은 행동 막대 안에 뜬다"],
+    [{ accepted: true }, null, "guest:you", "follow", null, "guest:you", "자리로 걸어가는 동안의 프롬프트"],
+    [null, null, "place:can", "follow", null, "place:can", "골목에서 바라보는 자판기"],
+    [null, null, "guest:you", "seat", null, "guest:you", "자리에서 바라보는 손님"],
+    [null, null, "guest:you", "glance", null, "guest:you", "옆자리를 보며 바라보는 손님"],
+    [null, null, "guest:you", "bowl", null, null, "먹는 클로즈업에서는 아무것도 초점에 두지 않는다"],
+    [null, request, null, "bowl", request, null, "클로즈업에서도 청은 뜬다"],
     [null, { ...request, until: NOW }, null, "follow", null, null, "시간이 다 된 청"],
-    [null, { ...request, until: NOW - 1 }, "you", "seat", null, "you", "지나간 청은 고리를 막지 않는다"],
+    [null, { ...request, until: NOW - 1 }, "guest:you", "seat", null, "guest:you", "지나간 청은 프롬프트를 막지 않는다"],
   ];
-  for (const [call, pending, ring, mode, ask, kept, why] of table)
-    assert.deepEqual(onePrompt({ call, request: pending, ring, mode, now: NOW }), { ask, ring: kept }, why);
+  for (const [call, pending, focus, mode, ask, kept, why] of table)
+    assert.deepEqual(onePrompt({ call, request: pending, focus, mode, now: NOW }), { ask, focus: kept }, why);
 });
 
 test("둘이 하는 놀이와 한입: 내 청이 나가 있거나 둘이 동작을 하는 동안에는 한입을 시작하지 않는다", () => {
@@ -532,11 +532,11 @@ test("고리에는 그 손님에게 할 수 있는 장난만 뜬다", () => {
     [sitter("me", 3), lineUp(), guest("you", { x: 1 }), ["highfive"], "앉아서 서 있는 손님을 골랐다"],
   ];
   for (const [me, cart, target, ring, why] of table)
-    assert.deepEqual(offers("ring", view({ me, cart }), target).map((offer) => offer.kind), ring, why);
-  const [, heckle] = offers("ring", view({ me: guest("me"), cart: lineUp(["me"]) }), sitter("you", 2));
+    assert.deepEqual(offers("guest", view({ me, cart }), target).map((offer) => offer.kind), ring, why);
+  const [, heckle] = offers("guest", view({ me: guest("me"), cart: lineUp(["me"]) }), sitter("you", 2));
   assert.deepEqual(heckle.picks, heckleLines, "재촉하기는 세 마디 가운데 하나를 고른다");
   assert.deepEqual(heckleLines, ["빨리 먹고 나와!!!", "언제까지 드실 거예요!!", "뒤에 줄 있어요!!!"]);
-  assert.equal(offers("ring", view(), guest("you", { x: 1 }))[0].picks, null);
+  assert.equal(offers("guest", view(), guest("you", { x: 1 }))[0].picks, null);
   assert.deepEqual(offers("prompt", view()).map((offer) => offer.kind), ["tell"]);
 });
 
@@ -894,18 +894,18 @@ test("토핑 뺏어 먹기는 옆 그릇의 한 조각을 집어 입으로 가�
   ]);
 });
 
-test("이르기는 다른 손님의 청 다음, 고른 손님의 고리 앞 차례다", () => {
+test("이르기는 다른 손님의 청 다음, 초점이 간 것의 프롬프트 앞 차례다", () => {
   const request = { n: 17, until: NOW + 5000, line: "하루 님이 하이파이브를 청해요" };
   const offer = { kind: "tell", until: NOW + 9000, line: "하루 님이 토핑을 집어 갔어요", yes: "사장님한테 이르기", no: "봐주기" };
   const table = [
-    // call, request, offer, ring, mode -> what is asked, the ring kept
-    [null, null, offer, null, "bowl", offer, null, "먹는 클로즈업에서도 이르기는 행동 막대 안에 뜬다"],
-    [null, null, offer, "you", "seat", offer, null, "이르기가 뜨면 고리는 닫힌다"],
+    // call, request, offer, focus, mode -> what is asked, the focus kept
+    [null, null, offer, null, "bowl", offer, null, "먹는 클로즈업에서도 이르기는 뜬다"],
+    [null, null, offer, "you", "seat", offer, null, "이르기가 뜨면 프롬프트는 물러난다"],
     [null, request, offer, null, "seat", request, null, "다른 손님이 답을 기다리는 청이 먼저다"],
     [null, { ...request, until: NOW }, offer, null, "seat", offer, null, "청이 끝나면 남은 시간과 함께 다시 뜬다"],
     [null, null, { ...offer, until: NOW }, "you", "seat", null, "you", "10초가 지나면 사라진다"],
     [{ accepted: false }, null, offer, null, "follow", null, null, "호출이 무엇보다 먼저다"],
   ];
-  for (const [call, pending, offered, ring, mode, ask, kept, why] of table)
-    assert.deepEqual(onePrompt({ call, request: pending, offer: offered, ring, mode, now: NOW }), { ask, ring: kept }, why);
+  for (const [call, pending, offered, focus, mode, ask, kept, why] of table)
+    assert.deepEqual(onePrompt({ call, request: pending, offer: offered, focus, mode, now: NOW }), { ask, focus: kept }, why);
 });

@@ -9,7 +9,7 @@ import { seatOf } from "../play/bench.js";
 import { VEND, canPlace } from "../play/can.js";
 import { COLD } from "../play/can_cold.js";
 import { allowed } from "../play/emote.js";
-import { barOffers, kinds, offers, playLine, promptFor, requestPrompt } from "../play/index.js";
+import { helpOffers, kinds, offers, playLine, promptFor, requestPrompt } from "../play/index.js";
 import { meeting } from "../play/meet.js";
 import { declinedLine, playRefusal } from "../play/words.js";
 import { announce } from "./tables.js";
@@ -38,7 +38,7 @@ const [benchA, benchB] = stands.bench;
 /** A guest on a seat of the bench as the snapshot lists them: on their feet in front of it, for the room. */
 const benched = (id, seat, patch = {}) => guest(id, { ...stands.bench[seat], bench: seat, ...patch });
 const lineUp = (waiting, guests = []) => ({ waiting, held: [], guests });
-const ring = (patch, target) => offers("ring", view(patch), target).map((offer) => [offer.kind, offer.off?.reason ?? null]);
+const ring = (patch, target) => offers("guest", view(patch), target).map((offer) => [offer.kind, offer.off?.reason ?? null]);
 
 test("놀이마다 보이는 자리를 정하는 말은 하나다: shown이 줄과 고리와 막대에서 같은 뜻으로 쓰인다", () => {
   for (const kind of Object.values(kinds)) assert.equal("hidden" in kind, false, `${kind.kind}: 숨기는 말을 따로 두지 않는다`);
@@ -49,12 +49,12 @@ test("놀이마다 보이는 자리를 정하는 말은 하나다: shown이 줄�
   const row = (patch) => offers("emote", view(patch)).map((offer) => offer.kind);
   assert.deepEqual(row(), ["clap", "bow", "laugh", "rub_hands"], "캔이 없으면 마시기는 줄에 없다");
   assert.deepEqual(row({ me: guest("me", can) }), ["clap", "bow", "laugh", "rub_hands", "drink"]);
-  assert.deepEqual(barOffers(view({ me: guest("me", can) })).offers, [{ kind: "drink", label: "마시기" }], "캔을 든 손님의 행동 막대");
-  assert.deepEqual(barOffers(view()).offers, []);
+  assert.deepEqual(helpOffers(view({ me: guest("me", can) })).offers, [{ kind: "drink", label: "마시기" }], "캔을 든 손님의 행동 막대");
+  assert.deepEqual(helpOffers(view()).offers, []);
   // A button's model is the same whichever round the kind is of: its choices, and a tool's key.
   const [camera] = offers("tool", view());
   assert.deepEqual([camera.kind, camera.key, camera.picks], ["photo", "P", null]);
-  const heckle = offers("ring", view({ cart: lineUp(["me"]) }), sitter("you", 2)).find((offer) => offer.kind === "heckle");
+  const heckle = offers("guest", view({ cart: lineUp(["me"]) }), sitter("you", 2)).find((offer) => offer.kind === "heckle");
   assert.deepEqual([heckle.kind, heckle.picks.length, "key" in heckle], ["heckle", 3, false]);
 });
 

@@ -3,20 +3,22 @@
 //
 // A kind { kind, label, icon, offer, available(view, target?, pick?), stage(ctx, event), ... }
 //   label, icon  the Korean label and a key of src/icons.js
-//   offer        where it is offered: "emote" (the row in the greeting panel),
-//                "ring" (around a picked guest), "place" (a thing in the alley),
-//                "prompt" (the one prompt of the game, opened by something
-//                that happened: see `prompt`), "tool" (a button of its own
-//                beside the scene), "stick" (the round button beside the
-//                touch stick, held and let go like a key: input/controls.js
-//                reads it, so it has no click), "round" (a beat of a game the
-//                guest is playing, sent by that game: nothing is offered) or
-//                "auto" (the room starts it; nothing is offered)
+//   offer        where it is offered: "emote" (the action wheel when no
+//                guest is focused), "guest" (the prompt over a focused guest
+//                and their action wheel), "place" (a thing in the alley, with
+//                its prompt in the world: play/focus.js), "prompt" (the one
+//                prompt of the game, opened by something that happened: see
+//                `prompt`), "tool" (a button of its own beside the scene),
+//                "stick" (the round button beside the touch stick, held and
+//                let go like a key: input/controls.js reads it, so it has no
+//                click), "round" (a beat of a game the guest is playing, sent
+//                by that game: nothing is offered) or "auto" (the room starts
+//                it; nothing is offered)
 //   available    null when the guest can do it now, else { reason, ... } as the
 //                room's refusal would say it (see emote.js `allowed` for the view)
 //   shown        (view, target) a kind that is not for every guest or every
-//                pair: whether it is in the row, the ring or the bar of this
-//                guest at all (the pranks by who sits and who stands, 건배 and
+//                pair: whether it is in the wheel, the prompt or the help box
+//                of this guest at all (the pranks by who sits and who stands, 건배 and
 //                마시기 for a guest who holds a can). A kind that is there and
 //                cannot be done just now is drawn dimmed.
 //   picks        a kind with a choice: the labels to choose from, in the order
@@ -42,16 +44,17 @@
 //   ask          a kind that needs consent: what the prompt says is asked for
 //   seconds      a kind of two: how long their clip has both bodies, during
 //                which neither starts a bite (pick.js `biteWaits`)
-//   handy        an emote that is also a button of the action bar while the
+//   handy        an emote that is also a key of the help box while the
 //                guest is on their feet: what to do with the thing in hand
 //   key          offer "tool" (a button that is always on screen, the
 //                camera) or "stick": the key that presses it
 //   spots        offer "place": (view) the spots it is done at right now,
-//                each { pick?, at: [x, y, z] the thing to tap, reach, stand:
-//                { x, z, yaw } where the guest stands for it or null,
-//                status, detail: what the bar reads there, off }
-//   bar          (view) { status, detail } the bar reads while the guest is
-//                in the kind's own state (seated on the bench), or null
+//                each { pick?, at: [x, y, z] the thing to tap and where its
+//                prompt floats, reach, stand: { x, z, yaw } where the guest
+//                stands for it or null, status, detail: what the help box
+//                reads while it is focused, off }
+//   bar          (view) { status, detail } the help box reads while the guest
+//                is in the kind's own state (seated on the bench), or null
 //   mount        (ctx) the kind's own part of the scene, there whether or not
 //                anything is played: { update(frame), dispose(), describe?() }.
 //                `stage` finds it as `ctx.parts[kind]`
@@ -86,11 +89,11 @@ export const kinds = Object.freeze(
 );
 
 /**
- * The buttons of one place on screen, `offer` being "emote", "ring" or "tool":
+ * The buttons of one place on screen, `offer` being "emote", "guest" or "tool":
  * each { kind, label, icon, off, picks, key? }, where `off` is null or why the
  * guest cannot do it right now, `picks` the labels of a kind with a choice and
  * `key` the letter that presses a tool. A button that is off is still drawn,
- * dimmed, so the row and the ring do not jump about; pressing it says why.
+ * dimmed, so the wheel does not jump about; pressing it says why.
  */
 export function offers(offer, view, target = null) {
   return Object.values(kinds)
@@ -142,21 +145,18 @@ export function places(view) {
 }
 
 /**
- * What the play round adds to the bar of a guest on their feet (play/bar.js
- * `barWith`): the nearest spot they stand at and may use, then what is handy
- * with the thing in their hand, and the words of a kind whose state they are in.
+ * What the play round adds to the help box of a guest on their feet (play/bar.js
+ * `helpWith`): what is handy with the thing in their hand, and the words of a
+ * kind whose state they are in. The things they stand at have their prompts in
+ * the world instead (play/focus.js).
  */
-export function barOffers(view) {
-  const near = places(view)
-    .filter((spot) => spot.off === null)
-    .sort((a, b) => a.away - b.away)
-    .filter((spot, n, list) => list.findIndex((other) => other.kind === spot.kind) === n);
+export function helpOffers(view) {
   const handy = Object.values(kinds)
     .filter((kind) => kind.handy && (kind.shown?.(view) ?? true) && kind.available(view) === null)
     .map((kind) => ({ kind: kind.kind, label: kind.label }));
   let text = null;
   for (const kind of Object.values(kinds)) text ??= kind.bar?.(view) ?? null;
-  return { offers: [...near, ...handy], text };
+  return { offers: handy, text };
 }
 
 /**

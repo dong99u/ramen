@@ -19,7 +19,7 @@ export default {
   kind: "highfive",
   label: "하이파이브",
   icon: "highfive",
-  offer: "ring",
+  offer: "guest",
   /** What the prompt says is asked for: "○○ 님이 하이파이브를 청해요". */
   ask: "하이파이브를",
   together: "하이파이브를 했어요.",

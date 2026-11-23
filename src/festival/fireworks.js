@@ -87,11 +87,12 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
   const root = document.createElement("div");
   root.className = "fw";
   root.hidden = true;
-  root.innerHTML = `<span class="fw-chip" role="status"></span><button type="button" class="act fw-launch">불꽃 쏘기<kbd>B</kbd></button><button type="button" class="act fw-sky" aria-pressed="false">하늘 보기<kbd>H</kbd></button>`;
+  root.innerHTML = `<span class="fw-chip" role="status"></span><button type="button" class="key main fw-launch"><kbd>B</kbd><span>불꽃 쏘기</span></button><button type="button" class="key fw-sky" aria-pressed="false"><kbd>H</kbd><span>하늘 보기</span></button>`;
   const chip = root.querySelector(".fw-chip");
   const launchButton = root.querySelector(".fw-launch");
+  const launchLabel = launchButton.querySelector("span");
   const skyButton = root.querySelector(".fw-sky");
-  document.getElementById("bar")?.append(root);
+  document.getElementById("help")?.append(root);
 
   async function ask() {
     if (!address) return;
@@ -217,7 +218,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
     if (!current) return;
     launched.add(current.start);
     launchButton.disabled = true;
-    launchButton.firstChild.textContent = "한 발 쐈어요";
+    launchLabel.textContent = "한 발 쐈어요";
   }
 
   function say(line) {
@@ -260,7 +261,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
     const used = Boolean(show && launched.has(show.start));
     launchButton.disabled = used || !takesLaunch(now, show);
     const label = used ? "한 발 쐈어요" : "불꽃 쏘기";
-    if (launchButton.firstChild.textContent !== label) launchButton.firstChild.textContent = label;
+    if (launchLabel.textContent !== label) launchLabel.textContent = label;
     skyButton.hidden = !on;
     if (skyward && !on) setSky(false);
   }
@@ -320,7 +321,7 @@ export function createFireworks({ scene, hud, audio, quality, camera, moon, serv
         phase: phaseOf(now, show),
         show,
         chip: root.hidden ? null : chipText,
-        launch: launchButton.hidden ? null : { disabled: launchButton.disabled, label: launchButton.firstChild.textContent },
+        launch: launchButton.hidden ? null : { disabled: launchButton.disabled, label: launchLabel.textContent },
         skyButton: !skyButton.hidden,
         skyward,
         planned: cursor,

@@ -19,10 +19,11 @@ import { createMenuBoard } from "./menu/board.js";
 import { createFestival } from "./festival/index.js";
 import { createFireworks } from "./festival/fireworks.js";
 import { readFestAct } from "./festival/places.js";
-import { barWith, readPlayAct } from "./play/bar.js";
+import { helpWith, readPlayAct } from "./play/bar.js";
+import { interactables, pickFocus } from "./play/focus.js";
 import { createFx } from "./play/fx.js";
 import {
-  barOffers,
+  helpOffers,
   mount as mountPlays,
   offers,
   places,
@@ -104,8 +105,10 @@ const BITE_ANSWER_MS = 700;
 const STAMP_AFTER = 3.6;
 /** A free stool within this many metres of the tap's line is the stool tapped. */
 const STOOL_REACH = 0.34;
-/** Metres beyond which a picked guest is too far to do anything with, so the ring closes. */
-const RING_FAR = 16;
+/** Metres beyond which a guest is too far to pick with a tap, and a picked guest lets go of the focus. */
+const PICK_FAR = 16;
+/** Metres over a guest's head where a request bubble's point is, clear of the name tag. */
+const ASK_OVER = 0.42;
 /** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
 const MARK_GRACE = 0.12;
 /** Metres as centimetres to a millimetre, for what the browser test reads. */
@@ -243,13 +246,16 @@ export function createGame({
   /** The room is a new one (first join, or back from the solo room): its stack is shown as it is, not as bowls landing. */
   let newRoom = true;
   /**
-   * 놀이, as this guest has it: the guest picked for the ring, the request
+   * 놀이, as this guest has it: the interactable in focus (play/focus.js) and
+   * the guest picked by a tap, who has the focus while in view, the request
    * waiting for their answer, a kind offered to them as a prompt, their own
    * request that is out, when each kind may be done again and until when a
    * clip of two has this guest's body (server ms). `staged` keeps what was
    * last shown, with the moment each mark fell, for the browser test.
    */
-  const play = { ring: null, request: null, offer: null, asking: null, cooling: {}, pairUntil: 0, staged: [] };
+  const play = { focus: null, picked: null, request: null, offer: null, asking: null, cooling: {}, pairUntil: 0, staged: [] };
+  /** The interactable in focus, as `interactables` built it this frame, or null. */
+  let focused = null;
   /** The body is spoken for until the room has answered what was just sent: a request, or a yes to one. */
   const holdForPair = () => {
     play.pairUntil = Math.max(play.pairUntil, serverNow() + BITE_ANSWER_MS);
@@ -643,7 +649,7 @@ export function createGame({
     if (place) return festival.open(place);
     if (id === "review") return festival.open("review", { write: true });
     const offered = readPlayAct(id);
-    if (offered) return doPlay(offered.kind, null, offered.pick);
+    if (offered) return doPlay(offered.kind, payload?.target ?? null, offered.pick);
     if (id === "walk") {
       const line = myLine();
       if (line.place) return remindOfLine(), false;
@@ -797,16 +803,108 @@ export function createGame({
       actor.headPosition(crown).y += 0.14;
       const miss = Math.sqrt(raycaster.ray.distanceSqToSegment(feet, crown, onLine));
       const depth = onLine.distanceTo(camera.position);
-      if (miss > reach || depth > RING_FAR) continue;
+      if (miss > reach || depth > PICK_FAR) continue;
       if (!best || depth < best.depth) best = { id: guest.id, depth, tag: false, off: miss / reach };
     }
     return best;
   }
 
-  /** Opens the ring of actions for a guest, or closes it when that guest's ring is the one open. */
+  /**
+   * Where a point of the world is on the canvas, in CSS pixels: null behind
+   * the camera, and off the screen too, unless `clamp`: the HUD then keeps it
+   * at the edge, or docks it with no point behind the camera. `point` is a
+   * scratch vector and is spent.
+   */
+  function onScreen(point, { clamp = false } = {}) {
+    point.project(camera);
+    // Behind the camera a kept point waits docked at the top of the screen (hud.js `float`): what E does is still said.
+    if (point.z >= 1) return clamp ? { x: null, y: null } : null;
+    if (!clamp && (Math.abs(point.x) > 1 || Math.abs(point.y) > 1)) return null;
+    return { x: ((point.x + 1) / 2) * engine.size.width, y: ((1 - point.y) / 2) * engine.size.height };
+  }
+
+  /** Gives a guest the focus, so their prompt is up over them, or lets go when they have it already. */
   function pick(id) {
-    play.ring = play.ring === id ? null : id;
-    return play.ring !== null;
+    play.picked = play.picked === id ? null : id;
+    return play.picked !== null;
+  }
+
+  /**
+   * What the things of the alley are to this guest right now (play/focus.js
+   * `interactables`): the free stools and the back of the line while they
+   * are on their feet, the places, and the other guests in view.
+   */
+  function focusables(mine, seated, view) {
+    const line = myLine();
+    const afoot = !seated && !onSpot(mine) && !line.place && !line.call;
+    const stools = afoot
+      ? world.seats
+          .filter((seat) => line.stools.includes(seat.index))
+          .map((seat) => ({ index: seat.index, at: seat.position.toArray() }))
+      : [];
+    const wait = afoot && line.mayWait && !line.full ? { at: lineSlot(line.waiting).at, front: lineSlot(0).at } : null;
+    const guests = [];
+    for (const guest of snapshot?.guests ?? []) {
+      const actor = guest.id === mine.id ? null : actors.get(guest.id);
+      if (!actor) continue;
+      actor.headPosition(scratch);
+      if (scratch.distanceTo(camera.position) > PICK_FAR) continue;
+      scratch.y = (scratch.y + actor.rig.object.position.y) / 2 + 0.2;
+      guests.push({ guest, at: scratch.toArray() });
+    }
+    return interactables({ view, stools, wait, guests });
+  }
+
+  /** The interactable the guest has in focus this frame: a guest picked by a tap while in view, else the one they are turned to. */
+  function findFocus(mine, seated, view) {
+    const items = focusables(mine, seated, view);
+    const picked = play.picked && items.find((item) => item.id === `guest:${play.picked}`);
+    if (play.picked && !picked) play.picked = null;
+    if (picked) return picked;
+    const seat = seated ? world.seats[mine.stool]?.position : null;
+    camera.getWorldDirection(scratch);
+    const look = Math.atan2(scratch.x, scratch.z);
+    const pose = seat ? { x: seat.x, z: seat.z, yaw: look, seated: true } : loco.pose;
+    return pickFocus(pose, look, items, play.focus);
+  }
+
+  /**
+   * What E, or a press on the prompt, does to the interactable in focus, by
+   * its type. Each goes the one way the thing is done anyway: a stool is
+   * walked to and sat on as a tap on it is, the line is joined as its button
+   * did, a place is used as a tap on it is (`usePlace`), and a guest gets the
+   * play the prompt names, or its choices on the wheel.
+   */
+  const USE = {
+    stool: ({ stool }) => {
+      const seat = world.seats[stool].position;
+      if (Math.hypot(seat.x - loco.pose.x, seat.z - loco.pose.z) <= AVATAR.sitReach) return act("sit", { stool });
+      loco.walkTo(routeToStool(stool), sitOnArrival(stool));
+      return true;
+    },
+    wait: () => act("wait"),
+    place: ({ spot }) => (usePlace(spot), true),
+    guest: ({ guestId }, verb) => {
+      if (!verb.picks || verb.off) return doPlay(verb.kind, guestId);
+      hud.openWheel(wheelFor(guestId), { expand: verb.kind, via: "prompt" });
+      return true;
+    },
+  };
+  function useFocus() {
+    if (!focused) return false;
+    local.lastUse = { id: focused.id, at: performance.now() };
+    return USE[focused.type](focused, focused.verbs[0]);
+  }
+
+  /**
+   * The action wheel's model (hud.js `openWheel`): every play for a guest, or
+   * the guest's own emotes when `guestId` is null. { title, target, items }.
+   */
+  function wheelFor(guestId) {
+    const view = playView();
+    const guest = guestId ? snapshot?.guests.find((item) => item.id === guestId) : null;
+    if (guest) return { title: `${guest.name || "손님"} 님`, target: guest.id, items: offers("guest", view, guest) };
+    return { title: null, target: null, items: offers("emote", view) };
   }
 
   function onTap(x, y) {
@@ -865,7 +963,7 @@ export function createGame({
       pick(guest.id);
       return;
     }
-    play.ring = null;
+    play.picked = null;
     if (action === "place") {
       local.lastTap.place = place.kind;
       usePlace(place);
@@ -893,7 +991,15 @@ export function createGame({
       engine.canvas.style.cursor = local.hover ? "pointer" : "";
     },
     isTyping: hud.isTyping,
-    wantsJump: () => Boolean(local.started && me() && !SEATED(me())),
+    wantsJump: () => Boolean(local.started && me() && !SEATED(me()) && !hud.wheelOpen),
+    onLongPress(x, y) {
+      if (!local.started || !me() || mode === "bowl") return;
+      const rect = engine.canvas.getBoundingClientRect();
+      pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(pointer, camera);
+      const guest = guestUnder(x - rect.left, y - rect.top);
+      if (guest) hud.openWheel(wheelFor(guest.id), { via: "press" });
+    },
   });
 
   /** 점프: whether a press now makes the guest's own body jump (play/jump.js `available`, the check the room runs). */
@@ -945,7 +1051,7 @@ export function createGame({
     }
     lastOwnStool = null;
     newRoom = true;
-    play.ring = play.request = play.offer = play.asking = null;
+    play.focus = play.picked = play.request = play.offer = play.asking = null;
     local.glance = local.peek = null;
     local.insideNoren = undefined;
     hud.closeCarts();
@@ -1314,7 +1420,7 @@ export function createGame({
       if (mine) {
         play.asking = { n: event.n, to: event.to, until: event.until };
         if (rule) play.cooling[event.play] = event.t + rule.cooldownMs;
-        play.ring = null;
+        play.picked = null;
       } else if (toMe) {
         // A guest this viewer chose not to hear does not get to ask them anything either.
         if (hidden.has(event.id)) client.answer(event.n, false);
@@ -1381,7 +1487,7 @@ export function createGame({
     const detail = { ...(targetId ? { target: targetId } : null), ...(pick === null ? null : { pick }) };
     client.play(kind, Object.keys(detail).length ? detail : undefined);
     if (plays[kind]?.consent) holdForPair();
-    if (targetId) play.ring = null;
+    if (targetId) play.picked = null;
     return true;
   }
 
@@ -1601,7 +1707,7 @@ export function createGame({
     newRoom = true;
     lastOwnStool = null;
     Object.assign(local, { started: false, linePlace: -1, steppedFor: undefined, elsewhere: null, glance: null, peek: null });
-    play.ring = play.request = play.offer = play.asking = null;
+    play.focus = play.picked = play.request = play.offer = play.asking = null;
     loco.stop();
     labels.hushAll();
     hud.setAlley(null);
@@ -1722,8 +1828,10 @@ export function createGame({
     const intent = controls.move();
     const leap = controls.takeJump();
     const seated = mine ? SEATED(mine) : false;
-    controls.setArrowsMove(!seated);
+    controls.setArrowsMove(!seated && !hud.wheelOpen);
 
+    // A guest picked by a tap is let go once this guest sets off: the focus is what they walk up to again.
+    if (play.picked && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) play.picked = null;
     // 영수증 카드: it never holds a guest up. Setting off on foot puts it away.
     if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
@@ -1846,6 +1954,7 @@ export function createGame({
     if (joined) newRoom = false;
     if (seated) bowls.get(mine.stool)?.setSteam?.(mode !== "glance");
     if ((mode === "bowl") !== local.closeUp) hud.setCloseUp((local.closeUp = mode === "bowl"));
+    if (seated !== local.seatedHud) hud.setSeated((local.seatedHud = seated));
     board.setActive(mode === "seat" && mine?.visit.phase === "menu");
     board.setHover(local.hover);
     board.setSelected(mine && mine.visit.phase !== "street" ? mine.visit.dish : null);
@@ -1943,12 +2052,13 @@ export function createGame({
       if (play.asking && play.asking.until <= now) play.asking = null;
       // An offer goes when its time is up, and when the guest could no longer take it: they stood up.
       if (play.offer && (play.offer.until <= now || kinds[play.offer.kind].available(playView()))) play.offer = null;
-      const picked = play.ring ? snapshot?.guests.find((guest) => guest.id === play.ring) : null;
+      const view = playView();
+      const candidate = mine ? findFocus(mine, seated, view) : null;
       const shown = onePrompt({
         call: mine && !seated ? myLine().call : null,
         request: play.request,
         offer: play.offer,
-        ring: picked?.id ?? null,
+        focus: candidate?.id ?? null,
         mode,
         now,
       });
@@ -1956,6 +2066,9 @@ export function createGame({
       // second longer than it lasts.
       const lasts = shown.ask === play.request ? client?.rules?.askMs : shown.ask?.ms;
       const full = Math.round((lasts ?? Infinity) / 1000);
+      // A request floats over the head of the guest who asks; with that head out of view it waits at the top.
+      const asker = shown.ask?.id ? actors.get(shown.ask.id) : null;
+      const over = asker ? onScreen(asker.headPosition(scratch).setY(scratch.y + ASK_OVER)) : null;
       hud.setAsk(
         shown.ask && {
           n: shown.ask.n ?? shown.ask.kind,
@@ -1963,22 +2076,21 @@ export function createGame({
           seconds: Math.min(full, Math.ceil((shown.ask.until - now) / 1000)),
           yes: shown.ask.yes,
           no: shown.ask.no,
+          x: over?.x ?? null,
+          y: over?.y ?? null,
         },
       );
-      // The ring stands at the guest's chest and goes when they are out of sight or out of reach.
-      const actor = shown.ring ? actors.get(shown.ring) : null;
-      let at = null;
-      if (actor) {
-        actor.headPosition(scratch);
-        const far = scratch.distanceTo(camera.position) > RING_FAR;
-        scratch.y = (scratch.y + actor.rig.object.position.y) / 2 + 0.2;
-        scratch.project(camera);
-        if (!far && scratch.z < 1 && Math.abs(scratch.x) < 1.05 && Math.abs(scratch.y) < 1.05)
-          at = { x: ((scratch.x + 1) / 2) * engine.size.width, y: ((1 - scratch.y) / 2) * engine.size.height };
-      }
-      play.ring = at ? shown.ring : null;
-      hud.setRing(
-        at && { id: picked.id, name: picked.name, ...at, actions: offers("ring", playView(), picked) },
+      play.focus = shown.focus;
+      focused = shown.focus ? candidate : null;
+      const at = focused ? onScreen(scratch.fromArray(focused.anchor), { clamp: true }) : null;
+      hud.setPrompt(
+        at && {
+          id: focused.id,
+          ...at,
+          beside: focused.type === "guest",
+          verbs: focused.verbs.map(({ key, label, off }) => ({ key, label, off })),
+          more: focused.more,
+        },
       );
     }
 
@@ -1987,7 +2099,6 @@ export function createGame({
       barTimer = 0.1;
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
-      hud.setEmotes(offers("emote", view));
       hud.setTools(offers("tool", view));
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
@@ -2008,8 +2119,11 @@ export function createGame({
       }
       local.elsewhere = elsewhere;
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
-      hud.setBar(
-        barWith(actionBar({
+      // A place in focus says what it is in the help box, as the box would have nothing better to say.
+      const placeText = focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
+      const own = mine && !seated ? helpOffers(view) : null;
+      hud.setHelp(
+        helpWith(actionBar({
           me: mine,
           nearStool: mine && !seated ? nearestFreeStool(loco.pose, AVATAR.sitReach, line.stools) : null,
           line,
@@ -2031,7 +2145,7 @@ export function createGame({
           elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
           reviewed: festival.reviewed,
-        }), mine && !seated ? barOffers(view) : {}),
+        }), own ? { offers: own.offers, text: own.text ?? placeText } : {}),
       );
       festival.update();
       // 점프 is not for a guest who keeps a place in the line or sits on the bench.
@@ -2119,10 +2233,21 @@ export function createGame({
       refusals.add(listener);
       return () => refusals.delete(listener);
     },
-    /** Opens the ring of actions for a guest, or closes it when it is theirs that is open. */
+    /** Gives a guest the focus, or lets go of the one who has it. */
     pick,
-    closeRing() {
-      play.ring = null;
+    /** Lets go of a guest picked by a tap: the focus goes back to what the guest is turned to. */
+    unfocus() {
+      play.picked = null;
+    },
+    /** E, or a press on the prompt: does what the prompt over the thing in focus offers. */
+    use: useFocus,
+    /** The wheel to open: of the guest in focus, or the guest's own with `self` (hud.js `openWheel`). */
+    wheel({ self = false } = {}) {
+      return wheelFor(!self && focused?.type === "guest" ? focused.guestId : null);
+    },
+    /** The interactable in focus, as its prompt offers it, for the browser test. */
+    get focus() {
+      return focused && { id: focused.id, type: focused.type, verbs: focused.verbs, more: focused.more };
     },
     /**
      * Yes or no to request `n`. The prompt goes at once; how it ended comes as

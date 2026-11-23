@@ -12,13 +12,13 @@ const SWIVEL = 0.5;
  * 하나 나눠 주기: a ball held out to a picked guest, who is asked first. The
  * giver plays `cheers` with the ball in the hand instead of a can and it
  * goes into the other's mouth at the clink; then the hot ball does to them
- * what it does (hot.js). The ring shows it only to a guest with a tray.
+ * what it does (hot.js). The wheel shows it only to a guest with a tray.
  */
 export default {
   kind: "takoyaki_share",
   label: "나눠 주기",
   icon: "share",
-  offer: "ring",
+  offer: "guest",
   /** The prompt and the line of the guest who asked: a ball held out, not a thing asked for. */
   ask: (who, event, names) =>
     who === "asked"

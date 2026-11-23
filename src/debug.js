@@ -67,8 +67,10 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         festival: game.festival.describe(),
         fireworks: game.fireworks.describe(),
         bubbles: game.labels.bubbleCount,
+        focus: game.focus,
         play: {
-          ring: game.playing.ring,
+          focus: game.playing.focus,
+          picked: game.playing.picked,
           request: game.playing.request,
           offer: game.playing.offer,
           asking: game.playing.asking,
