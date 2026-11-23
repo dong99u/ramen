@@ -77,7 +77,7 @@ function watchMarks() {
     }
     const stage = document.getElementById("enter-label")?.textContent.replace(/\s*\d+%$/, "");
     if (stage && !(stage in (window.__stages ??= {}))) window.__stages[stage] = Math.round(performance.now());
-    if (!seen.walk && window.__game?.state?.me && visible(document.getElementById("bar"))) seen.walk = performance.now();
+    if (!seen.walk && window.__game?.state?.me && visible(document.getElementById("help"))) seen.walk = performance.now();
     for (const [mark, at] of Object.entries(seen)) if (!window.__marked?.[mark]) (window.__marked ??= {})[mark] = (window.__mark(mark, at), true);
   };
   setInterval(check, 50);

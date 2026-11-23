@@ -11,6 +11,8 @@ const MOVE_KEYS = {
 const RUN_KEYS = ["ShiftLeft", "ShiftRight"];
 const DRAG_PIXELS = 7;
 const TAP_MS = 450;
+/** A finger or button held this long in one place is a long press, not a tap. */
+const LONG_MS = 520;
 
 /**
  * The touch stick, in shares of its radius: the knob is at the end of its
@@ -47,10 +49,11 @@ export function stickPush(dx, dy, radius, running = false) {
  *                    z forward); run while Shift is held with a walk key or the
  *                    stick is pushed to its rim
  *   takeLook()    -> { dx, dy } pixels dragged since the last call
- *   onTap(x, y), onHover(x, y) in client pixels
- * Keyboard WASD and arrows, drag to look, a touch stick, and taps.
+ *   onTap(x, y), onHover(x, y), onLongPress(x, y) in client pixels
+ * Keyboard WASD and arrows, drag to look, a touch stick, taps and long presses.
+ * A long press is told while still held, and its lift is no tap.
  */
-export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
+export function createControls({ canvas, stick, onTap, onHover, onLongPress, isTyping }) {
   const held = new Set();
   const look = { dx: 0, dy: 0 };
   const stickVector = { x: 0, z: 0, run: false };
@@ -92,7 +95,14 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
       startY: event.clientY,
       time: performance.now(),
       dragged: false,
+      long: false,
     };
+    const press = pointer;
+    press.timer = setTimeout(() => {
+      if (pointer !== press || press.dragged) return;
+      press.long = true;
+      onLongPress?.(press.x, press.y);
+    }, LONG_MS);
     try {
       canvas.setPointerCapture(event.pointerId);
     } catch {}
@@ -118,7 +128,8 @@ export function createControls({ canvas, stick, onTap, onHover, isTyping }) {
   }
   function onPointerUp(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
-    const tap = !pointer.dragged && performance.now() - pointer.time < TAP_MS;
+    const tap = !pointer.dragged && !pointer.long && performance.now() - pointer.time < TAP_MS;
+    clearTimeout(pointer.timer);
     pointer = null;
     if (tap && event.type === "pointerup") onTap?.(event.clientX, event.clientY);
   }

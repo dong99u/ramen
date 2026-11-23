@@ -18,7 +18,7 @@ export default {
   kind: "takoyaki_share",
   label: "나눠 주기",
   icon: "share",
-  offer: "ring",
+  offer: "guest",
   /** The prompt and the line of the guest who asked: a ball held out, not a thing asked for. */
   ask: (who, event, names) =>
     who === "asked"

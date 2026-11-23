@@ -22,7 +22,7 @@ export default {
   kind: "tap",
   label: "어깨 톡톡",
   icon: "tap",
-  offer: "ring",
+  offer: "guest",
   /** No clip of its own: two turns of the body and two bubbles. */
   clips: { guest: [] },
   /** In the ring only around the guest right ahead in the line. */

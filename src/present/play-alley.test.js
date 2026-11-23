@@ -4,13 +4,13 @@ import test from "node:test";
 import { CAT, catAt, perches } from "../../shared/cat.js";
 import contract from "../../shared/contract.json" with { type: "json" };
 import { places as stands, plays } from "../../shared/play.js";
-import { barWith, playAct, readPlayAct } from "../play/bar.js";
+import { helpWith, playAct, readPlayAct } from "../play/bar.js";
 import { REST, VEND, canPlace } from "../play/can.js";
 import { COLD } from "../play/can_cold.js";
 import { EXITS, HEAD, SMALL, catLook, catPose } from "../play/cat.js";
 import { TOAST } from "../play/cheers.js";
 import { OPEN } from "../play/drink.js";
-import { barOffers, kinds, offers, places, playLine, requestPrompt, stage } from "../play/index.js";
+import { helpOffers, kinds, offers, places, playLine, requestPrompt, stage } from "../play/index.js";
 import { meeting } from "../play/meet.js";
 import { VIEW, sideOn } from "../play/pet.js";
 import { PHOTO, photoName } from "../play/photo.js";
@@ -54,7 +54,7 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
       ["can", "캔 뽑기", "place"],
       ["can_cold", "식은 캔", "auto"],
       ["drink", "마시기", "emote"],
-      ["cheers", "건배", "ring"],
+      ["cheers", "건배", "guest"],
       ["bench", "벤치에 앉기", "place"],
       ["pet", "쓰다듬기", "place"],
       ["photo", "사진", "tool"],
@@ -65,14 +65,14 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
   const row = (list) => list.map((offer) => [offer.kind, offer.off?.reason ?? null]);
   assert.deepEqual(row(offers("emote", view())).at(-1), ["rub_hands", null], "캔이 없으면 마시기는 보이지 않는다");
   assert.deepEqual(row(offers("emote", view({ me: guest("me", can) }))).at(-1), ["drink", null], "캔을 들면 감정 표현 줄 끝에 마시기");
-  assert.deepEqual(row(offers("ring", view(), guest("you", { x: 1, ...can }))), [["highfive", "full"]], "캔이 없으면 건배는 보이지 않는다");
+  assert.deepEqual(row(offers("guest", view(), guest("you", { x: 1, ...can }))), [["highfive", "full"]], "캔이 없으면 건배는 보이지 않는다");
   assert.deepEqual(
-    row(offers("ring", view({ me: guest("me", can) }), guest("you", { x: 1, ...can }))),
+    row(offers("guest", view({ me: guest("me", can) }), guest("you", { x: 1, ...can }))),
     [["highfive", "full"], ["cheers", null]],
     "둘 다 캔을 들면 하이파이브는 흐리고 건배가 된다",
   );
   assert.deepEqual(
-    row(offers("ring", view({ me: guest("me", can) }), guest("you", { x: 1 }))),
+    row(offers("guest", view({ me: guest("me", can) }), guest("you", { x: 1 }))),
     [["highfive", "full"], ["cheers", "hold"]],
     "상대에게 캔이 없으면 건배는 흐리다",
   );
@@ -229,46 +229,39 @@ test("벤치 앞의 막대는 벤치가 비었는지, 한 자리만 남았는지
   );
 });
 
-test("행동 막대: 골목의 자리 앞에 서면 그 단추가 맨 앞에 서고, 줄과 호출의 막대는 제 말을 지킨다", () => {
+test("도움말 상자: 골목의 자리는 제 프롬프트로 하고, 상자는 손에 든 것을 R로 받고, 줄과 호출은 제 말을 지킨다", () => {
   const street = (patch = {}) =>
     actionBar({ me: guest("me"), nearStool: null, cartDistance: 9, autoWalking: false, touch: false, line: null, ...patch });
   const line = (patch) => ({ call: null, place: 0, mayWait: false, count: 0, waiting: 0, stools: [], ...patch });
   const vend = { kind: "can", label: "캔 뽑기", status: "자판기 앞이에요.", detail: "따뜻한 캔 하나, 그냥 드려요." };
   const seat = { kind: "bench", label: "벤치에 앉기", pick: 1, status: "벤치가 비어 있어요.", detail: "" };
-  const stroke = { kind: "pet", label: "쓰다듬기", status: "고양이가 앉아 있어요.", detail: "" };
   const sip = { kind: "drink", label: "마시기" };
+  const tray = { kind: "takoyaki_eat", label: "한 알 먹기" };
   const resting = { status: "벤치에 앉아 쉬는 중이에요.", detail: "걸어가면 일어나요." };
   const read = (bar) => [bar.status, bar.actions.map((action) => [action.id, action.hint, Boolean(action.primary)])];
   const table = [
     [street(), {}, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true]]], "아무것도 없으면 그대로"],
-    [street(), { offers: [vend] }, ["자판기 앞이에요.", [["play:can", "E", true], ["walk", "F", false]]], "자판기 앞"],
-    [street(), { offers: [sip] }, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true], ["play:drink", "E", false]]], "손에 든 캔은 막대의 말을 바꾸지 않는다"],
-    [street(), { offers: [seat, sip] }, ["벤치가 비어 있어요.", [["play:bench:1", "E", true], ["play:drink", "R", false], ["walk", "F", false]]], "벤치 앞에서 캔을 들고"],
-    [street(), { offers: [stroke, seat, sip] }, ["고양이가 앉아 있어요.", [["play:pet", "E", true], ["play:bench:1", "R", false], ["walk", "F", false]]], "단추는 둘까지만 더한다"],
-    [street(), { offers: [sip], text: resting }, ["벤치에 앉아 쉬는 중이에요.", [["walk", "F", true], ["play:drink", "E", false]]], "벤치에 앉아서"],
-    [street({ line: line({ place: 1, count: 1 }) }), { offers: [sip] }, ["대기 1번째", [["unwait", "X", false], ["play:drink", "E", false]]], "줄을 선 손님: 순서가 먼저 보이고, 걷기 단추는 없다"],
-    [street({ line: line({ mayWait: true }), cartDistance: 3 }), { offers: [seat] }, ["자리가 모두 찼어요.", [["wait", "E", true], ["play:bench:1", "R", false]]], "줄 서기가 E를 쓰면 벤치는 R"],
-    [street({ line: line({ call: { stool: 2, until: 0, accepted: false } }), callSeconds: 9 }), { offers: [seat, sip], text: resting }, ["자리가 났어요! 3번 자리", [["accept", "E", true], ["unwait", "X", false]]], "호출이 오면 호출만 보인다"],
+    [street(), { text: { status: vend.status, detail: vend.detail } }, ["자판기 앞이에요.", [["walk", "F", true]]], "초점이 간 자리는 상자의 말이 되고, 단추는 자리 위의 프롬프트다"],
+    [street(), { offers: [sip] }, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true], ["play:drink", "R", false]]], "손에 든 캔은 R: E는 프롬프트의 것이다"],
+    [street(), { offers: [sip, tray] }, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true], ["play:drink", "R", false], ["play:takoyaki_eat", "G", false]]], "둘이면 R과 G"],
+    [street(), { offers: [sip], text: resting }, ["벤치에 앉아 쉬는 중이에요.", [["walk", "F", true], ["play:drink", "R", false]]], "벤치에 앉아서"],
+    [street({ line: line({ place: 1, count: 1 }) }), { offers: [sip], text: resting }, ["대기 1번째", [["unwait", "X", false], ["play:drink", "R", false]]], "줄을 선 손님: 순서가 먼저 보이고, 걷기 단추는 없다"],
+    [street({ line: line({ mayWait: true }), cartDistance: 3 }), { text: resting }, ["자리가 모두 찼어요.", [["walk", "F", true]]], "자리가 다 찼다는 말은 다른 말에 밀리지 않는다"],
+    [street({ line: line({ call: { stool: 2, until: 0, accepted: false } }), callSeconds: 9 }), { offers: [sip], text: resting }, ["자리가 났어요! 3번 자리", [["accept", "E", true], ["unwait", "X", false]]], "호출이 오면 호출만 보인다"],
   ];
-  for (const [bar, extra, expected, why] of table) assert.deepEqual(read(barWith(bar, extra)), expected, why);
-  assert.equal(barWith(street(), { offers: [vend] }).detail, vend.detail);
+  for (const [bar, extra, expected, why] of table) assert.deepEqual(read(helpWith(bar, extra)), expected, why);
+  assert.equal(helpWith(street(), { text: { status: vend.status, detail: vend.detail } }).detail, vend.detail);
 
   assert.deepEqual([playAct(seat), playAct(vend)], ["play:bench:1", "play:can"]);
   assert.deepEqual(readPlayAct("play:bench:1"), { kind: "bench", pick: 1 });
   assert.deepEqual(readPlayAct("play:can"), { kind: "can", pick: undefined });
   for (const id of ["walk", "sit", "eat", "accept", "play"]) assert.equal(readPlayAct(id), null, `${id}: 놀이 단추가 아니다`);
 
-  // What the registry hands the bar: the nearest spot that can be used, one per kind, then what is handy.
+  // What the registry hands the help box: what is handy, and the words of a kind's own state. The places are prompts.
   const bench = stands.bench[0];
-  const both = barOffers(view({ me: at(bench, can) }));
-  assert.deepEqual(both.offers.map((offer) => [offer.kind, offer.pick ?? null]), [["bench", 0], ["drink", null]], "가까운 벤치 자리 하나와 마시기");
-  assert.equal(both.text, null);
-  assert.deepEqual(barOffers(view({ me: at(bench, { bench: 0 }) })), { offers: [], text: resting }, "벤치에 앉은 손님");
-  assert.deepEqual(barOffers(view()).offers, [], "골목 한가운데에는 아무 단추도 없다");
-  const queued = barOffers(view({ me: at(bench, can), cart: { waiting: ["me"], held: [], guests: [] } }));
-  assert.deepEqual(queued.offers.map((offer) => offer.kind), ["drink"], "줄에 선 손님에게는 벤치 단추가 없고, 손의 캔은 마신다");
-  const beside = barOffers(view({ me: at(petSpot("bench")) })).offers.map((offer) => offer.kind);
-  assert.deepEqual(beside, ["pet", "bench"], "고양이 옆은 벤치 자리에서도 가깝다: 가까운 것부터");
+  assert.deepEqual(helpOffers(view({ me: at(bench, can) })), { offers: [{ kind: "drink", label: "마시기" }], text: null }, "벤치 앞에서 캔을 들고: 마시기만");
+  assert.deepEqual(helpOffers(view({ me: at(bench, { bench: 0 }) })), { offers: [], text: resting }, "벤치에 앉은 손님");
+  assert.deepEqual(helpOffers(view()).offers, [], "골목 한가운데에는 아무 단추도 없다");
 });
 
 test("화면을 누르면: 골목의 물건은 손님과 의자 다음, 걷기보다 먼저다", () => {

@@ -41,7 +41,7 @@ export default {
   kind: "shake",
   label: "의자 흔들기",
   icon: "shake",
-  offer: "ring",
+  offer: "guest",
   clips: { guest: ["wobble"] },
   /** In the ring for a guest on their feet, around a guest on a stool. */
   shown: (view, target) => Boolean(view.me) && view.me.stool === null && target?.stool != null,

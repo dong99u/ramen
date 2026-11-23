@@ -24,6 +24,9 @@
  *                  (heckle, shake, steal, tell) or the `owner` (rap with its why, scold)
  *   stood_up       { meal, by, why? }  off the stool: `meal` menu (not ordered yet) |
  *                  ordered | eaten, `by` self | owner (with his why: idle, done)
+ *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
+ *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
+ *                  key (Tab held) | button (인사) | prompt (더 보기 on a prompt) | press (a long press on a guest)
  */
 import { isCheckRoom } from "../shared/carts.js";
 

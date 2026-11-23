@@ -1,13 +1,13 @@
 // 축제 자리: the things of the festival a guest walks up to and opens on the
 // page (a board, the shrine). One row each; a new place is one more row here.
-// A place shows its button in the action bar when the guest stands at its
-// spot, takes E like the vending machine, and opens when its thing is tapped
-// (play/index.js `places`, game.js `usePlace`).
+// A place floats its prompt ("[E] 맛집 후기") over its thing when the guest
+// walks up to it and turns to it, like the vending machine, and opens when its
+// thing is tapped (play/index.js `places`, play/focus.js, game.js `usePlace`).
 import contract from "../../shared/contract.json" with { type: "json" };
 
 const F = contract.world.festival;
 
-/** Metres from a place's spot within which its button is on the bar. */
+/** Metres from a place's spot within which it is used where the guest stands; from farther, E walks there first. */
 export const USE_REACH = 1;
 
 const standAt = ({ at, yaw }) => Object.freeze({ x: at[0], z: at[2], yaw });
@@ -18,7 +18,7 @@ const middle = (points) => points[0].map((_, axis) => points.reduce((sum, point)
  *   stand   where the guest stands to use it ({ x, z, yaw }, from world.festival)
  *   at      the point of the thing a tap lands on, [x, y, z], and `reach` the
  *           metres from the tap's line that still count
- *   status, detail  what the bar reads while the guest stands there
+ *   status, detail  what the help box reads while the place is in focus
  *   open(festival)  what it opens (festival/index.js)
  */
 export const PLACES = Object.freeze([

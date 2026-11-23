@@ -37,7 +37,7 @@ export default {
   kind: "heckle",
   label: "재촉하기",
   icon: "heckle",
-  offer: "ring",
+  offer: "guest",
   /** The lines to choose from, in the order the room numbers them. */
   picks: heckleLines,
   clips: { guest: ["fist_shake"] },

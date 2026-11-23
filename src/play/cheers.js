@@ -21,7 +21,7 @@ export default {
   kind: "cheers",
   label: "건배",
   icon: "cheers",
-  offer: "ring",
+  offer: "guest",
   ask: "건배를",
   together: "건배했어요.",
   clips: { guest: ["cheers", "cheers_seated"] },

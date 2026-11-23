@@ -800,7 +800,8 @@ const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0, fu
 const FAR = 7;
 
 /**
- * The contextual action bar. Returns { status, detail, actions[], call? }.
+ * The help box: what the guest is doing and the keys that do the next thing,
+ * in the corner like a game's help text. Returns { status, detail, actions[], call? }.
  * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
  *         ownerStage, line, callSeconds, asked, touch, reviewed }
  * `touch` is true where the guest walks with the on-screen stick.
@@ -810,13 +811,15 @@ const FAR = 7;
  * the ask stands, the seconds count down in the button that answers him, as a
  * call's do. The room forgets an ask without a word when nobody waits any more.
  *
- * A guest on their feet reads one of five bars, in this order:
- *   called      "자리로 가기" with the seconds left, the one primary button; `call` marks the bar
+ * A guest on their feet reads one of five boxes, in this order:
+ *   called      "자리로 가기" with the seconds left, the one primary button; `call` marks the box
  *   in the line "대기 N번째" and "줄에서 나가기"
- *   no stool    "줄 서기" where "앉기" would be
- *   at a stool  "앉기"
+ *   no stool    the line is the way in: its back has the prompt "줄 서기" (play/focus.js)
+ *   at a stool  the stool has the prompt "앉기"
  *   otherwise   "포장마차로 걸어가기"
+ * Sitting down and joining the line are the prompts' in the world, not the box's.
  * An action with `seconds` shows them counting down; the HUD redraws only that number.
+ * `idle` marks the box that has nothing better to say than how to walk.
  */
 export function actionBar(view) {
   const { me } = view;
@@ -886,19 +889,20 @@ export function actionBar(view) {
     if (line.mayWait)
       return {
         status: line.count ? `자리가 없어요 · 대기 ${line.count}명` : "자리가 모두 찼어요.",
-        detail: "줄을 서면 자리가 날 때 불러 드려요.",
-        actions: [{ id: "wait", ...key("줄 서기", "E"), primary: true }, ...stroll],
+        detail: view.touch ? "줄 끝의 줄 서기를 누르면 자리가 날 때 불러 드려요." : "줄 끝에서 E를 누르면 자리가 날 때 불러 드려요.",
+        actions: [{ ...walk, primary: true }],
       };
     if (view.nearStool !== null && view.nearStool !== undefined)
       return {
         status: "빈 자리가 있어요.",
-        detail: `${view.nearStool + 1}번 자리`,
-        actions: [{ id: "sit", ...key("앉기", "E"), primary: true }],
+        detail: view.touch ? `${view.nearStool + 1}번 자리 · 의자 위의 앉기를 누르세요` : `${view.nearStool + 1}번 자리 · E를 누르면 앉아요`,
+        actions: [],
       };
     return {
       status: view.cartDistance > FAR ? "저 앞 불빛이 라멘 포장마차예요." : "포장마차 앞이에요. 빈 자리로 가 보세요.",
       detail: view.touch ? WALK_HINT.touch : WALK_HINT.keys,
       actions: [{ ...walk, primary: true }],
+      idle: true,
     };
   }
   if (phase === "menu")

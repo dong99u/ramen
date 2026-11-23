@@ -83,34 +83,35 @@ export function biteWaits({ now, asking = null, pairUntil = 0 }) {
 
 /**
  * The one prompt of the game. Four things ask the guest something: a call
- * from the waiting line (the action bar itself, with its countdown), a play
+ * from the waiting line (the help box itself, with its countdown), a play
  * request from another guest, something a kind offers them after what just
- * happened (사장님한테 이르기) and the ring of actions around a guest they
- * picked. Only one is up at a time, in that order:
+ * happened (사장님한테 이르기) and the prompt over the thing or guest in
+ * focus (play/focus.js). Only one is up at a time, in that order:
  *
  *   - a call that has not been answered outranks a request: the request waits
  *     and shows with the seconds it has left once the call is answered;
  *   - a request outranks an offer, because another guest waits for its answer
  *     and nobody waits for an offer: the offer shows with the seconds it has
  *     left once the request is answered;
- *   - a request or an offer outranks the ring, which closes;
- *   - the ring does not open in the eating close-up, where every tap is a bite.
+ *   - a request or an offer outranks the focus, whose prompt goes, so E and
+ *     the answer keys are never up together;
+ *   - nothing is in focus in the eating close-up, where every tap is a bite.
  *
- * The request is drawn inside the action bar, where the bar's own text is,
- * and the camera frames the bowl above the bar: so nothing of this is ever
- * over the bowl.
+ * The request is a bubble over the head of the guest who asks; in the
+ * close-up, where nobody's head is in view, it waits at the top of the
+ * screen, clear of the bowl.
  *
- * { call, request, offer, ring, mode, now }
+ * { call, request, offer, focus, mode, now }
  *   call     the guest's call from the line ({ accepted }) or null
  *   request  { n, until, ... } waiting for this guest's answer, or null
  *   offer    { kind, until, ... } a kind offered as a prompt, or null
- *   ring     the id of the picked guest, or null
+ *   focus    the id of the interactable in focus, or null
  *   now      server milliseconds
- * Answers { ask, ring }: the request or offer to show or null, and the ring to keep or null.
+ * Answers { ask, focus }: the request or offer to show or null, and the focus to keep or null.
  */
-export function onePrompt({ call = null, request = null, offer = null, ring = null, mode, now }) {
+export function onePrompt({ call = null, request = null, offer = null, focus = null, mode, now }) {
   const calling = Boolean(call && !call.accepted);
   const live = (item) => (item && item.until > now ? item : null);
   const ask = calling ? null : (live(request) ?? live(offer));
-  return { ask, ring: calling || ask || mode === "bowl" || mode === "portrait" ? null : ring };
+  return { ask, focus: calling || ask || mode === "bowl" || mode === "portrait" ? null : focus };
 }

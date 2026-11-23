@@ -166,7 +166,7 @@ test("행동 막대는 지금 할 수 있는 일만 보여 준다", () => {
   const ids = (view) => actionBar(view).actions.map((action) => action.id);
   assert.deepEqual(ids({ me: null }), []);
   assert.deepEqual(ids({ me: guest(), nearStool: null, cartDistance: 12 }), ["walk"]);
-  assert.deepEqual(ids({ me: guest(), nearStool: 3, cartDistance: 1 }), ["sit"]);
+  assert.deepEqual(ids({ me: guest(), nearStool: 3, cartDistance: 1 }), [], "앉기는 의자 위의 프롬프트다");
   assert.deepEqual(ids({ me: seated("menu") }), ["prev", "next", "order", "stand"]);
   assert.deepEqual(ids({ me: seated("menu"), neighbours: true }), [
     "prev",
@@ -657,15 +657,15 @@ test("줄: 손님이 앉을 수 있는지, 줄을 설 수 있는지는 방의 �
   assert.equal(lineOf(cart({ held: [call("me", 3, true)] }), "me").call.accepted, true);
 });
 
-test("행동 막대: 서 있는 손님은 앉기, 줄 서기, 대기 순서, 자리로 가기 가운데 하나를 본다", () => {
+test("도움말 상자: 서 있는 손님은 빈 자리, 줄이 있는 포장마차, 대기 순서, 자리로 가기 가운데 하나를 읽는다", () => {
   const bar = (state, view = {}) =>
     actionBar({ me: guest(), nearStool: null, cartDistance: 2, line: lineOf(state, "me"), ...view });
   const shape = (model) => [model.status, model.actions.map((action) => [action.id, action.label, Boolean(action.primary)])];
   const rows = [
     [
-      "빈 자리 옆에서는 앉기",
+      "빈 자리 옆에서는 빈 자리를 말할 뿐, 앉기는 의자 위의 프롬프트다",
       bar(cart(), { nearStool: 3 }),
-      ["빈 자리가 있어요.", [["sit", "앉기", true]]],
+      ["빈 자리가 있어요.", []],
     ],
     [
       "빈 자리가 있으면 걸어가기",
@@ -673,19 +673,19 @@ test("행동 막대: 서 있는 손님은 앉기, 줄 서기, 대기 순서, 자
       ["포장마차 앞이에요. 빈 자리로 가 보세요.", [["walk", "포장마차로 걸어가기", true]]],
     ],
     [
-      "자리가 다 차면 앉기 자리에 줄 서기",
+      "자리가 다 차면 줄 끝으로 걸어가는 F, 줄 서기는 줄 끝의 프롬프트다",
       bar(cart({ stools: fullStools }), { nearStool: null }),
-      ["자리가 모두 찼어요.", [["wait", "줄 서기", true]]],
+      ["자리가 모두 찼어요.", [["walk", "포장마차로 걸어가기", true]]],
     ],
     [
       "줄이 있으면 몇 명이 기다리는지 말한다",
       bar(cart({ stools: fullStools, waiting: ["a1", "a2"] })),
-      ["자리가 없어요 · 대기 2명", [["wait", "줄 서기", true]]],
+      ["자리가 없어요 · 대기 2명", [["walk", "포장마차로 걸어가기", true]]],
     ],
     [
-      "골목 저편에서는 줄을 서고 걸어갈 수도 있다",
+      "골목 저편에서도 같다",
       bar(cart({ stools: fullStools }), { cartDistance: 15 }),
-      ["자리가 모두 찼어요.", [["wait", "줄 서기", true], ["walk", "포장마차로 걸어가기", false]]],
+      ["자리가 모두 찼어요.", [["walk", "포장마차로 걸어가기", true]]],
     ],
     [
       "줄에 서면 대기 순서와 줄에서 나가기",

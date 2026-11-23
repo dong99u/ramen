@@ -152,14 +152,23 @@ const hud = createHud({
   onPlay(kind, guestId, pick = null) {
     game?.play(kind, guestId, pick);
   },
+  onUse() {
+    game?.use();
+  },
+  onWheel({ self }) {
+    return game?.wheel({ self }) ?? null;
+  },
+  onWheelOpened({ guest, via }) {
+    analytics.capture("wheel_opened", { for: guest ? "guest" : "self", via });
+  },
   onAnswer(n, yes) {
     game?.answer(n, yes);
   },
   onCalm(on) {
     game?.calm(on);
   },
-  onRingClose() {
-    game?.closeRing();
+  onUnfocus() {
+    game?.unfocus();
   },
   async onMute() {
     muted = audio.running;
