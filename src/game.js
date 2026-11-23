@@ -836,7 +836,7 @@ export function createGame({
           .filter((seat) => line.stools.includes(seat.index))
           .map((seat) => ({ index: seat.index, at: seat.position.toArray() }))
       : [];
-    const wait = afoot && line.mayWait && !line.full ? lineSlot(line.waiting) : null;
+    const wait = afoot && line.mayWait && !line.full ? { at: lineSlot(line.waiting).at, front: lineSlot(0).at } : null;
     const guests = [];
     for (const guest of snapshot?.guests ?? []) {
       const actor = guest.id === mine.id ? null : actors.get(guest.id);

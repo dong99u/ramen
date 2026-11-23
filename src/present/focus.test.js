@@ -53,6 +53,9 @@ test("의자와 줄: 빈 의자는 그 위에 앉기, 자리가 다 차면 줄 �
   const together = interactables({ view: view(), wait: { at: [2.05, 0, 2.75] }, guests: [{ guest: guest("you"), at: [1.95, 1.2, 2.73] }] });
   assert.equal(pickFocus(pose(1.94, 2.73, 3.9), 3.9, together).id, "wait", "함께 줄 끝에 온 두 손님은 서로가 아니라 줄 서기를 본다");
   assert.equal(pickFocus(pose(1.94, 2.73, 3.9), 3.9, together, "guest:you").id, "wait", "오는 길에 서로에게 초점이 있었어도");
+  // One guest joined first: the back of the line is a step behind, and the other still stands beside the line.
+  const behind = interactables({ view: view(), wait: { at: [2.05, 0, 3.45], front: [2.05, 0, 2.75] }, guests: [{ guest: guest("you"), at: [2.05, 1.2, 2.75] }] });
+  assert.equal(pickFocus(pose(1.97, 2.7, -2.4), -2.4, behind, "wait").id, "wait", "줄 옆 어디에 서 있어도 줄 서기다");
 });
 
 test("초점은 깜박이지 않는다: 지난 프레임의 것이 조금 더 가깝게 치고, 닿는 거리를 조금 넘어서도 붙든다", () => {

@@ -2968,7 +2968,13 @@ try {
   await c.getByRole("button", { name: "인사", exact: true }).tap();
   await slot(c, "인사말").tap();
   await slot(c, "따뜻하네요.").tap();
-  await logLine(a, "민지", "따뜻하네요.").waitFor();
+  await logLine(a, "민지", "따뜻하네요.").waitFor().catch(async (error) => {
+    await c.screenshot({ path: "test-results/debug-greet-phone.jpg", type: "jpeg" });
+    await a.screenshot({ path: "test-results/debug-greet-desktop.jpg", type: "jpeg" });
+    const said = (page) => page.evaluate(() => window.__game.events.filter((e) => ["said", "refused"].includes(e.kind)).slice(-5).map((e) => [e.kind, e.id, e.text, e.reason, e.action]));
+    console.log("DEBUG c", JSON.stringify(await said(c)), "a", JSON.stringify(await said(a)), JSON.stringify(await a.evaluate(() => document.getElementById("log").innerHTML)));
+    throw error;
+  });
   await until(
     b,
     (id) => window.__game.events.filter((e) => e.kind === "said" && e.id === id).at(-1)?.text === null,
