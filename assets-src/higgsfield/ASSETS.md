@@ -36,7 +36,7 @@ Every glyph in the four textures and the key art was checked by eye at full reso
 
 ### Festival signage (not generated)
 
-The matsuri corners in `public/models/festival.glb` (2026-11-21) use no images. Their lettering is modelled geometry that `tools/blender/festival/build.py` sets from macOS system fonts: たこ焼き on the takoyaki noren, 8個 500円 on its counter, 金魚すくい on the goldfish banner and nobori, おみくじ on the omikuji box and its placard (Hiragino Kaku Gothic W7), and 맛집 후기 on the review board (Apple SD Gothic Neo). Every glyph was checked in renders. No Higgsfield credits were spent.
+The matsuri corners in `public/models/festival.glb` (2026-11-21) use no images. Their lettering is modelled geometry that `tools/blender/festival/build.py` sets from macOS system fonts: たこ焼き on the takoyaki noren, 8個 500円 on its counter, 金魚すくい on the goldfish banner and nobori, おみくじ on the omikuji box and its placard, 射的 on the cork-gun stall's banner and nobori and コルク 6発 on its counter (Hiragino Kaku Gothic W7), and 맛집 후기 on the review board (Apple SD Gothic Neo). Every glyph was checked in renders. No Higgsfield credits were spent.
 
 ## Audio
 

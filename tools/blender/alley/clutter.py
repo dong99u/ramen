@@ -586,13 +586,9 @@ def build(coll, colour):
     bag(mb, (3.5, 0.02, 15.9), 0.2, 0.3, M["bag_blue"], seed=10)
     tyre(mb, (3.25, 0.02, 16.0))
 
+    # The workshop's bay is the 射的 stall tonight (P.SHOOTING_BAY): its mouth stays clear.
     right(mb, 16.2, x=3.2)
-    drum(mb, (0.75, 0.0, 0.85))
-    P.COLS.append(("drum", (2.02, 0, 16.62), (2.68, 0.9, 17.28), 0.0))
     pipes(mb, 0.02, KERB)
-    hand_truck(mb, 2.2, KERB)
-    tyre(mb, (3.1, KERB, 0.3), 0.22, 0.08)
-    tyre(mb, (3.1, KERB + 0.16, 0.3), 0.22, 0.08)
     plate(mb, 3.86, 2.2, "달빛길 16")
     mb.pop()
 

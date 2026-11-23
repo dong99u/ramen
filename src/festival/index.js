@@ -5,6 +5,7 @@ import { dishById } from "../../shared/dishes.js";
 import { NOTE, fortuneFor, kstDate, kstDay, readNote } from "../../shared/festival.js";
 import { createBoards } from "./boards.js";
 import { createGoldfish } from "./goldfish.js";
+import { createShooting } from "./shooting.js";
 import { boardSheet, omikujiSheet } from "./sheets.js";
 
 const HIDDEN_STORE = "ramen-hidden-notes";
@@ -86,15 +87,18 @@ export const fortuneText = (card, link) =>
  * address        GET /festival of the room server, or null to read none
  * track          analytics.capture
  * me, client     this guest as the snapshot has them, and the room client (functions)
- * play           does a kind of the play table (game.js doPlay): the bow at the shrine
+ * play           does a kind of the play table (game.js doPlay), with the kind's pick: the bow at the shrine, a cork
  * serverNow      the room's clock
  * sound          plays a recording of the game's (audio.js `play`)
+ * stall          the 사격 stall the play round mounted (play/shooting.js), or null before the room
+ * camera, canvas the scene's camera and the canvas it draws on, for aiming in the alley
  */
-export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow, sound = () => {} }) {
+export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow, sound = () => {}, stall = () => null, camera, canvas }) {
   const boards = createBoards({ scene });
   /** The festival's games, by the place that opens each: { open(), connect(room), read(body), describe(), dispose() }. */
   const games = {
     goldfish: createGoldfish({ scene, hud, me, client, play, serverNow, sound }),
+    shooting: createShooting({ scene, hud, me, client, play, stall, camera, canvas }),
   };
   const notes = Object.fromEntries(NOTE.boards.map((board) => [board, []]));
   const hidden = new Set(readHidden());
@@ -277,6 +281,8 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
     update() {
       drawSheet();
     },
+    /** The view over the shoulder while a 사격 round is on, brought up to date for this frame, or null (shooting.js `aim`). */
+    aim: (dt) => games.shooting.aim(dt),
     /** The bowls the guest had when they last put a review up (tables.js actionBar `reviewed`). */
     get reviewed() {
       return reviewed;

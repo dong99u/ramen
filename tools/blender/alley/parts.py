@@ -12,6 +12,11 @@ DRIPS = []
 LIGHTS = []
 GLOWS = []
 COLS = []
+# 射的: for the festival the tin workshop (bldg_R3 of alley/build.py) has its shutter rolled up, and the
+# cork-gun stall of festival.glb stands in the bay behind it. alley/build.py opens the facade, the kerb
+# and the right wall's collider for it; festival/build.py fills it and writes world.festival.shooting.
+# World metres: the facade's x, the back of the bay, its z extent and the top of the opening.
+SHOOTING_BAY = {"front": 3.2, "back": 7.0, "z": (16.75, 19.6), "top": 2.6}
 TILE = {"ground": 4.0, "plaster": 2.5, "wood": 2.0, "concrete": 3.0, "blocks": 3.2, "roof": 2.0,
         "walltile": 0.8, "metal": 2.6, "paint": 1.0}
 
@@ -195,6 +200,17 @@ def shutter(mb, u0, u1, h, y0=0.1, posters=()):
     mb.box((mid - 0.06, y0 + 0.08, -d), (mid + 0.06, y0 + 0.16, -d + 0.03), M["iron"], bevel=0.006)
     for (pu, py, size, idx) in posters:
         poster(mb, pu, py, size, idx, w=-d + 0.014)
+
+
+def shutter_up(mb, u0, u1, h):
+    """A shutter rolled up into its box over an opening the street walks into: the box, the guide
+    rails down the jambs and the bottom slat showing under the box."""
+    mb.box((u0 - 0.06, h - 0.02, -0.03), (u1 + 0.06, h + 0.3, 0.15), M["box"], tile=1.0, bevel=0.012)
+    for a in (u0, u1 - 0.05):
+        mb.box((a, 0.0, -0.06), (a + 0.05, h, 0.02), M["steel"], bevel=0.004)
+    mb.box((u0 + 0.05, h - 0.08, -0.05), (u1 - 0.05, h - 0.02, -0.015), M["shutter"], tile=1.6, bevel=0.006)
+    mid = (u0 + u1) / 2
+    mb.box((mid - 0.06, h - 0.13, -0.05), (mid + 0.06, h - 0.08, -0.02), M["iron"], bevel=0.006)
 
 
 def poster(mb, u, y, size, idx, w=0.006, tilt=0.0):

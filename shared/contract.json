@@ -624,6 +624,255 @@
           ]
         },
         "note": "A framed cork board on the front of the cart's left front post, below and left of the 밤비 라멘 sign, readable from the alley mouth. `rect` is the bare cork for post-its, in the plane z = centre[2] facing +Z; the wooden header with 맛집 후기 sits above it and two red pins mark its top corners."
+      },
+      "shooting": {
+        "node": "shooting",
+        "collider": "col_shooting",
+        "light": "light_shooting",
+        "use": {
+          "at": [
+            3.92,
+            0,
+            18.175
+          ],
+          "yaw": 1.5708
+        },
+        "walk": {
+          "minX": 2.0,
+          "maxX": 4.32,
+          "minZ": 16.75,
+          "maxZ": 19.6
+        },
+        "counter": {
+          "x": 4.32,
+          "top": 0.95
+        },
+        "shelves": [
+          {
+            "y": 0.9,
+            "minX": 6.48,
+            "maxX": 6.82,
+            "minZ": 16.83,
+            "maxZ": 19.52
+          },
+          {
+            "y": 1.25,
+            "minX": 6.48,
+            "maxX": 6.82,
+            "minZ": 16.83,
+            "maxZ": 19.52
+          },
+          {
+            "y": 1.6,
+            "minX": 6.48,
+            "maxX": 6.82,
+            "minZ": 16.83,
+            "maxZ": 19.52
+          }
+        ],
+        "curtain": 6.985,
+        "roof": {
+          "minX": 3.2,
+          "maxX": 7.0,
+          "minZ": 16.75,
+          "maxZ": 19.6,
+          "y": 2.6
+        },
+        "prizes": [
+          {
+            "id": "prize_00",
+            "node": "prize_00",
+            "kind": "box",
+            "shelf": 0,
+            "at": [
+              6.78,
+              0.9,
+              17.255
+            ],
+            "size": [
+              0.06,
+              0.17,
+              0.12
+            ]
+          },
+          {
+            "id": "prize_01",
+            "node": "prize_01",
+            "kind": "ramune",
+            "shelf": 0,
+            "at": [
+              6.773,
+              0.9,
+              17.715
+            ],
+            "size": [
+              0.075,
+              0.21,
+              0.075
+            ]
+          },
+          {
+            "id": "prize_02",
+            "node": "prize_02",
+            "kind": "box",
+            "shelf": 0,
+            "at": [
+              6.78,
+              0.9,
+              18.175
+            ],
+            "size": [
+              0.06,
+              0.17,
+              0.12
+            ]
+          },
+          {
+            "id": "prize_03",
+            "node": "prize_03",
+            "kind": "ramune",
+            "shelf": 0,
+            "at": [
+              6.773,
+              0.9,
+              18.635
+            ],
+            "size": [
+              0.075,
+              0.21,
+              0.075
+            ]
+          },
+          {
+            "id": "prize_04",
+            "node": "prize_04",
+            "kind": "box",
+            "shelf": 0,
+            "at": [
+              6.78,
+              0.9,
+              19.095
+            ],
+            "size": [
+              0.06,
+              0.17,
+              0.12
+            ]
+          },
+          {
+            "id": "prize_05",
+            "node": "prize_05",
+            "kind": "kokeshi",
+            "shelf": 1,
+            "at": [
+              6.77,
+              1.25,
+              17.395
+            ],
+            "size": [
+              0.08,
+              0.2,
+              0.08
+            ]
+          },
+          {
+            "id": "prize_06",
+            "node": "prize_06",
+            "kind": "daruma",
+            "shelf": 1,
+            "at": [
+              6.745,
+              1.25,
+              17.915
+            ],
+            "size": [
+              0.13,
+              0.13,
+              0.13
+            ]
+          },
+          {
+            "id": "prize_07",
+            "node": "prize_07",
+            "kind": "daruma",
+            "shelf": 1,
+            "at": [
+              6.745,
+              1.25,
+              18.435
+            ],
+            "size": [
+              0.13,
+              0.13,
+              0.13
+            ]
+          },
+          {
+            "id": "prize_08",
+            "node": "prize_08",
+            "kind": "kokeshi",
+            "shelf": 1,
+            "at": [
+              6.77,
+              1.25,
+              18.955
+            ],
+            "size": [
+              0.08,
+              0.2,
+              0.08
+            ]
+          },
+          {
+            "id": "prize_09",
+            "node": "prize_09",
+            "kind": "neko",
+            "shelf": 2,
+            "at": [
+              6.77,
+              1.6,
+              17.615
+            ],
+            "size": [
+              0.08,
+              0.13,
+              0.1
+            ]
+          },
+          {
+            "id": "prize_10",
+            "node": "prize_10",
+            "kind": "gold",
+            "shelf": 2,
+            "at": [
+              6.77,
+              1.6,
+              18.175
+            ],
+            "size": [
+              0.08,
+              0.085,
+              0.08
+            ]
+          },
+          {
+            "id": "prize_11",
+            "node": "prize_11",
+            "kind": "neko",
+            "shelf": 2,
+            "at": [
+              6.77,
+              1.6,
+              18.735
+            ],
+            "size": [
+              0.08,
+              0.13,
+              0.1
+            ]
+          }
+        ],
+        "note": "A cork-gun stall (射的) in the bay of the tin workshop on the right of the alley run, its shutter rolled up, facing -X. `walk` is the floor a guest may stand on, from inside the alley run to the counter: the page and the room add it to the pocket and the run. `use` is where the shooter stands at the counter facing the shelves. Each shelf's top is at `y`, between `minX` and `maxX` deep; `curtain` is the x of the red and white cloth behind them, where a cork that misses lands. `roof` is the bay's ceiling, which keeps the rain off. Each prize stands on a shelf with the middle of its base at `at` and its back 0.01 m short of the shelf's back edge; `size` is [depth along x, height, width along z]. Its node is an empty at `at` that parents its mesh."
       }
     }
   },
@@ -870,22 +1119,38 @@
         "shrine",
         "ema_rack",
         "review_board",
+        "shooting",
         "col_takoyaki",
         "col_goldfish",
         "col_shrine",
         "col_ema",
         "col_review_board",
+        "col_shooting",
         "light_takoyaki",
         "light_goldfish",
-        "light_shrine"
+        "light_shrine",
+        "light_shooting",
+        "prize_00",
+        "prize_01",
+        "prize_02",
+        "prize_03",
+        "prize_04",
+        "prize_05",
+        "prize_06",
+        "prize_07",
+        "prize_08",
+        "prize_09",
+        "prize_10",
+        "prize_11"
       ],
       "notes": {
         "place": "Each place of world.festival is an empty on the ground at the place, parenting its meshes: one per wood grain (_grain_x, _grain_y) and one for everything else. Hide or highlight a place through it.",
-        "materials": "The alley's palette: M_wood_dark, M_tile, M_cloth_coat_flat, M_paper_sign, M_metal_dark and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. No textures. The lettering (たこ焼き, 8個 500円, 金魚すくい, おみくじ, 맛집 후기) is geometry."
+        "prizes": "Each prize of world.festival.shooting is an empty prize_NN at the middle of its base, parenting one mesh. The page tips and drops a prize by moving its empty.",
+        "materials": "The alley's palette: M_wood_dark, M_tile, M_cloth_coat_flat, M_paper_sign, M_metal_dark and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. No textures. The lettering (たこ焼き, 8個 500円, 金魚すくい, おみくじ, 맛집 후기, 射的, コルク 6発) is geometry."
       },
       "prefixes": {
         "col_": "Same as alley.",
-        "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern.",
+        "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
         "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof."
       }
     }

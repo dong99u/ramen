@@ -30,6 +30,7 @@ import takoyaki from "lucide-static/icons/grip.svg?raw";
 import bite from "lucide-static/icons/cookie.svg?raw";
 import share from "lucide-static/icons/hand-heart.svg?raw";
 import fish from "lucide-static/icons/fish.svg?raw";
+import target from "lucide-static/icons/target.svg?raw";
 import copy from "lucide-static/icons/copy.svg?raw";
 import close from "lucide-static/icons/x.svg?raw";
 
@@ -66,6 +67,7 @@ export const icons = {
   bite,
   share,
   fish,
+  target,
   copy,
   close,
 };

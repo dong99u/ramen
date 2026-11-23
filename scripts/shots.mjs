@@ -17,6 +17,8 @@
 //   node scripts/shots.mjs ladle   (the owner's ladle on each of the four bodies, a stolen topping and the telling, a heckle, the scolding, a shaken stool)
 //   node scripts/shots.mjs festival   (the matsuri corners from the spawn, the takoyaki stall, the shrine, the goldfish booth and the review board,
 //                                      desktop high and phone low, with draw calls and triangles; festival-desktop-high or festival-phone-low for one)
+//   node scripts/shots.mjs shooting   (the 사격 stall from the street, a round over the shoulder with the mouse or a finger, a prize going over,
+//                                      the result, and on desktop what another guest sees; shooting-desktop-high or shooting-phone-low for one)
 //
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
 //   node scripts/shots.mjs around-rain around-snow   (one sky)
@@ -1568,6 +1570,7 @@ const FESTIVAL_VIEWS = [
   ["3-shrine", 2.6, 3.5, -0.45, (f) => f.shrine.omikuji],
   ["4-goldfish", -0.3, 19.0, 0.3, (f) => [(f.goldfish.tub.minX + f.goldfish.tub.maxX) / 2, 0, (f.goldfish.tub.minZ + f.goldfish.tub.maxZ) / 2]],
   ["5-review", -1.7, 3.3, 0.45, (f) => f.reviewBoard.rect.centre],
+  ["6-shooting", 0.2, 20.8, 0.35, (f) => [f.shooting.shelves[0].minX, 0, (f.shooting.walk.minZ + f.shooting.walk.maxZ) / 2]],
 ];
 
 async function festival(device, options, tier) {
@@ -1593,6 +1596,137 @@ async function festival(device, options, tier) {
     await sleep(1500);
     await shot(page, name);
     await report(name);
+  }
+  await page.context().close();
+}
+
+/**
+ * 사격: the stall from the street, a round on it, and the round as another
+ * guest at the cart sees it. The shooter steps up and opens the place the way
+ * E does (`fest:shooting`), aims with the mouse or by dragging a finger, and
+ * fires all six corks at prizes high on their bodies, so most of them go
+ * over. Shots: the corner from the street, the view over the shoulder, the
+ * crosshair on a prize, a cork in the air, a prize going off its shelf, the
+ * result, and (desktop) the watcher's view of the shooter and of the result.
+ */
+async function shooting(device, options, tier) {
+  const tag = `shooting-${device}-${tier}`;
+  const room = roomCode();
+  const f = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8")).world.festival.shooting;
+  const page = await open(tag, options, `room=${room}&quality=${tier}`);
+  await enter(page, "동규", "b", 1);
+  await start(page);
+  await settle(page);
+  const report = async (name) => {
+    const stats = await page.evaluate(() => window.__game.stats());
+    console.log(`INFO ${tag} ${name}: ${stats.tier} calls ${stats.calls} tris ${stats.triangles}`);
+  };
+  const bay = [f.shelves[0].minX, 1.2, (f.walk.minZ + f.walk.maxZ) / 2];
+  const from = [0.3, 22.2];
+  const toward = Math.atan2(bay[0] - from[0], bay[2] - from[1]);
+  await place(page, from[0], from[1], toward);
+  await sleep(500);
+  await aimCamera(page, toward + 0.25);
+  await sleep(1500);
+  await shot(page, "1-street");
+  await report("1-street");
+
+  let watcher = null;
+  if (device === "desktop") {
+    watcher = await open(`${tag}-watcher`, DESKTOP, `room=${room}&quality=medium`);
+    watcher.tag = `${tag}-watcher`;
+    await enter(watcher, "하루", "c", 2);
+    await start(watcher);
+    await settle(watcher);
+    const spot = [1.1, 21.0];
+    const look = Math.atan2(4.6 - spot[0], 18.0 - spot[1]);
+    await place(watcher, spot[0], spot[1], look);
+    await sleep(500);
+    await aimCamera(watcher, look - 0.15);
+  }
+
+  await place(page, f.use.at[0], f.use.at[2], f.use.yaw);
+  await sleep(400);
+  assert.ok(await page.evaluate(() => window.__game.act("fest:shooting")), "사격 판을 연다");
+  await until(page, () => window.__game.state.festival.shooting.phase === "play", null, { what: "사격 시작" });
+  await settle(page);
+  await sleep(500);
+  await shot(page, "2-aim");
+  await report("2-aim");
+  if (watcher) {
+    await until(watcher, (id) => window.__game.state.play.shoot?.standing.includes(id), page.guestId, { what: "계산대 앞의 손님" });
+    await sleep(800);
+    await shot(watcher, "1-shooter");
+  }
+
+  const cdp = device === "phone" ? await page.context().newCDPSession(page) : null;
+  const crossAt = () => page.evaluate(() => {
+    const box = document.querySelector(".shoot-cross").getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  const prizeAt = (id) => {
+    const prize = f.prizes.find((one) => one.id === id);
+    return page.evaluate((point) => window.__game.locate("point", point), [prize.at[0] - prize.size[0] / 2, prize.at[1] + prize.size[1] * 0.85, prize.at[2]]);
+  };
+  /** Puts the crosshair on a prize: the mouse goes there, or a finger drags it there and lifts, which fires. */
+  async function aimAt(id) {
+    if (!cdp) {
+      const at = await prizeAt(id);
+      await page.mouse.move(at.x, at.y, { steps: 8 });
+      return;
+    }
+    const finger = { x: 300, y: 560 };
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+    for (let round = 0; round < 8; round += 1) {
+      const [at, cross] = [await prizeAt(id), await crossAt()];
+      const dx = at.x - cross.x;
+      const dy = at.y - cross.y;
+      if (Math.hypot(dx, dy) < 3) break;
+      for (let step = 1; step <= 4; step += 1) {
+        finger.x += dx / 1.25 / 4;
+        finger.y += dy / 1.25 / 4;
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...finger }] });
+      }
+      await sleep(300);
+    }
+  }
+  async function fire() {
+    if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    else {
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+  }
+
+  const targets = ["prize_02", "prize_05", "prize_10", "prize_00", "prize_09", "prize_04"];
+  for (const [n, id] of targets.entries()) {
+    await aimAt(id);
+    await sleep(150);
+    if (n === 0) await shot(page, "3-crosshair");
+    await fire();
+    if (n === 0) {
+      await sleep(110);
+      await shot(page, "4-cork");
+      await sleep(450);
+      await shot(page, "5-fall");
+    }
+    if (watcher && n === 2) {
+      await sleep(120);
+      await shot(watcher, "2-cork");
+    }
+    await sleep(900);
+  }
+  await until(page, () => window.__game.state.festival.shooting.result && !window.__game.state.festival.shooting.result.waiting, null, { what: "사격 결과" });
+  await sleep(300);
+  const round = await page.evaluate(() => window.__game.state.festival.shooting);
+  console.log(`INFO ${tag} round: ${round.shots.length} corks, ${round.result.hits} down, ${round.result.score}점, uncounted ${round.result.uncounted}`);
+  assert.equal(round.shots.length, 6, "여섯 발을 다 쐈다");
+  assert.ok(round.result.hits >= 1, "적어도 하나는 떨어졌다");
+  await shot(page, "6-result");
+  if (watcher) {
+    await sleep(200);
+    await shot(watcher, "3-result");
+    await watcher.context().close();
   }
   await page.context().close();
 }
@@ -1865,6 +1999,10 @@ try {
   for (const run of runs.includes("festival") ? ["festival-desktop-high", "festival-phone-low"] : runs) {
     const [, device, tier] = run.match(/^festival-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await festival(device, device === "phone" ? PHONE : DESKTOP, tier);
+  }
+  for (const run of runs.includes("shooting") ? ["shooting-desktop-high", "shooting-phone-low"] : runs) {
+    const [, device, tier] = run.match(/^shooting-(desktop|phone)-(low|medium|high)$/) ?? [];
+    if (device) await shooting(device, device === "phone" ? PHONE : DESKTOP, tier);
   }
   const foods = runs.includes("food")
     ? ["food-desktop-high", "food-desktop-low", "food-phone-high", "food-phone-low"]

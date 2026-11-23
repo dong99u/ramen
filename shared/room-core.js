@@ -56,6 +56,7 @@ export const defaultRules = Object.freeze({
   tellMs: 10000,
   heckleHushMs: 30000,
   goldfishGapMs: 20000,
+  shootGapMs: 15000,
   sky: null,
 });
 
@@ -75,7 +76,8 @@ export const seatYaw = Math.PI;
 export const standOff = 0.55;
 export const cartSpot = Object.freeze({ x: 0, z: 0 });
 export const walkable = Object.freeze({
-  allow: [world.pocket, world.alleyRun],
+  // 사격: the bay of the cork-gun stall opens off the right of the alley run.
+  allow: [world.pocket, world.alleyRun, world.festival.shooting.walk],
   block: [world.cartBody],
 });
 

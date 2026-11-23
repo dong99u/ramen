@@ -1,0 +1,428 @@
+// 사격(射的): the guest's own round at the cork-gun stall, played in the
+// alley itself. Opening the place asks the room to stand the guest at the
+// counter (shared/play.js `shoot`); once it has, the camera goes over their
+// shoulder (`aim`, the director's "aim" view), a crosshair follows the mouse
+// or the finger, and each click or lift of the finger fires one of six corks.
+// The page knocks the prizes down itself (shooting-stall.js); the room only
+// shows the cart each cork and, at the end, judges the round and counts it
+// for the guest's class. Nothing here is a panel: the crosshair, the corks
+// left and the score are drawn small over the view.
+import * as THREE from "three";
+import contract from "../../shared/contract.json" with { type: "json" };
+import { affiliationLabel } from "../../shared/festival.js";
+import { rankOf, readStandings } from "../../shared/leaderboard.js";
+import { PRIZE_KINDS, SHOOTING, corkPick, hitsOf, prizeById, scoreOf } from "../../shared/shooting.js";
+import { createRankSign } from "./rank-sign.js";
+import "./shooting.css";
+
+const stall = contract.world.festival.shooting;
+const BEST_STORE = "ramen-shooting-best";
+
+/**
+ * The view over the shoulder: the eye is `back` metres behind the stand,
+ * `right` to its right and `up` high; it looks at the shelves. A fine pointer
+ * sees every shelf at once and aims with the mouse; a finger gets a closer
+ * view, `span` metres of shelf across, that slides after the crosshair.
+ */
+const VIEW = Object.freeze({
+  back: 0.62,
+  right: 0.4,
+  up: 1.8,
+  fine: { fov: 44 },
+  coarse: { span: 1.5, follow: 4, fovMin: 50, fovMax: 74 },
+});
+/** A finger moves the crosshair this many times as far as it slides, so a short drag crosses the shelves. */
+const TOUCH_GAIN = 1.25;
+/** Seconds the round waits after the last cork for the prizes to stop moving before it ends, at most. */
+const SETTLE_MS = 2200;
+/** Seconds the result stays up over the view once the round is over. */
+const RESULT_MS = 6000;
+
+/** Why the room did not count a round (shared/shooting.js `judge`), in the guest's words. */
+const UNCOUNTED = {
+  noRound: "서버가 시작을 보지 못해 기록하지 않았어요.",
+  late: "너무 늦게 닿아 기록하지 않았어요.",
+  clock: "판의 시간이 맞지 않아 기록하지 않았어요.",
+  fast: "너무 빨리 쏴서 기록하지 않았어요.",
+  unseen: "서버가 본 코르크보다 많이 맞아 기록하지 않았어요.",
+  offline: "혼자 있는 방이라 기록하지 않아요.",
+  connecting: "서버에 닿지 않아 기록하지 않았어요.",
+};
+const WALK_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+const store = {
+  get() {
+    try {
+      const kept = JSON.parse(localStorage.getItem(BEST_STORE) ?? "null");
+      return Number.isInteger(kept?.score) ? kept : null;
+    } catch {
+      return null;
+    }
+  },
+  set(value) {
+    try {
+      localStorage.setItem(BEST_STORE, JSON.stringify(value));
+    } catch {}
+  },
+};
+
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+/** The middle of the shelves and how far they reach to either side. */
+const SHELVES = {
+  x: stall.shelves[0].minX,
+  y: (stall.shelves[0].y + stall.shelves.at(-1).y) / 2 + 0.08,
+  z: (stall.walk.minZ + stall.walk.maxZ) / 2,
+  half: (stall.shelves[0].maxZ - stall.shelves[0].minZ) / 2,
+};
+
+/** The over-the-shoulder shot for an aspect ratio and a finger or a mouse, looking at `look` (Vector3). */
+export function aimShot(aspect, coarse, look, out = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 }) {
+  const [x, , z] = stall.use.at;
+  const facing = new THREE.Vector3(Math.sin(stall.use.yaw), 0, Math.cos(stall.use.yaw));
+  const right = facing.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
+  out.position.set(x, VIEW.up, z).addScaledVector(facing, -VIEW.back).addScaledVector(right, VIEW.right);
+  out.target.copy(look);
+  if (!coarse) out.fov = VIEW.fine.fov;
+  else {
+    const depth = SHELVES.x - out.position.x;
+    const across = Math.atan(VIEW.coarse.span / 2 / depth);
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(across) / aspect));
+    out.fov = THREE.MathUtils.clamp(fov, VIEW.coarse.fovMin, VIEW.coarse.fovMax);
+  }
+  return out;
+}
+
+/**
+ * scene, hud        where the board goes, the live region, and the controls the round puts away (`setShooting`)
+ * me, client        this guest as the snapshot has them, and the room client (functions)
+ * play(kind, pick)  does a kind of the play table (game.js doPlay): false when it may not
+ * stall()           the stall the play kind mounted (play/shooting.js), or null before the room
+ * camera, canvas    the scene's camera and the canvas it draws on
+ */
+export function createShooting({ scene, hud, me, client, play, stall: stallOf, camera, canvas }) {
+  const sign = createRankSign({
+    scene,
+    name: "shooting_sign",
+    at: { x: stall.counter.x - 0.03, y: stall.counter.top + 0.26, z: stall.walk.minZ + 0.38, yaw: -Math.PI / 2, floor: stall.counter.top },
+    size: [0.5, 0.34],
+    title: "오늘 밤 사격 반 순위",
+    empty: Object.values(PRIZE_KINDS)
+      .slice(-3)
+      .map((kind) => `${kind.name} ${kind.points}점`)
+      .join(" · "),
+  });
+  let board = readStandings(null);
+  /**
+   * The round: { phase: "wait" | "play" | "over", startedAt, shots, left,
+   * score, nextAt, cross: { x, y }, look, counted, result, ... }, or null.
+   */
+  let round = null;
+  let hudNode = null;
+  let unhook = [];
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const shot = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 };
+  const coarse = () => matchMedia("(pointer: coarse)").matches;
+  const online = () => client()?.status === "online";
+
+  // ---------------------------------------------------------------- the marks over the view
+  function drawHud() {
+    if (!round) return hudNode?.remove(), (hudNode = null);
+    if (!hudNode) {
+      hudNode = el("div", "shoot-hud");
+      hudNode.setAttribute("aria-hidden", "true");
+      hudNode.append(el("div", "shoot-cross"), el("div", "shoot-score"), el("div", "shoot-corks"), el("p", "shoot-tip"), el("div", "shoot-result"));
+      const stop = el("button", "shoot-stop", "그만하기");
+      stop.type = "button";
+      stop.addEventListener("click", () => end("closed"));
+      hudNode.append(stop);
+      document.body.append(hudNode);
+    }
+    const playing = round.phase === "play";
+    hudNode.dataset.phase = round.phase;
+    const cross = hudNode.querySelector(".shoot-cross");
+    cross.hidden = !playing;
+    const rect = canvas.getBoundingClientRect();
+    cross.style.transform = `translate(${rect.left + round.cross.x}px, ${rect.top + round.cross.y}px)`;
+    const loading = Math.max(0, round.nextAt - performance.now()) / SHOOTING.reloadMs;
+    cross.style.setProperty("--load", String(1 - Math.min(1, loading)));
+    hudNode.querySelector(".shoot-score").textContent = round.phase === "wait" ? "준비…" : `${round.score}점`;
+    const corks = hudNode.querySelector(".shoot-corks");
+    if (corks.childElementCount !== SHOOTING.corks) corks.replaceChildren(...Array.from({ length: SHOOTING.corks }, () => el("i")));
+    [...corks.children].forEach((dot, n) => dot.classList.toggle("spent", n >= round.left));
+    hudNode.querySelector(".shoot-tip").textContent =
+      round.phase !== "play" || round.shots.length > 0 ? "" : coarse() ? "끌어서 겨누고, 손을 떼면 쏴요" : "클릭해서 쏴요 · Esc 그만";
+    hudNode.querySelector(".shoot-stop").hidden = !playing || !coarse();
+    const result = hudNode.querySelector(".shoot-result");
+    result.hidden = !round.result;
+    if (round.result) result.replaceChildren(...resultLines(round.result).map((line, n) => el(n ? "p" : "strong", "", line)));
+  }
+
+  function resultLines(result) {
+    const aff = me()?.aff ?? null;
+    const lines = [`${result.score}점 · 경품 ${result.hits}개`];
+    if (result.record) lines.push("내 최고 기록!");
+    if (result.waiting) lines.push("기록하는 중…");
+    else if (result.uncounted) lines.push(result.uncounted);
+    else if (!aff) lines.push("소속을 고르면 반 순위에 올라가요.");
+    else lines.push(`${affiliationLabel(aff)} 오늘 밤 ${result.rank ?? rankOf(board, aff) ?? "-"}위`);
+    return lines;
+  }
+
+  // ---------------------------------------------------------------- input while the round is on
+  function aimFromScreen(x, y) {
+    const rect = canvas.getBoundingClientRect();
+    round.cross.x = THREE.MathUtils.clamp(x, 0, rect.width);
+    round.cross.y = THREE.MathUtils.clamp(y, 0, rect.height);
+  }
+
+  function onPointer(event) {
+    if (round?.phase !== "play" || event.target !== canvas) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const touch = event.pointerType !== "mouse";
+    if (event.type === "pointerdown") {
+      if (touch) round.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      else if (event.button === 0) {
+        aimFromScreen(event.clientX - rect.left, event.clientY - rect.top);
+        fire();
+      }
+      return;
+    }
+    if (event.type === "pointermove") {
+      if (!touch) aimFromScreen(event.clientX - rect.left, event.clientY - rect.top);
+      else if (round.drag?.id === event.pointerId) {
+        aimFromScreen(round.cross.x + (event.clientX - round.drag.x) * TOUCH_GAIN, round.cross.y + (event.clientY - round.drag.y) * TOUCH_GAIN);
+        Object.assign(round.drag, { x: event.clientX, y: event.clientY });
+      }
+      return;
+    }
+    if (touch && round.drag?.id === event.pointerId) {
+      round.drag = null;
+      if (event.type === "pointerup") fire();
+    }
+  }
+
+  /** While the round is on the keys are the round's: Escape ends it, a walk key ends it and walks. */
+  function onKey(event) {
+    if (round?.phase !== "play" || event.target?.matches?.("input, textarea")) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return end("closed");
+    }
+    if (WALK_KEYS.has(event.code)) return end("walked");
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopImmediatePropagation();
+    if (event.code === "Space" || event.code === "Enter") {
+      event.preventDefault();
+      if (event.type === "keydown" && !event.repeat) fire();
+    }
+  }
+
+  const POINTER_EVENTS = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
+  function listen(on) {
+    const how = on ? "addEventListener" : "removeEventListener";
+    for (const type of POINTER_EVENTS) window[how](type, onPointer, { capture: true, passive: false });
+    window[how]("keydown", onKey, true);
+    document[how]("visibilitychange", onHidden);
+    canvas.classList.toggle("shoot-aiming", on);
+    // The bar, the stick and the buttons go away while the guest aims, as for a photo; the round's own marks stay.
+    hud.setShooting(on);
+  }
+
+  function onHidden() {
+    if (document.hidden && round?.phase === "play") end("closed");
+  }
+
+  // ---------------------------------------------------------------- the round
+  function start() {
+    const rect = canvas.getBoundingClientRect();
+    const look = new THREE.Vector3(SHELVES.x, SHELVES.y, SHELVES.z);
+    Object.assign(round, {
+      phase: "play",
+      startedAt: performance.now(),
+      shots: [],
+      left: SHOOTING.corks,
+      score: 0,
+      nextAt: 0,
+      cross: { x: rect.width / 2, y: rect.height * (coarse() ? 0.45 : 0.42) },
+      look,
+      result: null,
+      drag: null,
+      timer: setTimeout(() => end("time"), SHOOTING.roundMs - 500),
+    });
+    stallOf()?.stall.restock();
+    listen(true);
+    hud.announce(`사격 시작. 코르크 ${SHOOTING.corks}발이에요.`);
+  }
+
+  /** A cork at the crosshair, if the gun is loaded and one is left. */
+  function fire() {
+    const now = performance.now();
+    const part = stallOf();
+    const id = client()?.id;
+    if (round?.phase !== "play" || !part || !id || round.left <= 0 || now < round.nextAt) return false;
+    const rect = canvas.getBoundingClientRect();
+    ndc.set((round.cross.x / rect.width) * 2 - 1, -(round.cross.y / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const aim = part.stall.target(raycaster.ray);
+    const fell = aim.prize ? part.stall.predict(aim.prize, aim.height) : false;
+    const record = { ms: Math.round(now - round.startedAt), prize: null };
+    round.shots.push(record);
+    round.left -= 1;
+    round.nextAt = now + SHOOTING.reloadMs;
+    const mine = round;
+    part.stall.fire({
+      by: id,
+      from: part.stall.muzzle(id),
+      to: aim.point,
+      prize: aim.prize,
+      height: aim.height,
+      onFall(prize) {
+        if (mine !== round || record.prize) return;
+        record.prize = prize;
+        mine.score = scoreOf(mine.shots);
+        hud.announce(`${prizeById[prize].name}을 떨어뜨렸어요. ${prizeById[prize].points}점.`);
+      },
+    });
+    play("cork", corkPick({ prize: aim.prize, fell, cell: aim.cell ?? 0 }));
+    if (round.left === 0) {
+      clearTimeout(round.timer);
+      round.timer = setTimeout(() => end("spent"), 600);
+      round.settleBy = now + SETTLE_MS;
+    }
+    return true;
+  }
+
+  /** Ends the round: what fell so far goes to the room, the view comes back from over the shoulder. */
+  function end(why) {
+    if (!round || round.phase !== "play") return;
+    const part = stallOf();
+    // The last cork may still be in the air or its prize still rocking: give it a moment.
+    const shown = part?.stall.describe();
+    const moving = shown && (shown.corks > 0 || shown.prizes.some((prize) => prize.tilt > 0 && prize.state === "stand"));
+    if (why === "spent" && moving && performance.now() < round.settleBy) {
+      round.timer = setTimeout(() => end("spent"), 150);
+      return;
+    }
+    clearTimeout(round.timer);
+    listen(false);
+    round.drag = null;
+    round.phase = "over";
+    const shots = round.shots.map(({ ms, prize }) => ({ ms, prize }));
+    const score = scoreOf(shots);
+    const best = store.get();
+    const record = score > 0 && (!best || score > best.score);
+    if (record) store.set({ score, hits: hitsOf(shots) });
+    round.result = { why, score, hits: hitsOf(shots), shots: shots.length, record, rank: null, waiting: round.counted, uncounted: round.counted ? null : UNCOUNTED.offline };
+    if (round.counted) client()?.shooting(shots);
+    const id = client()?.id;
+    if (id) part?.stall.aimAt(id, null);
+    hud.announce(resultLines(round.result).join(" "));
+    const ended = round;
+    setTimeout(() => {
+      if (round === ended) round = null;
+      drawHud();
+    }, RESULT_MS);
+  }
+
+  // ---------------------------------------------------------------- the room
+  function onEvent(event) {
+    if (!round || event.id !== client()?.id) return;
+    if (event.kind === "played" && event.play === "shoot" && round.phase === "wait") start();
+    if (event.kind === "refused" && event.action === "play" && event.play === "shoot" && round.phase === "wait") round = null;
+    if (event.kind === "shot_scored" && round.result) Object.assign(round.result, { waiting: false, rank: event.rank ?? null });
+    if (event.kind === "refused" && event.action === "shooting" && round.result)
+      Object.assign(round.result, { waiting: false, uncounted: UNCOUNTED[event.reason] ?? UNCOUNTED.noRound });
+    drawHud();
+  }
+
+  function setBoard(standings) {
+    board = readStandings(standings);
+    sign.show(board.classes);
+  }
+
+  return {
+    /** Steps up to the counter: the round starts when the room has the guest there. */
+    open() {
+      if (round?.phase === "play" || round?.phase === "wait") return true;
+      if (!stallOf() || !me()) return false;
+      if (!play("shoot")) return false;
+      round = { phase: "wait", counted: online(), shots: [], left: SHOOTING.corks, score: 0, nextAt: 0, cross: { x: 0, y: 0 }, result: null };
+      drawHud();
+      return true;
+    },
+    /**
+     * Brought up to date every frame: the view over the shoulder while the
+     * round is on (the director's `aim` scene), else null. The gun follows
+     * the crosshair and a finger's view slides after it.
+     */
+    aim(dt) {
+      if (round?.phase !== "play") return null;
+      const part = stallOf();
+      const id = client()?.id;
+      const rect = canvas.getBoundingClientRect();
+      if (coarse()) {
+        // A finger's closer view slides after the crosshair, never past the shelves' ends.
+        const off = (round.cross.x / Math.max(1, rect.width) - 0.5) * VIEW.coarse.span;
+        const want = THREE.MathUtils.clamp(round.look.z + off, SHELVES.z - SHELVES.half + VIEW.coarse.span / 2, SHELVES.z + SHELVES.half - VIEW.coarse.span / 2);
+        const step = Math.min(1, dt * VIEW.coarse.follow) * (want - round.look.z);
+        round.look.z += step;
+      }
+      aimShot(camera.aspect, coarse(), round.look, shot);
+      if (part && id) {
+        ndc.set((round.cross.x / Math.max(1, rect.width)) * 2 - 1, -(round.cross.y / Math.max(1, rect.height)) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        part.stall.aimAt(id, new THREE.Vector3().fromArray(part.stall.target(raycaster.ray).point));
+      }
+      drawHud();
+      return shot;
+    },
+    /** Follows a room connection: tonight's standings and the answers to this guest's rounds. */
+    connect(room) {
+      for (const off of unhook) off();
+      unhook = [room.on("event", onEvent), room.on("board", (message) => message.game === "shooting" && setBoard(message.standings))];
+    },
+    /** What GET /festival said (festival/index.js `refresh`). */
+    read(body) {
+      setBoard(body?.leaderboards?.shooting ?? null);
+    },
+    /** What this page shows of the game, for the browser test. */
+    describe: () => ({
+      open: Boolean(round),
+      phase: round?.phase ?? null,
+      left: round?.left ?? null,
+      score: round?.score ?? null,
+      shots: round?.shots?.map((one) => ({ ...one })) ?? [],
+      cross: round?.cross ? { ...round.cross } : null,
+      result: round?.result ? { ...round.result } : null,
+      fov: round?.phase === "play" ? Math.round(shot.fov) : null,
+      sign: sign.describe(),
+      board: board.classes.slice(0, 3).map((row) => ({ ...row })),
+      best: store.get(),
+    }),
+    /** Fires at a point of the screen (CSS pixels of the canvas), for the browser test. */
+    fireAt(x, y) {
+      if (round?.phase !== "play") return false;
+      aimFromScreen(x, y);
+      return fire();
+    },
+    dispose() {
+      for (const off of unhook) off();
+      if (round?.phase === "play") end("closed");
+      clearTimeout(round?.timer);
+      listen(false);
+      round = null;
+      drawHud();
+      sign.dispose();
+    },
+  };
+}

@@ -89,12 +89,16 @@ const fromRoom = {
   launched: (event) => ["firework_launched", { preset: event.preset, tagged: Boolean(event.tagged) }],
   // 금붕어 뜨기: how a round went and whether it counted for a class, never which class.
   scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
+  // 사격: how a round went and whether it counted for a class, never which class.
+  shot_scored: (event) => ["shooting_scored", { shots: event.shots, hits: event.hits, score: event.score, ranked: event.rank != null }],
 };
 
 /** A kind of the play table that is an analytics event of its own, by kind. */
 const fromPlay = {
   takoyaki: () => ["takoyaki_bought", {}],
   takoyaki_share: (event) => ["takoyaki_shared", { hot: Boolean(event.hot) }],
+  // 사격: a cork is a beat of a round, which `shooting_scored` counts whole.
+  cork: () => null,
 };
 
 /**

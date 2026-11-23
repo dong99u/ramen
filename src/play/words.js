@@ -52,6 +52,8 @@ export const PLAY_REFUSAL = {
   cooking: "아직 굽고 있어요. 조금만 기다려 주세요.",
   none: "사장님께 이를 일이 없어요.",
   late: "이미 늦었어요.",
+  noRound: "먼저 시작해 주세요.",
+  empty: "다 썼어요.",
 };
 
 /**
@@ -88,6 +90,14 @@ export const KIND_REFUSAL = {
     taken: "앞 손님 타코야키를 굽는 중이에요. 잠깐만요.",
   },
   takoyaki_eat: { hold: { me: "타코야키가 없어요." } },
+  shoot: {
+    pose: { me: "일어서서 사격 판 앞으로 가 주세요." },
+    far: "사격 판 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 사격 판에 갈 수 없어요.",
+    taken: "다른 손님이 쏘는 중이에요. 잠깐만요.",
+    tooSoon: "코르크를 다시 채우는 중이에요. 조금만 기다려 주세요.",
+  },
+  cork: { noRound: "사격 판 앞에서 시작해 주세요.", empty: "코르크를 다 쐈어요." },
   takoyaki_share: { hold: { me: "타코야키를 들고 있어야 나눠 줄 수 있어요." } },
 };
 

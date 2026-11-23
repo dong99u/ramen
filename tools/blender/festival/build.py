@@ -553,6 +553,190 @@ def review_board(coll):
     collider(coll, "review_board", (x - half - 0.01, y0, z - 0.01), (x + half + 0.01, y1, z + 0.05))
 
 
+# ---------------------------------------------------------------- the 射的 stall
+
+# The bay of the tin workshop (P.SHOOTING_BAY): the guest steps in off the alley, leans on the counter
+# and shoots corks at the prizes on three shelves at the back. x runs from the street into the bay.
+BAY = P.SHOOTING_BAY
+SHOOT = {
+    "stand": 3.92,                   # x where the shooter stands, facing +X
+    "counter": (4.32, 4.68, 0.95),   # the counter's near and far x and its top
+    "walk": 2.0,                     # the walkable floor starts this far into the alley run, so the two overlap
+    "shelf": (6.48, 6.82),           # every shelf's front and back x
+    "shelves": (0.9, 1.25, 1.6),     # the top of each shelf, bottom to top
+    "flag": (2.4, 19.85),            # the nobori at the alley's edge just past the bay, facing the spawn
+}
+# What stands on the shelves: kind, shelf, z from the bay's middle. A prize stands 0.01 m short of its
+# shelf's back edge, so a cork that tips it far enough sends it off the back.
+PRIZES = [
+    ("box", 0, -0.92), ("ramune", 0, -0.46), ("box", 0, 0.0), ("ramune", 0, 0.46), ("box", 0, 0.92),
+    ("kokeshi", 1, -0.78), ("daruma", 1, -0.26), ("daruma", 1, 0.26), ("kokeshi", 1, 0.78),
+    ("neko", 2, -0.56), ("gold", 2, 0.0), ("neko", 2, 0.56),
+]
+# Each kind's size: depth along x (toward the shooter), height, width along z.
+# A little larger than the real thing, so a prize two and a half metres off is still a target on a phone.
+PRIZE_SIZE = {
+    "box": (0.06, 0.17, 0.12),
+    "ramune": (0.075, 0.21, 0.075),
+    "kokeshi": (0.08, 0.2, 0.08),
+    "daruma": (0.13, 0.13, 0.13),
+    "neko": (0.08, 0.13, 0.1),
+    "gold": (0.08, 0.085, 0.08),
+}
+# Light only the vertex-colour bake sees, from the bay's mouth, so the counter and the prizes read warm
+# from the street without one more light for the client to run: (position, colour, intensity, reach).
+SHOOT_FILL = [((3.6, 2.3, 18.175), (1.0, 0.72, 0.45), 4.5, 5.0), ((5.6, 1.9, 18.175), (1.0, 0.75, 0.5), 3.5, 3.5)]
+
+
+def bay_mid():
+    return (BAY["z"][0] + BAY["z"][1]) / 2
+
+
+def prize_base(i):
+    """The middle of a prize's base on its shelf, in world metres."""
+    kind, shelf, dz = PRIZES[i]
+    d = PRIZE_SIZE[kind][0]
+    return (SHOOT["shelf"][1] - 0.01 - d / 2, SHOOT["shelves"][shelf], bay_mid() + dz)
+
+
+def prize_mesh(mb, kind):
+    """One prize at the origin, its base on y = 0, its front to -X. All of it tile tints, one draw."""
+    d, h, w = PRIZE_SIZE[kind]
+    if kind == "box":
+        mb.box((-d / 2, 0, -w / 2), (d / 2, h, w / 2), M["p_yellow"], bevel=0.003)
+        mb.box((-d / 2 - 0.001, h * 0.55, -w / 2 - 0.001), (d / 2 + 0.001, h * 0.75, w / 2 + 0.001), M["red_paint"])
+        mb.box((-d / 2 - 0.002, h * 0.2, -w * 0.25), (-d / 2, h * 0.42, w * 0.25), M["p_white"])
+    elif kind == "ramune":
+        r = d / 2
+        mb.lathe([(0.0, 0.0), (r, 0.0), (r, h * 0.55), (r * 0.62, h * 0.66), (r * 0.62, h * 0.72), (r * 0.82, h * 0.78),
+                  (r * 0.45, h * 0.95), (r * 0.42, h), (0.0, h)], M["p_sky"], seg=10)
+        mb.lathe([(r * 1.01, h * 0.18), (r * 1.01, h * 0.42)], M["p_blue"], seg=10)
+        sphere(mb, (0, h * 0.7, 0), r * 0.42, M["p_white"], seg=6, rings=4)
+    elif kind == "kokeshi":
+        r = d / 2
+        mb.lathe([(0.0, 0.0), (r * 0.9, 0.0), (r, h * 0.08), (r * 0.82, h * 0.6), (r * 0.7, h * 0.64), (0.0, h * 0.64)], M["red_paint"], seg=10)
+        mb.lathe([(r * 0.92, h * 0.25), (r * 0.95, h * 0.33)], M["p_yellow"], seg=10)
+        sphere(mb, (0, h * 0.82, 0), r * 0.95, M["fish_white"], seg=10, rings=6)
+        mb.lathe([(0.0, h * 0.8), (r * 0.98, h * 0.84), (r * 0.9, h * 0.93), (0.0, h * 1.0)], M["tile_ink"], seg=10, origin=(0.002, 0, 0))
+    elif kind in ("daruma", "gold"):
+        r = d / 2
+        body = M["red_paint"] if kind == "daruma" else M["p_yellow"]
+        mb.lathe([(0.0, 0.0), (r * 0.7, 0.0), (r * 0.98, h * 0.3), (r, h * 0.5), (r * 0.9, h * 0.75), (r * 0.6, h * 0.94), (0.0, h)], body, seg=12)
+        face = M["fish_white"] if kind == "daruma" else M["p_white"]
+        mb.push(Matrix.Translation((-r * 0.86, h * 0.6, 0)) @ Matrix.Rotation(math.pi / 2, 4, "Z"))
+        mb.lathe([(0.0, 0.0), (r * 0.5, 0.0), (r * 0.46, 0.012), (0.0, 0.016)], face, seg=10)
+        mb.pop()
+        ex = -(r * 0.86 + 0.015)
+        for s in (-1, 1):
+            mb.box((ex - 0.003, h * 0.64, s * r * 0.2 - 0.005), (ex + 0.002, h * 0.69, s * r * 0.2 + 0.005), M["tile_ink"])
+    elif kind == "neko":
+        r = w * 0.4
+        mb.box((-d / 2, 0, -w / 2), (d / 2, h * 0.55, w / 2), M["fish_white"], bevel=0.008)
+        sphere(mb, (0, h * 0.64, 0), r, M["fish_white"], seg=10, rings=6)
+        for s in (-1, 1):
+            mb.poly([(0, h * 0.8, s * w * 0.1), (0, h * 0.8, s * w * 0.36), (0, h, s * w * 0.27)], M["fish_white"])
+            mb.poly([(0, h * 0.8, s * w * 0.36), (0, h * 0.8, s * w * 0.1), (0, h, s * w * 0.27)], M["fish_white"])
+        mb.box((-d / 2 - 0.004, h * 0.48, -w * 0.4), (-d / 2 + 0.01, h * 0.54, w * 0.4), M["red_paint"])
+        mb.lathe([(0.0, -0.006), (0.009, -0.006), (0.009, 0.006), (0.0, 0.006)], M["p_yellow"], seg=8, origin=(-d / 2 - 0.004, h * 0.44, 0))
+        mb.box((-d / 2 - 0.005, h * 0.55, w * 0.22), (-d / 2 + 0.012, h * 0.86, w * 0.4), M["fish_white"], bevel=0.004)
+        for s in (-1, 1):
+            mb.box((-r * 1.04, h * 0.66, s * w * 0.13 - 0.004), (-r * 0.97, h * 0.7, s * w * 0.13 + 0.004), M["tile_ink"])
+
+
+def shooting(coll):
+    mb = MB("shooting_stall")
+    x0, x1 = BAY["front"], BAY["back"]
+    z0, z1 = BAY["z"]
+    top = BAY["top"]
+    zc = bay_mid()
+    # The bay: a concrete floor from the kerb line in, plank walls, a dark ceiling.
+    mb.box((2.7, -0.02, z0), (x1, 0.012, z1), M["concrete"], bevel=0.006, skip="y")
+    for (a, b) in ((z0 - 0.06, z0), (z1, z1 + 0.06)):
+        mb.box((x0, 0.0, a), (x1, top, b), M["wood_cart"], grain="y")
+    mb.box((x1, 0.0, z0), (x1 + 0.06, top, z1), M["wood_cart"], grain="y")
+    mb.box((x0, top, z0), (x1, top + 0.05, z1), M["wood_trim"], grain="x")
+    for x in (x0 + 0.9, x0 + 2.0, x0 + 3.1):
+        mb.box((x - 0.04, top - 0.12, z0), (x + 0.04, top, z1), M["wood_trim"], grain="z")
+    # The kohaku curtain on the back wall: red and white stripes from below the bottom shelf up.
+    mb.push(frame((x1 - 0.015, 0, zc), (-1, 0, 0)))
+    half = (z1 - z0) / 2
+    stripes = 11
+    for i in range(stripes):
+        a, b = -half + i * 2 * half / stripes, -half + (i + 1) * 2 * half / stripes
+        cloth_panel(mb, a, b, 0.55, top - 0.1, 0.0, M["cloth_red" if i % 2 == 0 else "cloth_white"], wave=0.01, seed=i, nu=1, nv=3)
+    mb.pop()
+    # The same cloth down both side walls behind the counter, so the bay reads red and white from the alley.
+    for (wall, facing) in ((z0 + 0.005, (0, 0, 1)), (z1 - 0.005, (0, 0, -1))):
+        mb.push(frame((x1 - 1.2, 0, wall), facing))
+        side = 6
+        for i in range(side):
+            a, b = -1.2 + i * 2.4 / side, -1.2 + (i + 1) * 2.4 / side
+            cloth_panel(mb, a, b, 0.55, top - 0.1, 0.0, M["cloth_red" if i % 2 == 0 else "cloth_white"], wave=0.008, seed=i + 20, nu=1, nv=3)
+        mb.pop()
+    # Three bare shelves in red felt on two posts each, one above the other with an open drop behind
+    # them, so nothing hides a lower prize and a felled one falls behind the cloth under the bottom shelf.
+    sx0, sx1 = SHOOT["shelf"]
+    for k, y in enumerate(SHOOT["shelves"]):
+        mb.box((sx0, y - 0.03, z0 + 0.08), (sx1, y - 0.008, z1 - 0.08), M["wood_trim"], grain="z")
+        mb.box((sx0 - 0.005, y - 0.008, z0 + 0.08), (sx1, y, z1 - 0.08), M["cloth_red"])
+    mb.push(frame((sx0 - 0.006, 0, zc), (-1, 0, 0)))
+    cloth_panel(mb, -half + 0.08, half - 0.08, 0.0, SHOOT["shelves"][0] - 0.03, 0.0, M["cloth_red"], wave=0.008, nu=6, nv=2)
+    mb.pop()
+    for z in (z0 + 0.12, z1 - 0.12):
+        mb.box((sx1 - 0.05, 0.0, z - 0.03), (sx1, SHOOT["shelves"][-1], z + 0.03), M["wood_mid"], grain="y")
+    # The counter across the bay: planks, a red band with the price, and a top the guest leans on.
+    cx0, cx1, ct = SHOOT["counter"]
+    mb.box((cx0, 0.0, z0 + 0.04), (cx1, ct - 0.04, z1 - 0.04), M["wood_cart"], grain="z", bevel=0.005)
+    mb.box((cx0 - 0.06, ct - 0.04, z0 + 0.02), (cx1 + 0.02, ct, z1 - 0.02), M["wood_trim"], grain="z", bevel=0.006)
+    mb.push(frame((cx0 - 0.002, 0, zc), (-1, 0, 0)))
+    mb.box((-half + 0.1, 0.55, 0.0), (half - 0.1, 0.78, 0.012), M["red_paint"], bevel=0.004)
+    text(mb, "コルク 6発", M["p_white"], (0.0, 0.665, 0.0135), 0.12, font="jp", maxw=1.4)
+    mb.pop()
+    # Two spare cork guns on the counter at its ends, and a tray of corks.
+    for gz in (z0 + 0.32, z1 - 0.3):
+        mb.push(kit.yaw_frame((cx0 + 0.16, ct, gz), math.pi / 2 + 0.08))
+        mb.box((-0.025, 0.0, -0.3), (0.025, 0.05, -0.04), M["wood_mid"], grain="z", bevel=0.006)
+        mb.tube([(0, 0.03, -0.05), (0, 0.03, 0.34)], 0.011, M["dark"], seg=6)
+        mb.pop()
+    for k in range(9):
+        cz = zc - 0.55 + (k % 3) * 0.028
+        cxk = cx0 + 0.12 + (k // 3) * 0.028
+        mb.lathe([(0.0, 0.0), (0.009, 0.0), (0.011, 0.018), (0.0, 0.018)], M["cork"], seg=6, origin=(cxk, ct, cz))
+    # Lettering over the opening: a white banner with 射的 in red, and red lanterns at the jambs.
+    mb.push(frame((x0 - 0.04, 0, zc), (-1, 0, 0)))
+    cloth_panel(mb, -half + 0.05, half - 0.05, top - 0.4, top - 0.06, 0.0, M["cloth_white"], wave=0.008, nu=6, nv=2)
+    text(mb, "射的", M["cloth_ink_red"], (0.0, top - 0.225, 0.014), 0.26, font="jp", maxw=0.9)
+    mb.pop()
+    P.lantern(mb, x0 - 0.12, top + 0.02, z0 + 0.12, "shooting_lantern", "red", size=0.8, glow=1.6, hang=0.06)
+    P.lantern(mb, x0 - 0.12, top + 0.02, z1 - 0.12, "shooting_lantern", "red", size=0.8, glow=1.6, hang=0.06)
+    P.LIGHTS.pop()  # one lit lantern is enough for the client's few lights; the pair still reads as two
+
+    # Bare bulbs on a wire over the shelves.
+    for z in (zc - 0.7, zc, zc + 0.7):
+        bx, by = sx0 - 0.5, top - 0.32
+        mb.tube([(bx, top, z), (bx, by + 0.08, z)], 0.004, M["dark"], seg=4)
+        mb.lathe([(0.0, -0.05), (0.03, -0.04), (0.036, -0.01), (0.016, 0.03), (0.012, 0.06), (0.0, 0.06)], M["bulb"], seg=10, origin=(bx, by, z))
+    P.light(mb, "shooting", (sx0 - 0.5, top - 0.36, zc), (1.0, 0.78, 0.5), 2.6, 5.0, 0.04)
+    for k in range(3):
+        P.drip(mb, (x0 - 0.06, top + 0.28, z0 + 0.6 + k * (z1 - z0 - 1.2) / 2))
+    # The nobori out in the alley, where the walk from the spawn sees it before the bay.
+    fx, fz = SHOOT["flag"]
+    mb.push(kit.yaw_frame((fx, 0, fz), 0.0))
+    flag(mb, "射的", cloth="cloth_white", ink="cloth_ink_red")
+    mb.pop()
+    mb.build(coll, colour)
+    for i, (kind, _, _) in enumerate(PRIZES):
+        pm = MB("prizemesh_%02d" % i)
+        pm.push(Matrix.Translation(prize_base(i)))
+        prize_mesh(pm, kind)
+        pm.pop()
+        pm.build(coll, colour)
+    collider(coll, "shooting", (cx0, 0, z0), (x1, 2.0, z1))
+    collider(coll, "shooting_wall_near", (x0, 0, z0 - 0.3), (x1, top, z0))
+    collider(coll, "shooting_wall_far", (x0, 0, z1), (x1, top, z1 + 0.3))
+    collider(coll, "shooting_flag", (fx - 0.15, 0, fz - 0.15), (fx + 0.15, 2.4, fz + 0.15))
+
+
 # ---------------------------------------------------------------- nodes, anchors, export
 
 def spot(x, z, yaw):
@@ -631,6 +815,22 @@ def anchors():
             },
             "note": "A framed cork board on the front of the cart's left front post, below and left of the 밤비 라멘 sign, readable from the alley mouth. \u0060rect\u0060 is the bare cork for post-its, in the plane z = centre[2] facing +Z; the wooden header with 맛집 후기 sits above it and two red pins mark its top corners.",
         },
+        "shooting": {
+            "node": "shooting",
+            "collider": "col_shooting",
+            "light": "light_shooting",
+            "use": spot(SHOOT["stand"], bay_mid(), math.pi / 2),
+            "walk": {"minX": SHOOT["walk"], "maxX": SHOOT["counter"][0], "minZ": BAY["z"][0], "maxZ": BAY["z"][1]},
+            "counter": {"x": SHOOT["counter"][0], "top": SHOOT["counter"][2]},
+            "shelves": [{"y": y, "minX": SHOOT["shelf"][0], "maxX": SHOOT["shelf"][1], "minZ": round(BAY["z"][0] + 0.08, 3), "maxZ": round(BAY["z"][1] - 0.08, 3)} for y in SHOOT["shelves"]],
+            "curtain": round(BAY["back"] - 0.015, 3),
+            "roof": {"minX": BAY["front"], "maxX": BAY["back"], "minZ": BAY["z"][0], "maxZ": BAY["z"][1], "y": BAY["top"]},
+            "prizes": [
+                {"id": "prize_%02d" % i, "node": "prize_%02d" % i, "kind": kind, "shelf": shelf, "at": [round(v, 3) for v in prize_base(i)], "size": list(PRIZE_SIZE[kind])}
+                for i, (kind, shelf, _) in enumerate(PRIZES)
+            ],
+            "note": "A cork-gun stall (射的) in the bay of the tin workshop on the right of the alley run, its shutter rolled up, facing -X. \u0060walk\u0060 is the floor a guest may stand on, from inside the alley run to the counter: the page and the room add it to the pocket and the run. \u0060use\u0060 is where the shooter stands at the counter facing the shelves. Each shelf's top is at \u0060y\u0060, between \u0060minX\u0060 and \u0060maxX\u0060 deep; \u0060curtain\u0060 is the x of the red and white cloth behind them, where a cork that misses lands. \u0060roof\u0060 is the bay's ceiling, which keeps the rain off. Each prize stands on a shelf with the middle of its base at \u0060at\u0060 and its back 0.01 m short of the shelf's back edge; \u0060size\u0060 is [depth along x, height, width along z]. Its node is an empty at \u0060at\u0060 that parents its mesh.",
+        },
     }
 
 
@@ -662,16 +862,18 @@ def write_contract(festival):
         doc = json.load(fh)
     doc["models"]["festival"] = "/models/festival.glb"
     doc["world"]["festival"] = festival
-    places = [festival[k] for k in ("takoyaki", "goldfish", "shrine", "ema", "reviewBoard")]
+    places = [festival[k] for k in ("takoyaki", "goldfish", "shrine", "ema", "reviewBoard", "shooting")]
     doc["nodes"]["festival"] = {
-        "required": [p["node"] for p in places] + [p["collider"] for p in places] + [p["light"] for p in places if "light" in p],
+        "required": [p["node"] for p in places] + [p["collider"] for p in places] + [p["light"] for p in places if "light" in p]
+        + [p["node"] for p in festival["shooting"]["prizes"]],
         "notes": {
             "place": "Each place of world.festival is an empty on the ground at the place, parenting its meshes: one per wood grain (_grain_x, _grain_y) and one for everything else. Hide or highlight a place through it.",
-            "materials": "The alley's palette: M_wood_dark, M_tile, M_cloth_coat_flat, M_paper_sign, M_metal_dark and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. No textures. The lettering (たこ焼き, 8個 500円, 金魚すくい, おみくじ, 맛집 후기) is geometry.",
+            "prizes": "Each prize of world.festival.shooting is an empty prize_NN at the middle of its base, parenting one mesh. The page tips and drops a prize by moving its empty.",
+            "materials": "The alley's palette: M_wood_dark, M_tile, M_cloth_coat_flat, M_paper_sign, M_metal_dark and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. No textures. The lettering (たこ焼き, 8個 500円, 金魚すくい, おみくじ, 맛집 후기, 射的, コルク 6発) is geometry.",
         },
         "prefixes": {
             "col_": "Same as alley.",
-            "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern.",
+            "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
             "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof.",
         },
     }
@@ -689,9 +891,11 @@ def main():
     hokora(coll)
     ema_rack(coll)
     review_board(coll)
+    shooting(coll)
     for name in ("alley.glb", "yatai.glb"):
         BAKE.extend(glb_lights(os.path.join(ROOT, "public", "models", name)))
     BAKE.extend((pos, colour, intensity, reach) for (_, pos, colour, intensity, reach, _, _) in P.LIGHTS)
+    BAKE.extend(SHOOT_FILL)
     made = kit.flush()
     tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in made)
     fold_grain(coll)
@@ -700,6 +904,9 @@ def main():
     group(coll, "shrine", "shrine_hall", (HOKORA["wall"] - HOKORA["depth"] / 2, 0, HOKORA["z"]))
     group(coll, "ema_rack", "ema_frame", (EMA["at"][0], 0, EMA["at"][1]))
     group(coll, "review_board", "review_cork", (BOARD["x"], 0, BOARD["z"]))
+    group(coll, "shooting", "shooting_stall", (BAY["front"], 0, bay_mid()))
+    for i in range(len(PRIZES)):
+        group(coll, "prize_%02d" % i, "prizemesh_%02d" % i, prize_base(i))
     for (name, pos, colour_, intensity, reach, flicker, shadow) in P.LIGHTS:
         empty(coll, "light_" + name, pos, extras={"color": [float(c) for c in colour_], "intensity": float(intensity), "range": float(reach), "flicker": float(flicker), "shadow": int(shadow)})
     for i, pos in enumerate(sorted(P.DRIPS, key=lambda p: (-p[2], p[0]))):

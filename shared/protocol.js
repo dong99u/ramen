@@ -4,6 +4,7 @@ import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
+import { readShots } from "./shooting.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -289,6 +290,12 @@ const parsers = {
     return ok({ type: "goldfish", caught, ms: raw.ms });
   },
 
+  /** 사격: the corks of one round, each with when it was fired and the prize it knocked down. The room judges whether it could be. */
+  shooting(raw) {
+    const shots = readShots(raw.shots);
+    return shots ? ok({ type: "shooting", shots }) : bad("shots");
+  },
+
   ping(raw) {
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("ping");
     return ok({ type: "ping", t: raw.t ?? 0 });
@@ -530,6 +537,7 @@ export const toServer = {
   note: (board, text, tint = 0) => ({ type: "note", board, text, tint }),
   firework: (preset) => ({ type: "firework", preset }),
   goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
+  shooting: (shots) => ({ type: "shooting", shots }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };
