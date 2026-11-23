@@ -2,6 +2,7 @@
 // best classes drawn on a canvas texture. Each game says where it stands and
 // what it reads (goldfish-sign.js, shooting.js).
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const FONT = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
 const PIXELS = [600, 400];
@@ -79,18 +80,17 @@ export function createRankSign({ scene, name, at, size: [width, height] = [0.6, 
   board.name = name;
   board.position.set(0, 0, 0.014);
   const wood = new THREE.MeshStandardMaterial({ color: 0x3b2516, roughness: 0.9, metalness: 0 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, height + 0.04, 0.024), wood);
+  // The frame and its two legs are one mesh: one draw for the wood.
+  const legs = at.y - height / 2 - (at.floor ?? 0);
+  const parts = [new THREE.BoxGeometry(width + 0.04, height + 0.04, 0.024)];
+  for (const side of [-1, 1]) parts.push(new THREE.BoxGeometry(0.03, legs, 0.03).translate(side * width * 0.33, -(height + legs) / 2, -0.01));
+  const frame = new THREE.Mesh(mergeGeometries(parts), wood);
+  for (const part of parts) part.dispose();
   const stand = new THREE.Group();
   stand.name = `${name}_stand`;
   stand.position.set(at.x, at.y, at.z);
   stand.rotation.y = at.yaw ?? 0;
-  stand.add(back, board);
-  const legs = at.y - height / 2 - (at.floor ?? 0);
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, legs, 0.03), wood);
-    leg.position.set(side * width * 0.33, -(height + legs) / 2, -0.01);
-    stand.add(leg);
-  }
+  stand.add(frame, board);
   scene.add(stand);
   let shown = null;
 
