@@ -19,18 +19,23 @@ const stall = contract.world.festival.shooting;
 const BEST_STORE = "ramen-shooting-best";
 
 /**
- * The view over the shoulder: the eye is `back` metres behind the stand,
- * `right` to its right and `up` high; it looks at the shelves. A fine pointer
- * sees every shelf at once and aims with the mouse; a finger gets a closer
- * view, `span` metres of shelf across, that slides after the crosshair.
+ * The view over the shoulder, framed like a third-person shooter: the eye is
+ * `back` metres behind the stand, `right` to its right and `up` high, and
+ * it looks at the shelves. Far enough back and out to the side that the
+ * guest's head and shoulder sit small at the left edge, clear of the
+ * shelves, with the rifle reaching in toward them; high enough that the
+ * line over the head passes under the bottom shelf. A fine pointer sees
+ * every shelf at once and aims with the mouse. A finger gets a closer view,
+ * `span` metres of shelf across, that slides after the crosshair; it stands
+ * further out still, because a tall screen's narrow frame would otherwise be
+ * filled by the guest's arm.
  */
 const VIEW = Object.freeze({
-  back: 0.62,
-  right: 0.4,
-  up: 1.8,
-  fine: { fov: 44 },
-  coarse: { span: 1.5, follow: 4, fovMin: 50, fovMax: 74 },
+  fine: { back: 1.3, right: 0.85, up: 2.1, fov: 34 },
+  coarse: { back: 0.95, right: 0.7, up: 2.0, span: 1.5, follow: 4, fovMin: 46, fovMax: 74 },
 });
+/** The view's own kick when a cork pops: metres the eye's aim rises, and the seconds it takes to settle. */
+const KICK = Object.freeze({ rise: 0.035, seconds: 0.18 });
 /** A finger moves the crosshair this many times as far as it slides, so a short drag crosses the shelves. */
 const TOUCH_GAIN = 1.25;
 /** Seconds the round waits after the last cork for the prizes to stop moving before it ends, at most. */
@@ -89,11 +94,12 @@ const SHELVES = {
 /** The over-the-shoulder shot for an aspect ratio and a finger or a mouse, looking at `look` (Vector3). */
 export function aimShot(aspect, coarse, look, out = { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 }) {
   const [x, , z] = stall.use.at;
+  const view = coarse ? VIEW.coarse : VIEW.fine;
   const facing = new THREE.Vector3(Math.sin(stall.use.yaw), 0, Math.cos(stall.use.yaw));
   const right = facing.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
-  out.position.set(x, VIEW.up, z).addScaledVector(facing, -VIEW.back).addScaledVector(right, VIEW.right);
+  out.position.set(x, view.up, z).addScaledVector(facing, -view.back).addScaledVector(right, view.right);
   out.target.copy(look);
-  if (!coarse) out.fov = VIEW.fine.fov;
+  if (!coarse) out.fov = view.fov;
   else {
     const depth = SHELVES.x - out.position.x;
     const across = Math.atan(VIEW.coarse.span / 2 / depth);
@@ -290,6 +296,7 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     round.shots.push(record);
     round.left -= 1;
     round.nextAt = now + SHOOTING.reloadMs;
+    round.kickAt = now;
     const mine = round;
     part.stall.fire({
       by: id,
@@ -389,6 +396,9 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
         round.look.z += step;
       }
       aimShot(camera.aspect, coarse(), round.look, shot);
+      // The pop kicks the view up a touch with the gun, and it settles before the next cork is loaded.
+      const kick = 1 - Math.min(1, (performance.now() - (round.kickAt ?? -Infinity)) / 1000 / KICK.seconds);
+      shot.target.y += KICK.rise * kick * kick;
       if (part && id) {
         ndc.set((round.cross.x / Math.max(1, rect.width)) * 2 - 1, -(round.cross.y / Math.max(1, rect.height)) * 2 + 1);
         raycaster.setFromCamera(ndc, camera);

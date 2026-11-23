@@ -5,8 +5,9 @@
 // mounts it (play/shooting.js) and the guest's own round drives it
 // (festival/shooting.js): `fire` and `aimAt` are the same for both.
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import contract from "../../shared/contract.json" with { type: "json" };
-import { CORK, PRIZES } from "../../shared/shooting.js";
+import { CORK, PRIZES, SHOOTING } from "../../shared/shooting.js";
 import { fall as fallSound, pop, thud, tok } from "../audio/shooting-sound.js";
 import { CORK_FLIGHT, corkAt, flightSeconds, knock, prizeBody, rock, still, topples } from "./shooting-sim.js";
 
@@ -23,7 +24,7 @@ export const SHELF_MIDDLE = Object.freeze([stall.shelves[0].minX, stall.shelves[
  * takes to pop back up when the shelves are stocked again, and the kick of
  * the gun (metres back, radians up, seconds to settle).
  */
-const FEEL = Object.freeze({ hitStop: 0.06, drop: 0.7, restock: 0.3, kick: [0.05, 0.12, 0.18] });
+const FEEL = Object.freeze({ hitStop: 0.06, drop: 0.7, restock: 0.3, kick: [0.06, 0.16, 0.2] });
 /**
  * The rifle hold, in metres from the shoulder: the right hand forward of it,
  * up by the cheek and in toward the middle, the left hand this far down the
@@ -75,22 +76,114 @@ function reach(upper, lower, hand, target, pole, weight) {
   swing(lower, wristNow.sub(elbowNow), shoulder.addScaledVector(toward, d).sub(elbowNow), weight);
 }
 
-function makeGun() {
+/**
+ * The festival cork rifle, in metres, its local +z down the barrel and its
+ * origin where the right hand holds the wrist: a honey-coloured wooden stock
+ * whose butt comes back to the shoulder and whose fore-end runs under the
+ * barrel, a gunmetal barrel with a brass band at the muzzle, and the cocking
+ * lever under it all, the way the guns at a 射的 stall look. `profile` is the
+ * wood's side outline as [z, y] points, `wood` its width; `barrel` the
+ * barrel's [radius, rear z, front z, height]; `cork` how far the loaded
+ * cork stands out of the muzzle.
+ */
+const RIFLE = Object.freeze({
+  profile: [
+    [-0.275, -0.07], [-0.275, 0.02], [-0.07, 0.012], [0.03, 0.006], [0.31, 0.006],
+    [0.325, -0.008], [0.31, -0.026], [0.03, -0.028], [-0.035, -0.03], [-0.08, -0.036],
+  ],
+  wood: 0.04,
+  barrel: [0.0135, -0.06, 0.47, 0.019],
+  cork: 0.02,
+});
+/**
+ * The rifle's colours, sRGB: the stock, its darker grain band, the barrel
+ * and its muzzle lip (dark, so the pale cork in it stands out), the brass
+ * bands set back from the muzzle, the butt plate.
+ */
+const RIFLE_TINT = Object.freeze({ wood: 0x9a6232, grain: 0x6e3f1e, steel: 0x464c55, lip: 0x1d2024, brass: 0xc29a45, butt: 0x3a2818 });
+/** The puff of air at the muzzle when it pops: its width in metres at the start and the end, its seconds and its opacity. */
+const PUFF = Object.freeze({ from: 0.02, to: 0.09, seconds: 0.22, opacity: 0.6 });
+
+/** A geometry painted one colour (vertex colours), non-indexed so the parts merge. */
+function painted(geometry, hex) {
+  const part = geometry.index ? geometry.toNonIndexed() : geometry;
+  const colour = new THREE.Color(hex);
+  const colours = new Float32Array(part.attributes.position.count * 3);
+  for (let i = 0; i < colours.length; i += 3) colours.set([colour.r, colour.g, colour.b], i);
+  part.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  for (const name of Object.keys(part.attributes)) if (!["position", "normal", "color"].includes(name)) part.deleteAttribute(name);
+  return part;
+}
+
+/** A box of size [x, y, z] centred at [x, y, z], one colour. */
+const block = ([w, h, d], [x, y, z], hex) => painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
+/** A tube along z of radius `r` from `z0` to `z1` at height `y`, one colour. */
+const tube = (r, z0, z1, y, hex, segments = 12) => painted(new THREE.CylinderGeometry(r, r, z1 - z0, segments).rotateX(Math.PI / 2).translate(0, y, (z0 + z1) / 2), hex);
+
+/**
+ * The rifle's two merged geometries, made once for the stall and shared by
+ * every gun: the wood (one bevelled outline, with a darker band at the
+ * wrist) and the metal (barrel, receiver, bands, lever, trigger, sights).
+ */
+function rifleGeometry() {
+  const outline = new THREE.Shape(RIFLE.profile.map(([z, y]) => new THREE.Vector2(z, y)));
+  const stock = new THREE.ExtrudeGeometry(outline, { depth: RIFLE.wood - 0.01, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 2, curveSegments: 4 });
+  stock.translate(0, 0, -(RIFLE.wood - 0.01) / 2).rotateY(-Math.PI / 2);
+  const wood = mergeGeometries([painted(stock, RIFLE_TINT.wood), block([RIFLE.wood + 0.004, 0.046, 0.012], [0, -0.012, -0.075], RIFLE_TINT.grain)]);
+  const [r, back, front, y] = RIFLE.barrel;
+  const T = RIFLE_TINT;
+  const metal = mergeGeometries([
+    tube(r, back, front, y, T.steel),
+    block([0.034, 0.03, 0.13], [0, y - 0.002, -0.005], T.steel),
+    tube(r + 0.001, front - 0.014, front, y, T.lip),
+    tube(r + 0.0035, front - 0.07, front - 0.05, y, T.brass),
+    block([RIFLE.wood + 0.008, 0.05, 0.014], [0, -0.004, 0.24], T.brass),
+    block([0.006, 0.01, 0.006], [0, y + r + 0.005, front - 0.012], T.brass),
+    block([0.008, 0.009, 0.24], [0, -0.035, 0.15], T.steel),
+    block([0.012, 0.016, 0.016], [0, -0.04, 0.27], T.steel),
+    block([0.006, 0.026, 0.007], [0, -0.042, -0.02], T.steel),
+    block([0.008, 0.005, 0.06], [0, -0.058, -0.03], T.steel),
+    block([RIFLE.wood + 0.006, 0.092, 0.01], [0, -0.025, -0.281], T.butt),
+  ]);
+  return { wood, metal };
+}
+
+/** A small canvas of a white dot that fades to nothing at its rim, for the puff. */
+function softDot() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const g = canvas.getContext("2d");
+  const fade = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  fade.addColorStop(0, "rgba(255,255,255,1)");
+  fade.addColorStop(0.45, "rgba(255,255,255,0.55)");
+  fade.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 32, 32);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** One gun of the stall's shared geometry: its own materials, so one guest's puff never shows on another's gun. */
+function makeGun(shape, corkGeometry, corkMaterial, puffTexture) {
   const gun = new THREE.Group();
   gun.name = "cork_gun";
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.7, metalness: 0 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.45, metalness: 0.7 });
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.055, 0.3), wood);
-  stock.position.set(0, -0.012, -0.12);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.44, 8), steel);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.006, 0.23);
-  const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.0105, 0.016, 8), new THREE.MeshStandardMaterial({ color: 0xc89a62, roughness: 0.9 }));
-  plug.rotation.x = Math.PI / 2;
-  plug.position.set(0, 0.006, 0.455);
-  gun.add(stock, barrel, plug);
+  const wood = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55 });
+  const puffMaterial = new THREE.SpriteMaterial({ map: puffTexture, color: 0xf4efe6, transparent: true, opacity: 0, depthWrite: false });
+  const stock = new THREE.Mesh(shape.wood, wood);
+  const barrel = new THREE.Mesh(shape.metal, steel);
+  const [, , front, y] = RIFLE.barrel;
+  // The loaded cork, its wide end out of the muzzle: it pops out with each shot and goes back in when the gun is loaded again.
+  const plug = new THREE.Mesh(corkGeometry, corkMaterial);
+  plug.rotation.x = -Math.PI / 2;
+  plug.position.set(0, y, front + RIFLE.cork - corkGeometry.parameters.height / 2);
+  const puff = new THREE.Sprite(puffMaterial);
+  puff.position.set(0, y, front + 0.04);
+  puff.visible = false;
+  gun.add(stock, barrel, plug, puff);
   for (const part of [stock, barrel, plug]) part.castShadow = true;
-  return { gun, muzzle: new THREE.Vector3(0, 0.006, 0.47), materials: [wood, steel, plug.material] };
+  return { gun, plug, puff, muzzle: new THREE.Vector3(0, y, front + RIFLE.cork), materials: [wood, steel, puffMaterial] };
 }
 
 /**
@@ -106,11 +199,19 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       return [prize.id, { prize, node, base: node?.position.clone() ?? null, body: prizeBody(prize), state: "stand", age: 0, drop: 0, onFall: null }];
     }),
   );
-  const corkGeometry = new THREE.CylinderGeometry(0.0095, 0.011, 0.02, 8);
+  // A toy cork, wider than the bore it is pushed into, so its rim shows round the muzzle even from behind the shooter.
+  const corkGeometry = new THREE.CylinderGeometry(0.0135, 0.019, 0.026, 10);
+  const rifle = rifleGeometry();
+  /** A soft round of air, white in the middle and fading out: made with the first gun, shared by all. */
+  let puffTexture = null;
   const corkMaterial = new THREE.MeshStandardMaterial({ color: 0xc8a172, roughness: 0.95, metalness: 0 });
   /** Corks in the air or bouncing: { mesh, from, to, age, seconds, land, velocity, landed }. */
   const corks = [];
-  /** Guns by guest id: { gun, muzzle, materials, aim: Vector3, k, kick, on }. */
+  /**
+   * Guns by guest id: { gun, plug, puff, muzzle, materials, aim: Vector3, k,
+   * kick, on, shots, load, puffAge }. `load` is the seconds until the next
+   * cork is in the muzzle; `shots` the corks this round has fired from it.
+   */
   const guns = new Map();
   let freeze = 0;
   let camera = null;
@@ -136,7 +237,8 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
   function gunOf(id) {
     let held = guns.get(id);
     if (!held) {
-      held = { ...makeGun(), aim: new THREE.Vector3().fromArray(SHELF_MIDDLE), k: 0, kick: 0, on: false };
+      puffTexture ??= softDot();
+      held = { ...makeGun(rifle, corkGeometry, corkMaterial, puffTexture), aim: new THREE.Vector3().fromArray(SHELF_MIDDLE), k: 0, kick: 0, on: false, shots: 0, load: 0, puffAge: Infinity };
       held.gun.visible = false;
       scene.add(held.gun);
       guns.set(id, held);
@@ -164,6 +266,31 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
     held.gun.lookAt(v2.copy(grip).add(along));
     held.gun.rotateX(-lift * kick);
     held.gun.visible = k > 0.05;
+  }
+
+  /**
+   * The cork going back into the muzzle once the gun is loaded again, pushed
+   * home in a blink, unless the round's corks are all spent;
+   * and the puff of the last shot swelling and fading.
+   */
+  function loadAndPuff(held, dt) {
+    held.load = Math.max(0, held.load - dt);
+    const loaded = held.load === 0 && held.shots < SHOOTING.corks;
+    if (loaded && !held.plug.visible) {
+      held.plug.visible = true;
+      held.plug.scale.setScalar(0.01);
+    }
+    if (held.plug.visible && held.plug.scale.x < 1) {
+      const k = Math.min(1, held.plug.scale.x + dt / 0.12);
+      held.plug.scale.setScalar(k);
+    }
+    held.puffAge += dt;
+    const k = held.puffAge / PUFF.seconds;
+    held.puff.visible = k < 1;
+    if (k < 1) {
+      held.puff.scale.setScalar(PUFF.from + (PUFF.to - PUFF.from) * (1 - (1 - k) ** 3));
+      held.puff.material.opacity = PUFF.opacity * (1 - k) ** 2;
+    }
   }
 
   function landCork(cork) {
@@ -272,12 +399,18 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       corks.push({ mesh, from: start, to, age: 0, seconds: Math.max(0.05, flightSeconds(start, to)), prize, height, fell, onFall, velocity: new THREE.Vector3(), landed: false, after: 0 });
       voice(pop, by && guns.get(by) ? { ...heard(from), volume: 1 } : heard(from));
       const held = by ? guns.get(by) : null;
-      if (held) held.kick = 1;
+      if (held) {
+        // The kick, the cork leaving the muzzle and a puff of air where it was.
+        Object.assign(held, { kick: 1, shots: held.shots + 1, load: SHOOTING.reloadMs / 1000, puffAge: 0 });
+        held.plug.visible = false;
+      }
     },
     /** Points `id`'s gun at `point` ([x, y, z] or Vector3), or puts it down with null. */
     aimAt(id, point) {
       if (point === null && !guns.has(id)) return;
       const held = gunOf(id);
+      // A gun raised for a new round is loaded again, all its corks to come.
+      if (point !== null && !held.on) Object.assign(held, { shots: 0, load: 0 });
       held.on = point !== null;
       if (point) Array.isArray(point) ? held.aim.fromArray(point) : held.aim.copy(point);
     },
@@ -357,12 +490,12 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
         const actor = actorOf(id);
         held.k = THREE.MathUtils.clamp(held.k + (held.on && actor ? dt : -dt) / HOLD.blend, 0, 1);
         held.kick = Math.max(0, held.kick - dt / FEEL.kick[2]);
+        loadAndPuff(held, dt);
         if (!actor || held.k === 0) {
           held.gun.visible = false;
           // A guest who left the cart takes their gun with them.
           if (!actor) {
             scene.remove(held.gun);
-            held.gun.traverse((part) => part.geometry?.dispose());
             for (const material of held.materials) material.dispose();
             guns.delete(id);
           }
@@ -382,10 +515,11 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       corks.length = 0;
       for (const held of guns.values()) {
         scene.remove(held.gun);
-        held.gun.traverse((part) => part.geometry?.dispose());
         for (const material of held.materials) material.dispose();
       }
       guns.clear();
+      for (const geometry of Object.values(rifle)) geometry.dispose();
+      puffTexture?.dispose();
       corkGeometry.dispose();
       corkMaterial.dispose();
       for (const entry of prizes.values()) {
