@@ -70,11 +70,24 @@ export function isPhone() {
 export function guessTier(renderer) {
   const gl = renderer.getContext();
   const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const gpu = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+  return startTier({
+    gpu: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "",
+    cores: navigator.hardwareConcurrency ?? 4,
+    memory: navigator.deviceMemory ?? 4,
+    phone: isPhone(),
+  });
+}
+
+/**
+ * The tier the boot benchmark starts from. It only ever steps down, and each
+ * step builds the scene again (and on a computer downloads the models again),
+ * so a guess that is too high is paid for in seconds of a full loading bar.
+ * Phones and Intel graphics start on low: every one that visited between
+ * 2026-11-21 and 11-23 began higher and was stepped down to low, at 12 to 54 s.
+ */
+export function startTier({ gpu, cores, memory, phone }) {
   if (/swiftshader|llvmpipe|software/i.test(gpu)) return "low";
-  const cores = navigator.hardwareConcurrency ?? 4;
-  const memory = navigator.deviceMemory ?? 4;
-  if (isPhone()) return cores >= 6 && memory >= 4 ? "medium" : "low";
+  if (phone || /intel/i.test(gpu)) return "low";
   if (cores <= 4 || memory <= 2) return "medium";
   return "high";
 }
