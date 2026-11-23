@@ -9,8 +9,9 @@
 //                that happened: see `prompt`), "tool" (a button of its own
 //                beside the scene), "stick" (the round button beside the
 //                touch stick, held and let go like a key: input/controls.js
-//                reads it, so it has no click) or "auto" (the room starts it;
-//                nothing is offered)
+//                reads it, so it has no click), "round" (a beat of a game the
+//                guest is playing, sent by that game: nothing is offered) or
+//                "auto" (the room starts it; nothing is offered)
 //   available    null when the guest can do it now, else { reason, ... } as the
 //                room's refusal would say it (see emote.js `allowed` for the view)
 //   shown        (view, target) a kind that is not for every guest or every
@@ -69,6 +70,7 @@ import tell from "./tell.js";
 import alley from "./alley.js";
 import takoyaki from "./takoyaki/index.js";
 import goldfish from "./goldfish.js";
+import shooting from "./shooting.js";
 import jump from "./jump.js";
 import { PLACES as FESTIVAL, festAct, placeOff } from "../festival/places.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
@@ -76,7 +78,7 @@ import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
 export const kinds = Object.freeze(
   Object.fromEntries(
-    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...takoyaki, jump].map((kind) => [
+    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...shooting, ...takoyaki, jump].map((kind) => [
       kind.kind,
       kind,
     ]),

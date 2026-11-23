@@ -1,6 +1,7 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
+import { CORK, SHOOTING } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
 import { weatherAt } from "./weather.js";
@@ -17,6 +18,7 @@ export const places = Object.freeze({
   bench: world.play.bench.seats.map((seat) => ground(seat.approach)),
   snowman: [ground(world.play.snowman.build.at)],
   goldfish: [ground(world.festival.goldfish.use.at)],
+  shooting: [ground(world.festival.shooting.use.at)],
 });
 
 const clipMs = (name) => Math.round(clips.guest[name].duration * 1000);
@@ -426,14 +428,82 @@ const festivalKinds = {
   },
 };
 
+/**
+ * 사격(射的): a round at the cork-gun stall, its corks and its end. The page
+ * aims and knocks prizes down; the room keeps who is at the counter, when
+ * their round began and how many corks it has shown the cart, and judges the
+ * result (room.js `shooting`, shared/shooting.js `judge`).
+ */
+const shootingKinds = {
+  /**
+   * The guest steps up to the counter facing the shelves (`aim`) until the
+   * room has their round's result or they walk off. One shooter at a time,
+   * and one guest begins a round every `shootGapMs`.
+   */
+  shoot: {
+    who: "standing",
+    target: { place: "shooting", metres: 1 },
+    cooldownMs: 1000,
+    state: { spot: { aim: false } },
+    memory: { spot: { aimAt: 0, fired: 0 } },
+    needs: afoot,
+    guard: (room, actor) => ([...room.guests.values()].some((guest) => guest !== actor && guest.aim) ? "taken" : null),
+    apply(room, actor) {
+      actor.playAt.shoot = room.now + room.rules.shootGapMs;
+      Object.assign(actor, {
+        ...places.shooting[0],
+        yaw: world.festival.shooting.use.yaw,
+        moving: false,
+        running: false,
+        posedAt: room.now,
+        aim: true,
+        aimAt: room.now,
+        fired: 0,
+      });
+      return { next: actor.playAt.shoot };
+    },
+  },
+  /**
+   * One cork of the round, for the cart to see fly: `pick` says where it
+   * went (shared/shooting.js `corkPick`). The room counts them and takes no
+   * more than a round holds.
+   */
+  cork: {
+    who: "standing",
+    picks: CORK.picks,
+    cooldownMs: SHOOTING.corkGapMs,
+    unseen: true,
+    guard: (room, actor) => (!actor.aim ? "noRound" : actor.fired >= SHOOTING.corks ? "empty" : null),
+    apply(room, actor, target, { pick }) {
+      actor.fired += 1;
+      return { pick };
+    },
+  },
+  /**
+   * The round's result once the room has judged it, never from a page. The
+   * guest steps back; everyone at the cart hears how many prizes fell, and
+   * the guest alone the points and their class's rank. A result the room
+   * would not count ends the round with nothing to hear.
+   */
+  shoot_done: {
+    cooldownMs: 1000,
+    guard: (room, actor, target, input) => (input.judged ? null : "judge"),
+    apply(room, actor, target, { shots, hits, score, rank }) {
+      Object.assign(actor, { aim: false, aimAt: 0, fired: 0 });
+      if (score === undefined) return [];
+      return [{ hits, score }, { kind: "shot_scored", only: actor.id, shots, hits, score, rank }];
+    },
+  },
+};
+
 /** What a guest does with their own body, on their feet in the alley. */
 const bodyKinds = {
   /**
    * 점프 (shared/jump.js): told once the page knows how long the button was
    * held (`pick`, ticks up to `JUMP.holdTicks`: a full jump), so every page
    * draws the same arc. `from` is the floor the guest stood on, as their last
-   * pose said. Nobody on a stool, on the bench, at the goldfish tub or in the
-   * line jumps.
+   * pose said. Nobody on a stool, on the bench, at the goldfish tub, at the
+   * 사격 counter or in the line jumps.
    */
   jump: {
     who: "standing",
@@ -444,13 +514,13 @@ const bodyKinds = {
     apart: true,
     unseen: true,
     needs: ({ actor, cart }) =>
-      afoot({ actor }) ?? (actor.scoop ? { reason: "pose", of: "me", need: "standing" } : null) ?? (inLine(cart, actor.id) ? "line" : null),
+      afoot({ actor }) ?? (actor.scoop || actor.aim ? { reason: "pose", of: "me", need: "standing" } : null) ?? (inLine(cart, actor.id) ? "line" : null),
     apply: (room, actor, target, { pick }) => ({ held: pick, from: actor.floor ?? 0 }),
   },
 };
 
 /** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...takoyakiKinds, ...bodyKinds });
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

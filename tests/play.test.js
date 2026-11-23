@@ -183,6 +183,9 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "photo",
     "goldfish",
     "goldfish_done",
+    "shoot",
+    "cork",
+    "shoot_done",
     "takoyaki",
     "takoyaki_ready",
     "takoyaki_eat",
@@ -222,6 +225,7 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     ],
     snowman: [{ x: -3.35, z: 1.93 }],
     goldfish: [{ x: -1.42, z: 16.95 }],
+    shooting: [{ x: 3.92, z: 18.175 }],
   });
 });
 

@@ -163,11 +163,6 @@ def kettle(mb, o, s=1.0, yaw=0.0):
     mb.pop()
 
 
-def drum(mb, o, material=None):
-    mb.lathe([(0.0, 0), (0.28, 0), (0.29, 0.02), (0.29, 0.28), (0.3, 0.3), (0.29, 0.32), (0.29, 0.58), (0.3, 0.6), (0.29, 0.62),
-              (0.29, 0.86), (0.3, 0.88), (0.28, 0.88), (0.27, 0.86), (0, 0.86)], material or M["drum"], seg=18, origin=o, tile=1.0)
-
-
 def tyre(mb, o, R=0.24, r=0.085):
     prof = [(R + r * math.cos(t), r + r * math.sin(t)) for t in [-math.pi / 2 + i * math.pi / 5 for i in range(11)]]
     mb.lathe(prof, M["dark"], seg=16, origin=o)
@@ -231,15 +226,6 @@ def pipes(mb, u, y0=0.0, seed=1):
         du = i * 0.045
         mb.tube([(u + du, y0, 0.42 + rnd.uniform(-0.06, 0.06)), (u + du + rnd.uniform(-0.05, 0.05), rnd.uniform(2.1, 2.7), 0.05 + 0.03 * (i % 2))],
                 rnd.choice([0.016, 0.02, 0.026]), M["steel"] if i % 3 else M["iron"], seg=6)
-
-
-def hand_truck(mb, u, y0=0.0):
-    for s in (-1, 1):
-        mb.tube([(u + s * 0.17, y0 + 0.1, 0.26), (u + s * 0.17, y0 + 1.05, 0.07), (u + s * 0.17, y0 + 1.16, 0.12)], 0.014, M["p_red"], seg=5)
-        mb.cyl((u + s * 0.2, y0 + 0.1, 0.29), (u + s * 0.25, y0 + 0.1, 0.29), 0.1, M["dark"], seg=12)
-    for yy, w in ((0.35, 0.21), (0.68, 0.145), (1.0, 0.08)):
-        mb.tube([(u - 0.17, y0 + yy, w), (u + 0.17, y0 + yy, w)], 0.011, M["p_red"], seg=5)
-    mb.box((u - 0.18, y0 + 0.02, 0.26), (u + 0.18, y0 + 0.035, 0.52), M["steel"], bevel=0.004)
 
 
 def brooms(mb, u, y0=KERB):
@@ -586,13 +572,9 @@ def build(coll, colour):
     bag(mb, (3.5, 0.02, 15.9), 0.2, 0.3, M["bag_blue"], seed=10)
     tyre(mb, (3.25, 0.02, 16.0))
 
+    # The workshop's bay is the 射的 stall tonight (P.SHOOTING_BAY): its mouth stays clear.
     right(mb, 16.2, x=3.2)
-    drum(mb, (0.75, 0.0, 0.85))
-    P.COLS.append(("drum", (2.02, 0, 16.62), (2.68, 0.9, 17.28), 0.0))
     pipes(mb, 0.02, KERB)
-    hand_truck(mb, 2.2, KERB)
-    tyre(mb, (3.1, KERB, 0.3), 0.22, 0.08)
-    tyre(mb, (3.1, KERB + 0.16, 0.3), 0.22, 0.08)
     plate(mb, 3.86, 2.2, "달빛길 16")
     mb.pop()
 

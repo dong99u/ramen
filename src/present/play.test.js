@@ -56,19 +56,20 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
     // A place's button is on the bar, which has room for one letter more (the festival's "오미쿠지 뽑기").
     assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 7 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
-    assert.ok(["emote", "ring", "place", "prompt", "tool", "stick", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
+    assert.ok(["emote", "ring", "place", "prompt", "tool", "stick", "round", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
     assert.equal(typeof kind.stage, "function");
     assert.equal(typeof kind.available, rule.auto ? "undefined" : "function", `${name}: 손님이 하는 종류는 지금 되는지 답한다`);
     assert.equal(Boolean(kind.ask), Boolean(rule.consent), `${name}: 승낙이 필요한 종류만 청하는 말을 가진다`);
     assert.equal(Boolean(rule.target?.guest) && !rule.auto, kind.offer === "ring", `${name}: 손님을 고르는 종류는 고리에서 내놓는다`);
     assert.equal(typeof kind.prompt === "function", kind.offer === "prompt", `${name}: 알림 칸으로 내놓는 종류는 언제 뜨는지 안다`);
-    // A choice is a list of labels in the ring, and a spot to tap for each at a place. The stick's button says its pick by how long it is held.
+    // A choice is a list of labels in the ring, and a spot to tap for each at a place. The stick's button says its pick
+    // by how long it is held, and a beat of a game's round is the game's to choose.
     const choices =
       kind.offer === "place"
         ? kind.spots(view()).filter((spot) => spot.pick !== undefined).length
-        : kind.offer === "stick"
-          ? rule.picks
+        : kind.offer === "stick" || kind.offer === "round"
+          ? (rule.picks ?? 0)
           : (kind.picks?.length ?? 0);
     assert.equal(choices, rule.picks ?? 0, `${name}: 고를 것이 있는 종류는 방이 세는 만큼 내놓는다`);
     assert.ok(kind.offer !== "emote" || kind.did, `${name}: 혼자 하는 동작은 읽어 줄 말이 있다`);
@@ -168,6 +169,8 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     [{ reason: "robbed" }, "이미 누가 하나 집어 갔어요."],
     [{ reason: "none" }, "사장님께 이를 일이 없어요."],
     [{ reason: "late" }, "이미 늦었어요."],
+    [{ reason: "noRound" }, "먼저 시작해 주세요."],
+    [{ reason: "empty" }, "다 썼어요."],
     [{ reason: "someGuardOfALaterKind" }, "지금은 할 수 없어요."],
   ];
   for (const [detail, sentence] of table) {
@@ -178,7 +181,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
@@ -213,6 +216,9 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     ["tell", { reason: "none" }, "사장님께 이를 일이 없어요."],
     ["tell", { reason: "late" }, "이미 늦었어요."],
     ["tell", { reason: "target" }, "그 손님은 벌써 갔어요."],
+    ["shoot", { reason: "taken" }, "다른 손님이 쏘는 중이에요. 잠깐만요."],
+    ["shoot", { reason: "far" }, "사격 판 앞으로 가 주세요."],
+    ["cork", { reason: "empty" }, "코르크를 다 쐈어요."],
   ];
   for (const [play, detail, sentence] of own)
     assert.equal(refusal({ kind: "refused", id: "me", only: "me", action: "play", play, ...detail }), sentence, `${play} ${JSON.stringify(detail)}`);

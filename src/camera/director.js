@@ -12,6 +12,8 @@ const BLEND = {
   "bowl>seat": 0.9,
   "*>glance": 0.75,
   "glance>*": 0.75,
+  "*>aim": 0.7,
+  "aim>*": 0.8,
   "*>*": 1.1,
 };
 
@@ -370,6 +372,17 @@ export function createDirector({ engine, world }) {
     peek(dt, scene, 0.9, 0.3, 0.4);
   }
 
+  /**
+   * 사격: over the shooter's shoulder at the shelves. The round works the shot
+   * out itself (festival/shooting.js `aimShot`), because where the crosshair
+   * lands depends on it: `scene.aim` is { position, target, fov }.
+   */
+  function aimShot(scene) {
+    shot.position.copy(scene.aim.position);
+    shot.target.copy(scene.aim.target);
+    shot.fov = scene.aim.fov;
+  }
+
   function glance(dt, scene) {
     const tall = portrait();
     const side = scene.glanceSide;
@@ -415,6 +428,7 @@ export function createDirector({ engine, world }) {
     else if (scene.mode === "bowl") bowl(dt, t, scene);
     else if (scene.mode === "glance") glance(dt, scene);
     else if (scene.mode === "sky") skyShot(dt, scene);
+    else if (scene.mode === "aim") aimShot(scene);
   }
 
   return {

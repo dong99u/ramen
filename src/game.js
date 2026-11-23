@@ -184,7 +184,7 @@ export function createGame({
     scene,
     camera,
     quality,
-    shelter: world.shelter,
+    shelter: world.roofs,
     dripPoints: world.dripPoints,
     lights: practicals,
     gain: VFX.rain,
@@ -389,9 +389,12 @@ export function createGame({
     track,
     me,
     client: () => client,
-    play: (kind) => doPlay(kind),
+    play: (kind, pick = null) => doPlay(kind, null, pick),
     serverNow,
     sound: (key, how) => audio.play(key, { priority: 3, ...how }),
+    stall: () => mounted?.parts.shoot ?? null,
+    camera,
+    canvas: engine.canvas,
   });
   /** 불꽃놀이: the shows over the alley and a guest's own firework (festival/fireworks.js). */
   const fireworks = createFireworks({
@@ -1566,7 +1569,21 @@ export function createGame({
     local.started = true;
     world.adScreen.wake();
     previewGuest = null;
-    mounted = mountPlays({ scene, world, steam, props, quality, soundAt, labels, materials, models, loadModel, actorOf: (id) => actors.get(id) ?? null });
+    mounted = mountPlays({
+      scene,
+      world,
+      steam,
+      props,
+      quality,
+      soundAt,
+      voice: (build, how) => audio.voice(build, how),
+      me: () => client?.id ?? null,
+      labels,
+      materials,
+      models,
+      loadModel,
+      actorOf: (id) => actors.get(id) ?? null,
+    });
     hud.setChips(client.phrases);
     hud.showGame();
     reconcile();
@@ -1727,12 +1744,15 @@ export function createGame({
 
     if (local.peek && (performance.now() > local.peek.until || !seated)) local.peek = null;
     const glance = local.glance ?? local.peek?.side ?? null;
+    // 사격: the view over the shoulder while the guest's round is on (festival/shooting.js).
+    const aim = mine && !seated ? festival.aim(dt) : null;
     mode = cameraMode({
       started: local.started,
       me: mine,
       glance: Boolean(glance),
       eating: Boolean(mine && actors.get(mine.id)?.eating),
       sky: fireworks.skyward,
+      aim: Boolean(aim),
     });
     const headGap = camera.position.distanceTo(sceneView.head);
     const moving = director.blending || director.mode !== mode;
@@ -1834,6 +1854,7 @@ export function createGame({
     const focusActor = mine ? actors.get(mine.id) : actors.get("preview");
     sceneView.mode = mode;
     sceneView.look = look;
+    sceneView.aim = aim;
     if (focusActor) {
       sceneView.avatar.position.copy(focusActor.rig.object.position);
       sceneView.avatar.yaw = mine ? loco.pose.yaw : focusActor.rig.object.rotation.y;

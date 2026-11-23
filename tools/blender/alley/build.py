@@ -233,6 +233,15 @@ def blob(mb, cx, cz, rx, rz, yaw, seed, y, material, n=22, uv_tile=None):
             mb.poly(tri, material, uvs=[(0.5, 0.5), uvs[k2], uvs[k]])
 
 
+def kerb_pieces(side, z0, z1):
+    """The kerb from z0 to z1 on one side, less the mouth of the 射的 bay on the right (P.SHOOTING_BAY),
+    which is walked into at street level."""
+    if side < 0:
+        return [(z0, z1)]
+    b0, b1 = P.SHOOTING_BAY["z"]
+    return [(a, b) for (a, b) in ((z0, min(z1, b0)), (max(z0, b1), z1)) if b - a > 0.05]
+
+
 def build_ground(coll):
     mb = MB("ground_alley")
     for (za, zb, key) in BANDS:
@@ -251,7 +260,8 @@ def build_ground(coll):
             ln = min(rnd.choice([1.2, 1.5, 1.8]), 26.4 - z)
             h = 0.1 + rnd.uniform(-0.006, 0.006)
             painted = 14.7 < z + ln / 2 < 16.7 or z < 5.6
-            mb.box((s * 2.68, -0.02, z + 0.006), (s * 3.25, h, z + ln - 0.006), M["yellow" if painted else "concrete"], tile=3.0, bevel=0.016, skip="y", off=(z, 0))
+            for (a, b) in kerb_pieces(s, z, z + ln):
+                mb.box((s * 2.68, -0.02, a + 0.006), (s * 3.25, h, b - 0.006), M["yellow" if painted else "concrete"], tile=3.0, bevel=0.016, skip="y", off=(z, 0))
             z += ln
     for (a, b, zz) in ((-5.15, -4.98, None), (4.98, 5.15, None)):
         mb.box((a, -0.02, -3.4), (b, 0.09, 4.5), M["concrete"], tile=3.0, bevel=0.014, skip="y")
@@ -513,11 +523,14 @@ def build_alley(coll):
 
     # R3: tin workshop
     L = 5.2
+    # Its shutter is rolled up for the festival: the 射的 stall of festival.glb stands in the bay (P.SHOOTING_BAY).
     mb = begin("bldg_R3", (3.2, 0, 16.2), (-1, 0, 0))
-    g = [(0.6, 3.6, 0.1, 2.6), (4.1, 4.9, 0.12, 2.0)]
+    bay = P.SHOOTING_BAY
+    bu0, bu1 = bay["z"][0] - 16.2, bay["z"][1] - 16.2
+    g = [(bu0, bu1, 0.0, bay["top"]), (4.1, 4.9, 0.12, 2.0)]
     u = upper((1.0, 2.4), y=3.9, h=0.9)
     ye = P.shell(mb, L, D, [(H1, M["roofmetal"], g), (H2, M["roofmetal"], u)], M["roofmetal"], off=(1, 0), belt=M["iron"])
-    P.shutter(mb, 0.6, 3.6, 2.6, posters=[(2.9, 1.5, 0.45, 0)])
+    P.shutter_up(mb, bu0, bu1, bay["top"])
     P.reveal(mb, M["iron"], 4.1, 4.9, 0.12, 2.0, 0.06)
     mb.box((4.1, 0.12, -0.06), (4.9, 2.0, -0.03), M["iron"], bevel=0.01)
     mb.box((4.78, 1.0, -0.03), (4.84, 1.12, 0.0), M["steel"], bevel=0.005)
@@ -932,7 +945,8 @@ def build_nodes(coll):
         empty(coll, "spawn_%d" % i, (x + (0.3 if i >= 4 else 0), 0, z), yaw=math.pi)
     walls = [
         ("wall_left", (-2.95, 0, 4.5), (-2.6, 3.4, 26.4)),
-        ("wall_right", (2.6, 0, 4.5), (2.95, 3.4, 26.4)),
+        ("wall_right", (2.6, 0, 4.5), (2.95, 3.4, P.SHOOTING_BAY["z"][0])),
+        ("wall_right_far", (2.6, 0, P.SHOOTING_BAY["z"][1]), (2.95, 3.4, 26.4)),
         ("wall_end", (-2.95, 0, 26.1), (2.95, 3.4, 26.45)),
         ("pocket_left", (-5.35, 0, -3.55), (-5.0, 3.4, 4.85)),
         ("pocket_right", (5.0, 0, -3.55), (5.35, 3.4, 4.85)),

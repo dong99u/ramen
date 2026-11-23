@@ -52,21 +52,28 @@ export function collectColliders(root) {
   return list;
 }
 
-/** The walkable outline when a GLB leaves a gap: the pocket plus the alley run. */
+/**
+ * The walkable outline when a GLB leaves a gap: the pocket, the alley run
+ * (which runs on into the pocket, so the two overlap at the mouth) and the
+ * bay of the 사격 stall off the run's right side (whose floor reaches into
+ * the run). Each is shrunk by `radius`; a point outside all of them goes to
+ * the nearest point of the nearest one.
+ */
+const STREET = [W.pocket, { ...W.alleyRun, minZ: W.pocket.minZ }, W.festival.shooting.walk];
+
 export function clampToStreet(position, radius) {
-  const p = W.pocket;
-  const a = W.alleyRun;
-  const inAlley = position.z > p.maxZ;
-  if (inAlley) {
-    position.x = Math.min(a.maxX - radius, Math.max(a.minX + radius, position.x));
-    position.z = Math.min(a.maxZ - radius, position.z);
-  } else {
-    const nearMouth = position.z > p.maxZ - radius;
-    const insideMouth = position.x > a.minX + radius && position.x < a.maxX - radius;
-    if (nearMouth && !insideMouth) position.z = p.maxZ - radius;
-    position.x = Math.min(p.maxX - radius, Math.max(p.minX + radius, position.x));
-    position.z = Math.max(p.minZ + radius, position.z);
+  let bestX = position.x;
+  let bestZ = position.z;
+  let bestGap = Infinity;
+  for (const rect of STREET) {
+    const x = Math.min(rect.maxX - radius, Math.max(rect.minX + radius, position.x));
+    const z = Math.min(rect.maxZ - radius, Math.max(rect.minZ + radius, position.z));
+    const gap = (x - position.x) ** 2 + (z - position.z) ** 2;
+    if (gap < bestGap) [bestX, bestZ, bestGap] = [x, z, gap];
+    if (gap === 0) break;
   }
+  position.x = bestX;
+  position.z = bestZ;
   return position;
 }
 

@@ -18,6 +18,7 @@ import {
 import { affiliationLabel } from "./shared/festival.js";
 import { readShows, showAround, takesLaunch } from "./shared/fireworks.js";
 import { judge } from "./shared/goldfish.js";
+import { judge as judgeShooting } from "./shared/shooting.js";
 import { LINE } from "./shared/line.js";
 import {
   closeCodes,
@@ -706,6 +707,29 @@ export function attachRoom(server, options = {}) {
     if (ranked) broadcast(toClient.board("goldfish", ranked.standings));
   }
 
+  /**
+   * 사격: the corks of the round the guest began at the counter, judged
+   * against when the room saw it begin and how many corks it showed the cart
+   * (shared/shooting.js `judge`). A result that could be counts for the
+   * guest's 소속 tonight and every cart hears the new standings; one that
+   * could not is refused. Either way the round is over and the guest steps back.
+   */
+  function shooting(conn, msg) {
+    const { seat } = conn;
+    const guest = seat.hall.core.guests.get(seat.id);
+    const now = config.now();
+    const judged = judgeShooting({ shots: msg.shots, startedAt: guest.aim ? guest.aimAt : 0, fired: guest.fired ?? 0, now });
+    const done = { type: "play", id: seat.id, kind: "shoot_done", judged: true };
+    if (judged.reason) {
+      tell(conn, toClient.event({ kind: "refused", id: seat.id, t: now, only: seat.id, action: "shooting", reason: judged.reason }));
+      if (guest.aim) feed(seat.hall, done);
+      return;
+    }
+    const ranked = guest.aff ? alley.score("shooting", guest.aff, judged.score) : null;
+    feed(seat.hall, { ...done, ...judged, rank: ranked?.rank ?? null });
+    if (ranked) broadcast(toClient.board("shooting", ranked.standings));
+  }
+
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
@@ -723,6 +747,7 @@ export function attachRoom(server, options = {}) {
     note,
     firework,
     goldfish,
+    shooting,
     star: relay,
     go,
     bye(conn) {

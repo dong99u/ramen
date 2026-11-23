@@ -54,8 +54,10 @@ export const CAMERA_BY_PHASE = {
 };
 
 /** Which camera mode owns the view. */
-export function cameraMode({ started, me, glance, eating = false, sky = false }) {
+export function cameraMode({ started, me, glance, eating = false, sky = false, aim = false }) {
   if (!started || !me) return "portrait";
+  // 사격 (festival/shooting.js): over the shooter's shoulder at the shelves, for as long as the round is on.
+  if (!SEATED(me) && aim) return "aim";
   // 하늘 보기 (festival/fireworks.js): the guest looks up at the show, from a stool between bites.
   if (!SEATED(me)) return sky ? "sky" : "follow";
   if (glance) return "glance";

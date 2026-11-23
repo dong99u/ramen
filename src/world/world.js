@@ -349,6 +349,8 @@ export function assembleWorld({ engine, models, materials }) {
     mirrorSkip,
     mirrorSkipLow,
     shelter: { ...k },
+    /** What keeps the rain off: the canopy and the ceiling of the 사격 bay (shared/contract.json world.festival.shooting.roof). */
+    roofs: [{ ...k }, { ...W.festival.shooting.roof }],
     unknownMaterials: unknown,
     coverAt,
     /** Leans stool `index` by `angle` radians about its foot, to the side of a guest's left when positive; 0 stands it up again. */
