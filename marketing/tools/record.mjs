@@ -33,7 +33,7 @@ async function until(page, fn, arg, what, timeout = 60000) {
 async function join(browser, code, name) {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 3 });
   const page = await ctx.newPage();
-  await page.goto(`${base}/?room=${code}&weather=${weather}&team=1`);
+  await page.goto(`${base}/?room=${code}&weather=${weather}&team=1${args.query ? `&${args.query}` : ""}`);
   await until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, "loading", 180000);
   await page.locator("#name").fill(name);
   await page.getByRole("button", { name: "골목으로 들어가기" }).click();
@@ -90,6 +90,82 @@ const scenes = {
     await until(page, () => window.__game.state.camera === "seat", null, "seated");
     await sleep(3000);
     return stop();
+  },
+
+  // 불꽃놀이: waits for the next show (12:40 or 18:10 Seoul; --query=fireworks=now starts one on this
+  // screen only), looks up at the sky from a stool (--spot=seat) or the alley (--spot=alley) and
+  // fires one heart when the server allows it.
+  async fireworks(browser) {
+    const page = await join(browser, room(), "밤비");
+    if ((args.spot ?? "seat") === "seat") {
+      await page.evaluate(() => window.__game.teleport(-0.35, 1.85, Math.PI));
+      await sleep(800);
+      await page.evaluate(() => window.__game.act("sit", { stool: 2 }));
+      await until(page, () => window.__game.state.camera === "seat", null, "seated");
+    }
+    await until(page, () => window.__game.state.fireworks.phase === "on" && window.__game.state.fireworks.burning > 0, null, "show", 30 * 60000);
+    await page.locator(".fw-sky").click();
+    await until(page, () => window.__game.state.camera === "sky", null, "sky");
+    await sleep(1500);
+    const stop = await film(page);
+    await sleep(Number(args.before ?? 5000));
+    if (await page.locator(".fw-launch:not([disabled])").count()) {
+      await page.locator(".fw-launch").click();
+      await page.locator('.fw-preset[data-preset="heart"]').click({ timeout: 5000 }).catch(() => {});
+    }
+    await sleep(Number(args.after ?? 9000));
+    return stop();
+  },
+
+  // 타코야키 나눠 주기: A buys a tray at the stall, then feeds B one ball, filmed by a third guest C
+  // standing off to the side with the HUD hidden (speech bubbles stay). B's own view, with the 받기
+  // prompt, is written next to it as takoyaki-b. --cx/--cz/--turn move C.
+  async takoyaki(browser) {
+    const code = room();
+    const a = await join(browser, code, "하루");
+    const b = await join(browser, code, "밤비");
+    const c = await join(browser, code, "구경꾼");
+    const { customer } = (await import("../../shared/contract.json", { with: { type: "json" } })).default.world.festival.takoyaki;
+    const [ax, , az] = customer.at;
+    const place = async (page, x, z, yaw) => {
+      await page.evaluate(([px, pz, y]) => window.__game.teleport(px, pz, y), [x, z, yaw]);
+      await until(page, ([px, pz]) => Math.hypot(window.__game.state.me.x - px, window.__game.state.me.z - pz) < 0.4, [x, z], "teleport");
+      await page.evaluate((y) => window.__game.game.director.faceAlong(y), yaw);
+    };
+    const toward = (fx, fz, tx, tz) => Math.atan2(tx - fx, tz - fz);
+    const bx = ax + 0.75, bz = az + 0.25;
+    const cx = ax + Number(args.cx ?? 1.7), cz = az + Number(args.cz ?? 1.3);
+    await place(a, ax, az, Math.PI);
+    await place(b, bx, bz, toward(bx, bz, ax, az));
+    await place(c, cx, cz, toward(cx, cz, ax + 0.35, az - 0.3) + Number(args.turn ?? 0));
+    await c.addStyleTag({ content: "#top,#bar,#stick,#side,#shoot,#ring,#ask,#talk,#stamps,.toast,#toast{display:none!important}" });
+    // The follow camera drifts while C stands still; hold it on A and B for the whole take.
+    await c.evaluate((y) => { window.__hold = setInterval(() => window.__game.game.director.faceAlong(y), 250); }, toward(cx, cz, ax + 0.35, az - 0.3) + Number(args.turn ?? 0));
+    await sleep(2500);
+    const stopC = await film(c);
+    const stopB = await film(b);
+    await sleep(1200);
+    await a.locator("#bar-actions").getByRole("button", { name: "타코야키 사기" }).click();
+    const aid = await a.evaluate(() => window.__game.state.me.id);
+    await until(a, (id) => window.__game.state.play.takoyaki.trays[id]?.balls === 6 && window.__game.state.play.takoyaki.trays[id].where === "hand", aid, "tray", 30000);
+    await sleep(800);
+    // A turns to B and holds a ball out; B takes it.
+    const bid = await b.evaluate(() => window.__game.state.me.id);
+    await a.evaluate((y) => window.__game.game.director.faceAlong(y), toward(ax, az, bx, bz));
+    await sleep(900);
+    await until(a, (id) => window.__game.locate("body", id)?.onScreen, bid, "b on screen");
+    const at = await a.evaluate((id) => window.__game.locate("body", id), bid);
+    await a.mouse.click(at.x, at.y);
+    await a.locator("#ring-actions").getByRole("button", { name: "나눠 주기", exact: true }).click();
+    await until(b, () => !document.getElementById("ask").hidden, null, "ask");
+    await sleep(900);
+    await b.locator("#ask").getByRole("button", { name: "받기" }).click();
+    await sleep(Number(args.after ?? 5000));
+    const framesB = await stopB();
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    encode(framesB, `${out}takoyaki-b-${stamp}.mp4`);
+    console.log(`CLIP ${out}takoyaki-b-${stamp}.mp4 frames=${framesB.length}`);
+    return stopC();
   },
 };
 

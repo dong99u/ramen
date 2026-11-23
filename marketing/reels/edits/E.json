@@ -1,0 +1,27 @@
+{
+  "name": "E",
+  "clips": [
+    {"src": "marketing/clips/game/fireworks-sky.mp4", "from": 4.0, "len": 3.4},
+    {"src": "marketing/clips/game/fireworks-sky.mp4", "from": 7.6, "len": 2.8},
+    {"src": "marketing/clips/game/fireworks-sky.mp4", "from": 12.4, "len": 2.8}
+  ],
+  "beds": [
+    {"src": "public/audio/rain.mp3", "volume": 0.25},
+    {"src": "public/audio/music-hanadoki.mp3", "volume": 0.65, "from": 0, "fade_in": 0.05, "fade_out": 1.2}
+  ],
+  "sfx": [],
+  "captions": {
+    "ko": [
+      {"start": 0, "end": 3.4, "style": "hook", "text": "매일 저녁 6시 10분\\N이 골목 하늘에 불꽃이 터짐"},
+      {"start": 0.9, "end": 3.4, "style": "callout", "text": "{\\an2\\pos(540,1560)}누가 반 이름을 쏨"},
+      {"start": 3.4, "end": 6.2, "style": "hook", "text": "한 사람당 한 발\\N나도 하트 하나"},
+      {"start": 6.2, "end": 9.0, "style": "end", "text": "{\\an2\\pos(540,1780)}매일 12:40 · 18:10\\N{\\fs56}브라우저에서 바로 · bambiramen.com"}
+    ],
+    "en": [
+      {"start": 0, "end": 3.4, "style": "hook", "text": "Every day at 6:10 pm\\Nfireworks over this alley"},
+      {"start": 0.9, "end": 3.4, "style": "callout", "text": "{\\an2\\pos(540,1560)}Someone fired their class name"},
+      {"start": 3.4, "end": 6.2, "style": "hook", "text": "One shot each.\\NI picked a heart."},
+      {"start": 6.2, "end": 9.0, "style": "end", "text": "{\\an2\\pos(540,1780)}Daily 12:40 · 18:10 KST\\N{\\fs56}Play in your browser · bambiramen.com"}
+    ]
+  }
+}
