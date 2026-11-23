@@ -40,6 +40,8 @@ const q2 = new THREE.Quaternion();
 const identity = new THREE.Quaternion();
 const matrix = new THREE.Matrix4();
 const localRay = new THREE.Ray();
+const box = new THREE.Box3();
+const hitPoint = new THREE.Vector3();
 
 /** Turns a bone so that the line `from` (world) comes to lie along `to`, by `weight` of the way. */
 function swing(bone, from, to, weight) {
@@ -177,7 +179,6 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       voice(thud, sound);
       cork.velocity.set(-0.2, -0.3, 0);
     }
-    cork.land?.(cork.prize);
   }
 
   /**
@@ -208,12 +209,12 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
         const w = entry.prize.size[2];
         entry.node.updateWorldMatrix(true, false);
         localRay.copy(ray).applyMatrix4(matrix.copy(entry.node.matrixWorld).invert());
-        const box = new THREE.Box3(new THREE.Vector3(-d / 2, 0, -w / 2), new THREE.Vector3(d / 2, h, w / 2));
-        const local = localRay.intersectBox(box, new THREE.Vector3());
-        if (!local) continue;
-        const point = local.clone().applyMatrix4(entry.node.matrixWorld);
-        const distance = point.distanceTo(ray.origin);
-        if (!best || distance < best.distance) best = { prize: entry.prize.id, height: local.y, point: point.toArray(), distance };
+        box.min.set(-d / 2, 0, -w / 2);
+        box.max.set(d / 2, h, w / 2);
+        if (!localRay.intersectBox(box, hitPoint)) continue;
+        const height = hitPoint.y;
+        const distance = hitPoint.applyMatrix4(entry.node.matrixWorld).distanceTo(ray.origin);
+        if (!best || distance < best.distance) best = { prize: entry.prize.id, height, point: hitPoint.toArray(), distance };
       }
       if (best) return { prize: best.prize, height: best.height, point: best.point };
       const t = ray.direction.x > 1e-4 ? (CURTAIN.x - ray.origin.x) / ray.direction.x : 4;
@@ -258,23 +259,24 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       return actor ? actor.headPosition(out).add(v1.set(0, -0.2, 0)) : out.fromArray(SHELF_MIDDLE);
     },
     /**
-     * A cork from `from` (Vector3) to `to` ([x, y, z]). `prize` and
-     * `height`: what it hits, with `fell` as `hit` takes it. `land` runs
-     * when it arrives, `onFall` when the prize it hit goes over.
+     * A cork from `from` (Vector3) to `to` ([x, y, z]) fired by guest `by`.
+     * `prize` and `height`: what it hits, with `fell` as `hit` takes it;
+     * `onFall` runs when the prize it hit goes over.
      */
-    fire({ by = null, from, to, prize = null, height = 0, fell = null, land = null, onFall = null }) {
+    fire({ by = null, from, to, prize = null, height = 0, fell = null, onFall = null }) {
       const mesh = new THREE.Mesh(corkGeometry, corkMaterial);
       mesh.name = "cork";
       mesh.position.copy(from);
       scene.add(mesh);
       const start = from.toArray();
-      corks.push({ mesh, from: start, to, age: 0, seconds: Math.max(0.05, flightSeconds(start, to)), prize, height, fell, land, onFall, velocity: new THREE.Vector3(), landed: false, after: 0 });
+      corks.push({ mesh, from: start, to, age: 0, seconds: Math.max(0.05, flightSeconds(start, to)), prize, height, fell, onFall, velocity: new THREE.Vector3(), landed: false, after: 0 });
       voice(pop, by && guns.get(by) ? { ...heard(from), volume: 1 } : heard(from));
       const held = by ? guns.get(by) : null;
       if (held) held.kick = 1;
     },
     /** Points `id`'s gun at `point` ([x, y, z] or Vector3), or puts it down with null. */
     aimAt(id, point) {
+      if (point === null && !guns.has(id)) return;
       const held = gunOf(id);
       held.on = point !== null;
       if (point) Array.isArray(point) ? held.aim.fromArray(point) : held.aim.copy(point);
@@ -357,6 +359,13 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
         held.kick = Math.max(0, held.kick - dt / FEEL.kick[2]);
         if (!actor || held.k === 0) {
           held.gun.visible = false;
+          // A guest who left the cart takes their gun with them.
+          if (!actor) {
+            scene.remove(held.gun);
+            held.gun.traverse((part) => part.geometry?.dispose());
+            for (const material of held.materials) material.dispose();
+            guns.delete(id);
+          }
           continue;
         }
         hold(actor, held);

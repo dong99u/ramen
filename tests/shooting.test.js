@@ -17,6 +17,8 @@ import { connectRoom } from "../src/net/room-client.js";
 import { CORK_FLIGHT, corkAt, flightSeconds, topples } from "../src/festival/shooting-sim.js";
 import { clampToStreet } from "../src/world/colliders.js";
 
+import { eventsFor } from "../src/analytics.js";
+
 const second = 1000;
 const seoul = (text) => Date.parse(text + "+09:00");
 const stall = contract.world.festival.shooting;
@@ -376,4 +378,13 @@ test("반 순위 보관: 사격과 금붕어는 같은 alley.json의 games에 �
   assert.equal(games.shooting["구미 2반"].best, 15);
   assert.equal(games.goldfish["구미 2반"].best, 7);
   assert.deepEqual(createAlley({ now, file }).leaderboards(), alley.leaderboards(), "다시 뜬 서버가 둘 다 이어받는다");
+});
+
+test("분석: 판정한 사격은 shooting_scored 하나로 세고, 코르크 한 발 한 발은 세지 않으며, 반은 적지 않는다", () => {
+  const view = { guests: 2, regulars: new Set() };
+  assert.deepEqual(eventsFor({ kind: "shot_scored", id: "me", only: "me", shots: 6, hits: 3, score: 12, rank: 2 }, "me", view), [
+    ["shooting_scored", { shots: 6, hits: 3, score: 12, ranked: true }],
+  ]);
+  assert.deepEqual(eventsFor({ kind: "shot_scored", id: "me", only: "me", shots: 2, hits: 0, score: 0, rank: null }, "me", view)[0][1].ranked, false);
+  assert.deepEqual(eventsFor({ kind: "played", id: "me", play: "cork", pick: 3 }, "me", view), []);
 });

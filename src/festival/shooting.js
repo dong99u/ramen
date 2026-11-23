@@ -66,6 +66,11 @@ const store = {
   },
 };
 
+/** Writes a node's text only when it changed: the marks are brought up to date every frame. */
+const say = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -152,16 +157,22 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     cross.style.transform = `translate(${rect.left + round.cross.x}px, ${rect.top + round.cross.y}px)`;
     const loading = Math.max(0, round.nextAt - performance.now()) / SHOOTING.reloadMs;
     cross.style.setProperty("--load", String(1 - Math.min(1, loading)));
-    hudNode.querySelector(".shoot-score").textContent = round.phase === "wait" ? "준비…" : `${round.score}점`;
+    say(hudNode.querySelector(".shoot-score"), round.phase === "wait" ? "준비…" : `${round.score}점`);
     const corks = hudNode.querySelector(".shoot-corks");
     if (corks.childElementCount !== SHOOTING.corks) corks.replaceChildren(...Array.from({ length: SHOOTING.corks }, () => el("i")));
     [...corks.children].forEach((dot, n) => dot.classList.toggle("spent", n >= round.left));
-    hudNode.querySelector(".shoot-tip").textContent =
-      round.phase !== "play" || round.shots.length > 0 ? "" : coarse() ? "끌어서 겨누고, 손을 떼면 쏴요" : "클릭해서 쏴요 · Esc 그만";
+    say(
+      hudNode.querySelector(".shoot-tip"),
+      round.phase !== "play" || round.shots.length > 0 ? "" : coarse() ? "끌어서 겨누고, 손을 떼면 쏴요" : "클릭이나 Space로 쏴요 · Esc 그만",
+    );
     hudNode.querySelector(".shoot-stop").hidden = !playing || !coarse();
     const result = hudNode.querySelector(".shoot-result");
     result.hidden = !round.result;
-    if (round.result) result.replaceChildren(...resultLines(round.result).map((line, n) => el(n ? "p" : "strong", "", line)));
+    const lines = round.result ? resultLines(round.result) : [];
+    if (result.dataset.lines !== lines.join("\n")) {
+      result.dataset.lines = lines.join("\n");
+      result.replaceChildren(...lines.map((line, n) => el(n ? "p" : "strong", "", line)));
+    }
   }
 
   function resultLines(result) {
@@ -221,9 +232,9 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     if (WALK_KEYS.has(event.code)) return end("walked");
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     event.stopImmediatePropagation();
-    if (event.code === "Space" || event.code === "Enter") {
+    if (event.code === "Space") {
       event.preventDefault();
-      if (event.type === "keydown" && !event.repeat) fire();
+      if (!event.repeat) fire();
     }
   }
 
@@ -381,7 +392,7 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
       if (part && id) {
         ndc.set((round.cross.x / Math.max(1, rect.width)) * 2 - 1, -(round.cross.y / Math.max(1, rect.height)) * 2 + 1);
         raycaster.setFromCamera(ndc, camera);
-        part.stall.aimAt(id, new THREE.Vector3().fromArray(part.stall.target(raycaster.ray).point));
+        part.stall.aimAt(id, part.stall.target(raycaster.ray).point);
       }
       drawHud();
       return shot;
