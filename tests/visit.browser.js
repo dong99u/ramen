@@ -264,14 +264,14 @@ async function enter(page, name, body, scarf, { aff = null, shoot = null } = {})
       .sort(),
     "첫 화면에는 골목, 포장마차, 축제 자리, 사장님, 라멘과 내 몸만 받고(낮은 화질은 가벼운 판), 다른 몸과 소품은 아직 받지 않아야 한다",
   );
-  // The invite link's cart is picked, above the three public carts.
-  await until(page, () => document.querySelectorAll("#servers label.server").length === 4, null, { what: "서버 목록" });
-  assert.deepEqual(await page.locator("#servers label.server b").allInnerTexts(), ["초대받은 포장마차", "1호점", "2호점", "3호점"]);
-  assert.equal(
-    await page.locator("#servers input:checked").getAttribute("value"),
-    new URL(page.url()).searchParams.get("room"),
-    "초대 링크의 포장마차가 골라져 있다",
+  // The card says which cart the invite link leads to, and there is nothing to pick.
+  await until(
+    page,
+    (line) => document.querySelector("#door").textContent === line,
+    "초대받은 포장마차 · " + new URL(page.url()).searchParams.get("room"),
+    { what: "초대받은 포장마차를 말하는 한 줄" },
   );
+  assert.equal(await page.locator("#servers, label.server").count(), 0, "시작 카드에 고를 서버 목록이 없다");
   await page.locator("#name").fill(name);
   await page.locator(`#bodies input[value="${body}"]`).check({ force: true });
   await page.locator("#scarves input").nth(scarf).check({ force: true });
@@ -2186,78 +2186,83 @@ try {
   await shot(c, "01-alley-phone");
   pass("세 브라우저가 같은 방에 입장");
 
-  // 1b. 서버 고르기. Without an invite the start card lists the three public carts with live counts, and the
-  // guest goes in where they pick; inside, the 서버 button opens the same list.
-  const bare = software ? "/?quality=low" : "/";
+  // 1b. 공개 골목. Without an invite there is nothing to pick: the start card says how many guests are in
+  // the public alley, and a bare address and a link to what was 2호점 or 3호점 all lead into it.
+  const bare = (room = null) => "/" + [room && "room=" + room, software && "quality=low"].filter(Boolean).map((part, n) => (n ? "&" : "?") + part).join("");
   const loaded = (page) =>
     until(page, () => ["start", "error"].includes(window.__game?.boot.stage), null, { timeout: 90000, what: "loading" });
-  const serverRows = (page) => page.locator("#servers label.server b").allInnerTexts();
+  const doorSays = (page, text) =>
+    until(page, (wanted) => document.querySelector("#door").textContent === wanted, text, { what: `시작 카드의 한 줄 "${text}"` });
+  const walkIn = async (page, name) => {
+    await page.locator("#name").fill(name);
+    await page.getByRole("button", { name: "골목으로 들어가기" }).click();
+    await until(page, () => window.__game.state?.me, null, { what: name + " 입장" });
+  };
   const forget = async (page) => {
     guests.splice(guests.indexOf(page), 1);
     await page.context().close();
   };
-  if (deployed) console.log("SKIP 서버 고르기: 떠 있는 서버의 공개 포장마차에는 실제 손님이 있음");
+  const FULL = "골목이 가득 찼어요. 잠시 뒤에 다시 와 주세요.";
+  if (deployed) console.log("SKIP 공개 골목: 떠 있는 서버의 공개 골목에는 실제 손님이 있음");
   else {
-    const e = await openGuest("데스크톱 E", desktop, { address: url + bare });
+    const early = await joinBot(url, "bambi-3", "먼저 온 손님", 3);
+    const e = await openGuest("데스크톱 E", desktop, { address: url + bare() });
     await loaded(e);
-    await until(e, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
-    assert.deepEqual(await serverRows(e), ["1호점", "2호점", "3호점"], "공개 서버 셋이 늘 나온다");
-    assert.equal(await e.locator("#servers input:checked").getAttribute("value"), "bambi", "모두 비었으면 1호점을 골라 둔다");
-    const early = await joinBot(url, "bambi-2", "먼저 온 손님", 3);
-    await until(
-      e,
-      () => document.querySelector('#servers input[value="bambi-2"]')?.closest("label").innerText.includes("손님 1명"),
-      null,
-      { what: "열려 있는 동안 몇 초마다 새로 센다" },
-    );
-    await e.locator("#servers label.server", { hasText: "2호점" }).click();
-    await e.locator("#name").fill("고르는 손님");
-    await e.getByRole("button", { name: "골목으로 들어가기" }).click();
-    await until(e, () => window.__game.state?.me, null, { what: "고른 서버에 입장" });
-    await until(e, () => window.__game.state.alley?.cart === 2, null, { what: "2호점의 골목 소식" });
+    await doorSays(e, "지금 골목에 손님 1명");
+    assert.equal(await e.locator("#servers, label.server").count(), 0, "시작 카드에 고를 서버 목록이 없다");
+    await shot(e, "02-start-card-desktop");
+    await walkIn(e, "골목 손님");
+    await until(e, () => window.__game.state.alley?.public === true, null, { what: "공개 골목의 소식" });
     const there = await state(e);
-    assert.deepEqual([there.room, there.alley.public, there.guests.length], ["bambi-2", true, 2], "고른 2호점, 먼저 온 손님이 있는 그곳이다");
-    await pillSays(e, "2호점 · 2명");
-    await e.locator("#servers-open").click();
-    await e.locator("#carts").waitFor();
-    assert.equal(await e.locator("#carts-title").innerText(), "서버 고르기");
     assert.deepEqual(
-      await e.locator("#carts-list button").evaluateAll((list) => list.map((row) => row.innerText.replace(/\s+/g, " ").trim())),
-      ["1호점 · 손님 0명 · 대기 0명 빈 자리 6", "2호점 · 손님 2명 · 대기 0명 지금 여기", "3호점 · 손님 0명 · 대기 0명 빈 자리 6"],
-      "안에서도 같은 세 서버가 나온다",
+      [there.room, there.alley.chain, there.guests.map((guest) => guest.name).sort()],
+      ["bambi", [], ["골목 손님", "먼저 온 손님"]],
+      "코드 없이 온 손님은 공개 골목에서, 예전 3호점 링크로 먼저 온 손님을 본다",
     );
-    assert.ok(await e.locator("#carts-new").isHidden(), "공개 서버는 새로 열지 않는다");
+    await pillSays(e, "밤비 골목 · 2명");
+    assert.match(await e.locator("#guests").getAttribute("aria-label"), /^밤비 골목 · 손님 2명 · 오늘 밤 포장마차 \d+곳$/);
+    assert.ok(await e.locator("#servers-open").isHidden(), "공개 골목에는 서버 버튼이 없다");
+    assert.equal(await e.locator("#lamps .lamp").count(), 0, "서버마다 켜던 등불 줄도 없다");
+
+    // A link someone shared when there were three public servers still works, and leads here.
+    const g = await openGuest("데스크톱 G", desktop, { address: url + bare("bambi-2") });
+    await loaded(g);
+    await doorSays(g, "지금 골목에 손님 2명");
+    await walkIn(g, "옛 링크 손님");
+    assert.equal((await state(g)).room, "bambi", "예전 2호점 링크는 공개 골목으로 온다");
+    for (const page of [e, g]) await until(page, () => window.__game.state.guests.length === 3, null, { what: "한 골목의 세 손님" });
+    await pillSays(g, "밤비 골목 · 3명");
     const listed = await (await fetch(url + "/carts")).json();
-    assert.deepEqual(listed.carts.map((cart) => [cart.code, cart.guests]), [["bambi", 0], ["bambi-2", 2], ["bambi-3", 0]]);
-    await shot(e, "02-servers-in-game-desktop");
+    assert.deepEqual([listed.world.guests, listed.world.full], [3, false]);
+    assert.deepEqual(listed.carts.map((cart) => [cart.code, cart.guests]), [["bambi", 3]], "셋 가운데 고르던 페이지가 읽는 목록에는 공개 골목 하나만 있다");
+    await shot(e, "02-public-alley-desktop");
     early.leave();
     await forget(e);
+    await forget(g);
 
-    // A cart that fills while the card still shows it free turns the guest away, and the list comes back.
+    // An alley that fills while the card still shows it open turns the guest away, and the card comes back and says why.
     const small = startServer({ ...RULES, capacity: 1 });
     const smallUrl = await small.address();
-    const f = await openGuest("데스크톱 F", desktop, { address: smallUrl + bare });
+    const f = await openGuest("데스크톱 F", desktop, { address: smallUrl + bare() });
     await loaded(f);
-    await until(f, () => document.querySelectorAll("#servers label.server").length === 3, null, { what: "공개 서버 셋" });
-    const stale = { carts: [1, 2, 3].map((n) => ({ n, code: n === 1 ? "bambi" : "bambi-" + n, seated: 0, seats: 6, waiting: 0, lineMax: 15, guests: 0, full: false })) };
+    const stale = { world: { seated: 0, seats: 6, waiting: 0, lineMax: 15, guests: 0, full: false }, weather: "rain" };
     await f.route("**/carts", (route) => route.fulfill({ json: stale }));
     const taker = await joinBot(smallUrl, "bambi", "마지막 자리 손님", 1);
-    await f.locator("#servers label.server", { hasText: "1호점" }).click();
-    await shot(f, "02-start-card-servers-desktop");
+    await f.locator("#name").fill("늦은 손님");
     await f.getByRole("button", { name: "골목으로 들어가기" }).click();
-    await toastSays(f, "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    await toastSays(f, FULL);
     await f.locator("#start").waitFor();
-    assert.equal(await f.locator("#servers-note").innerText(), "1호점이 가득 찼어요. 다른 곳을 골라 주세요.");
+    assert.equal(await f.locator("#door").innerText(), FULL);
     assert.deepEqual([(await state(f)).started, await f.locator("#help").isHidden()], [false, true], "시작 카드로 돌아온다");
+    assert.equal((await (await fetch(smallUrl + "/carts")).json()).world.full, true);
     await f.unroute("**/carts");
-    await until(f, () => document.querySelector('#servers input[value="bambi"]')?.disabled, null, { what: "가득 찬 1호점은 고를 수 없음" });
-    assert.equal(await f.locator("#servers input:checked").getAttribute("value"), "bambi-2", "목록이 돌아오면 빈 서버가 골라져 있다");
-    await f.getByRole("button", { name: "골목으로 들어가기" }).click();
-    await until(f, () => window.__game.state?.room === "bambi-2", null, { what: "다시 고른 2호점에 입장" });
     taker.leave();
+    await until(f, async () => !(await (await fetch("/carts", { cache: "no-store" })).json()).world.full, null, { what: "자리가 난 골목" });
+    await walkIn(f, "늦은 손님");
+    assert.equal((await state(f)).room, "bambi", "자리가 나면 같은 골목에 들어간다");
     await forget(f);
     small.kill();
-    pass("서버 고르기: 시작 카드가 공개 서버 셋을 손님 수와 함께 몇 초마다 새로 보이고, 고른 2호점에 들어가며, 안에서는 서버 버튼이 같은 목록을 열고, 가득 찬 서버는 돌려보내 목록으로 돌아옴");
+    pass("공개 골목: 시작 카드에 고를 서버 없이 골목의 손님 수가 뜨고, 코드 없는 주소와 예전 2호점·3호점 링크가 모두 같은 골목에서 만나며, 안에는 서버 버튼과 등불 줄이 없고, 가득 찬 골목은 돌려보내 까닭을 말함");
   }
 
   // 2. Typing a line: every letter goes into the field and none of them is a game key.

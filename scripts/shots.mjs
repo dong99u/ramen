@@ -659,7 +659,7 @@ async function line() {
     for (const page of [a, b, c]) await page.context().close();
     for (const bot of bots.splice(0)) bot.leave();
 
-    // A long line in 1호점: six bots on the stools, nine bots in the line and two pages behind them,
+    // A long line in the public alley: six bots on the stools, nine bots in the line and two pages behind them,
     // seen from the alley, from beside the line, and from the last stool.
     const crowd = await joinBots(base, "bambi", 15, "손님");
     bots.push(...crowd);
@@ -677,8 +677,8 @@ async function line() {
     for (const [n, bot] of crowd.slice(5, 14).entries()) await stand(bot, n);
     await enter(d, "동규", "a", 0);
     await enter(e, "민지", "d", 2);
-    await shot(d, "7-start-card-servers");
-    await shot(e, "7-start-card-servers");
+    await shot(d, "7-start-card");
+    await shot(e, "7-start-card");
     await start(d);
     await start(e);
     await press(d, barButton(d, "줄 서기"));

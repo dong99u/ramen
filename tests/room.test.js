@@ -188,7 +188,7 @@ const kindsOf = (watcher, id) =>
     .filter((event) => event.id === id && event.kind !== "refused")
     .map((event) => event.kind);
 
-test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹는 모습을 보고, 정원이 여섯이면 일곱 번째는 돌려보내거나 다음 공개 서버로 간다", async (t) => {
+test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹는 모습을 보고, 정원이 여섯이면 일곱 번째는 다른 방으로 보내지 않고 돌려보낸다", async (t) => {
   const cart = await openCart(t, { rules: six() });
   const guests = [];
   for (let n = 0; n < 6; n += 1)
@@ -272,8 +272,18 @@ test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹�
       );
   }
 
-  const seventh = await cart.enter({ name: "일곱째" });
-  assert.equal(seventh.room, "bambi-2", "코드 없이 온 손님은 빈 자리가 있는 다음 공개 서버로 간다");
+  assert.equal(guests[0].room, "bambi", "코드 없이 온 손님은 모두 공개 방에 있다");
+  for (const room of [undefined, "bambi-2", "bambi-3"]) {
+    const late = cart.dial({ name: "늦은 손님", room });
+    await late.until(() => late.closed !== null, "가득 찬 공개 방의 거절");
+    assert.deepEqual(
+      [late.welcome, late.errors, late.closed],
+      [null, ["full"], closeCodes.full],
+      (room ?? "코드 없이") + ": 가득 찬 공개 방은 옆에 방을 열지 않고 돌려보낸다",
+    );
+  }
+  const seventh = await cart.enter({ name: "일곱째", room: "next-door" });
+  assert.equal(seventh.room, "next-door", "초대 코드의 포장마차는 따로다");
   assert.equal(seventh.welcome.moved, false);
   assert.deepEqual(
     seventh.state.guests.map((entry) => entry.name),
@@ -298,7 +308,7 @@ test("여섯 손님이 한 포장마차에서 서로 앉고, 주문하고, 먹�
   guests[2].ws.close();
   await guests[0].event("left", guests[2].id);
   const eighth = await cart.enter({ name: "여덟째" });
-  assert.equal(eighth.room, guests[0].room, "자리가 나면 첫 번째 공개 방부터 채운다");
+  assert.equal(eighth.room, guests[0].room, "자리가 나면 공개 방이 다시 받는다");
   assert.equal((await eighth.sit(0)).stool, 2, "빈 의자는 떠난 손님의 자리뿐");
 });
 

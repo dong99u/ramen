@@ -185,6 +185,10 @@ select {
 #servers-open[aria-expanded="true"] {
   border-color: rgba(255, 178, 103, 0.7);
 }
+/* the public alley has no other cart to go to */
+#servers-open[hidden] {
+  display: none;
+}
 #servers-open:disabled {
   opacity: 0.5;
   cursor: default;
@@ -497,65 +501,12 @@ select {
   font-size: 12px;
   text-align: center;
 }
-/* 서버 고르기 on the start card: one row per cart, the picked one lit */
-.servers {
-  display: grid;
-  gap: 6px;
-}
-.server {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.05);
-  font-size: 14px;
-  cursor: pointer;
-}
-.server input {
-  position: absolute;
-  opacity: 0;
-  inset: 0;
-  margin: 0;
-  cursor: pointer;
-}
-.server b {
-  font-weight: 700;
-}
-.server span {
-  color: var(--ink-soft);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.server small {
-  font-size: 12px;
-  color: #ffd9ad;
-  white-space: nowrap;
-}
-.server:has(input:checked) {
-  border-color: var(--warm);
-  background: rgba(255, 178, 103, 0.16);
-}
-.server:has(input:focus-visible) {
-  outline: 2px solid var(--warm);
-  outline-offset: 2px;
-}
-.server.full {
-  opacity: 0.5;
-  cursor: default;
-}
-.server.full small {
-  color: var(--ink-soft);
-}
-.servers-note {
+/* the start card's line about the door: the invited cart, the guests in the alley, a full room */
+.door {
   color: #ffd9ad;
   font-size: 12px;
 }
-.servers-note:empty {
+.door:empty {
   display: none;
 }
 

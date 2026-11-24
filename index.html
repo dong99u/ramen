@@ -128,11 +128,7 @@
             <select id="aff-class" aria-label="반"></select>
           </div>
         </fieldset>
-        <fieldset class="field" id="servers-field">
-          <legend>서버 고르기</legend>
-          <div class="servers" id="servers" role="radiogroup" aria-label="서버"></div>
-          <small class="servers-note" id="servers-note" role="status"></small>
-        </fieldset>
+        <small class="door" id="door" role="status"></small>
         <button class="primary loading" id="enter" type="submit" disabled>
           <span id="enter-label">골목을 짓는 중…</span> <i data-i="arrow"></i>
         </button>
@@ -165,7 +161,7 @@
       </div>
 
       <section id="carts" role="dialog" aria-labelledby="carts-title" hidden>
-        <h2 id="carts-title">서버 고르기</h2>
+        <h2 id="carts-title">포장마차 고르기</h2>
         <ul id="carts-list"></ul>
         <button class="cart" id="carts-new" type="button" hidden></button>
         <div id="carts-confirm" hidden>

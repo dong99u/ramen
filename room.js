@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createAlley } from "./alley.js";
-import { PUBLIC_CARTS, PUBLIC_ROOT, bestCart, isCheckRoom, publicNumber } from "./shared/carts.js";
+import { PUBLIC_ROOM, isCheckRoom, roomFor } from "./shared/carts.js";
 import { createRegulars } from "./regulars.js";
 import {
   createRoom,
@@ -92,14 +92,19 @@ function take(bucket, burst, perSecond) {
   return true;
 }
 
-/** GET /carts: the public carts, how full each is, and the alley's weather. */
+/**
+ * GET /carts: how full the public room is (`world`), and the alley's weather.
+ * `carts` says the same as a list of one for a page loaded when there were three
+ * public rooms to pick from: it reads its start card from that list.
+ */
 export function answerCarts(rooms, response) {
+  const world = rooms.world();
   response.writeHead(200, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": "*",
   });
-  response.end(JSON.stringify({ carts: rooms.carts(), weather: rooms.weather() }));
+  response.end(JSON.stringify({ world, carts: [{ n: 1, code: PUBLIC_ROOM, ...world }], weather: rooms.weather() }));
 }
 
 const sameSecret = (given, secret) => {
@@ -271,8 +276,10 @@ export function attachRoom(server, options = {}) {
   /**
    * Carts that opened under a chain's overflow names before its first cart did
    * take their places in it. After a restart the guests come back in any order.
+   * The public room has no chain to take a place in.
    */
   function adopt(root) {
+    if (root === PUBLIC_ROOM) return;
     for (const hall of halls.values()) {
       const n = Number(/-(\d+)$/.exec(hall.code)?.[1]);
       if (!(n >= 2) || !standsAlone(hall) || overflowCode(root, n) !== hall.code)
@@ -285,36 +292,28 @@ export function attachRoom(server, options = {}) {
   /**
    * The cart a guest who asks for `code` comes into, opened if nobody is in it,
    * or null when it is full: nobody is sent on to another cart behind their back.
-   * A guest who names no cart gets the public cart `bestCart` would offer.
    */
   function pickHall(code) {
-    if (code === null) {
-      const best = bestCart(cartList());
-      return best ? pickHall(best.code) : null;
-    }
     const home = halls.get(code) ?? openCart(code);
     return hasRoom(home) ? home : null;
   }
 
-  /** Opens the cart of a code: a public one in its place of the public chain, a private one in the chain its name says. */
+  /** Opens the cart of a code: the public room by itself, a private one in the chain its name says. */
   function openCart(code) {
-    const n = publicNumber(code);
-    if (n) return openHall(code, true, PUBLIC_ROOT, n);
+    if (code === PUBLIC_ROOM) return openHall(code, true);
     const [root, place] = placeOf(code);
-    if (root === PUBLIC_ROOT || place === 1) return openHall(code, false, code, 1);
+    if (root === PUBLIC_ROOM || place === 1) return openHall(code, false);
     return openHall(code, false, root, place);
   }
 
-  /** The numbers of a cart that GET /carts and the start card show, for a cart nobody is in as well. */
-  function cartNumbers(code, n) {
-    const core = halls.get(code)?.core;
+  /** The numbers of the public room that GET /carts and the start card show, while nobody is in it as well. */
+  function worldNumbers() {
+    const core = halls.get(PUBLIC_ROOM)?.core;
     const rules = core?.rules ?? { ...defaultRules, ...config.rules };
     const seats = core?.stools.length ?? stoolSpots.length;
     const kept = core ? core.held.filter(Boolean).length : 0;
     const guests = core ? peopleIn(core) : 0;
     return {
-      n,
-      code,
       seated: core ? core.stools.filter((holder) => holder !== null).length + kept : 0,
       seats,
       waiting: core?.waiting.length ?? 0,
@@ -324,9 +323,6 @@ export function attachRoom(server, options = {}) {
     };
   }
 
-  /** 서버: the three public carts, in their order, whether anyone is in them or not. */
-  const cartList = () => PUBLIC_CARTS.map((code, i) => cartNumbers(code, i + 1));
-
   /** A guest of `home` could sit down in this cart at once: it has an open stool, and room for them if they are not in it yet. */
   const hasStool = (hall, home) =>
     openStools(hall.core) > 0 && (hall === home || hasRoom(hall));
@@ -334,7 +330,7 @@ export function attachRoom(server, options = {}) {
   const cartsOf = (root) =>
     [...chains.get(root).values()].sort((a, b) => a.n - b.n);
 
-  const isPublic = (hall) => hall.root === PUBLIC_ROOT && publicNumber(hall.code) === hall.n;
+  const isPublic = (hall) => hall.code === PUBLIC_ROOM;
 
   /**
    * What a cart is told about its own chain and the alley. `capacity` is what a
@@ -352,13 +348,11 @@ export function attachRoom(server, options = {}) {
       seated: core ? core.stools.filter((holder) => holder !== null).length : 0,
       waiting: core ? core.waiting.length + core.held.filter(Boolean).length : 0,
     });
-    // The public carts are always the same three, open or not, and a guest moves between them and opens none.
+    // The public room is one room: it has no chain to move along and opens no other cart.
     const open = isPublic(hall);
     return {
       cart: hall.n,
-      chain: open
-        ? PUBLIC_CARTS.map((code, i) => entry(i + 1, halls.get(code)?.core))
-        : carts.map(({ n, core }) => entry(n, core)),
+      chain: open ? [] : carts.map(({ n, core }) => entry(n, core)),
       capacity: Math.min(stools.length, rules.capacity),
       places: rules.capacity,
       ...(open ? { public: true } : null),
@@ -557,7 +551,7 @@ export function attachRoom(server, options = {}) {
     conn.seat = seat;
     settleIn(seat, { ...inputFor.hello(msg, id), ...(kept ? { kept } : null) }, {
       resumed: false,
-      moved: conn.code !== null && conn.code !== hall.code,
+      moved: conn.code !== hall.code,
     });
   }
 
@@ -610,14 +604,11 @@ export function attachRoom(server, options = {}) {
     if (wait > 0) return refuse("tooSoon", { wait });
     const here = seat.hall;
     const carts = cartsOf(here.root);
-    const named = isPublic(here) ? PUBLIC_CARTS[msg.cart - 1] : null;
     if (isPublic(here) && msg.open) return refuse("full");
-    const there = named
-      ? (halls.get(named) ?? openCart(named))
-      : msg.open
-        ? (carts.find((cart) => cart !== here && hasStool(cart, here)) ??
-          (hasStool(here, here) ? null : openNext(here.root, here.open)))
-        : carts.find((cart) => cart.n === msg.cart);
+    const there = msg.open
+      ? (carts.find((cart) => cart !== here && hasStool(cart, here)) ??
+        (hasStool(here, here) ? null : openNext(here.root, here.open)))
+      : carts.find((cart) => cart.n === msg.cart);
     if (msg.open && !there) return refuse("free");
     if (!there) return refuse("gone", { cart: msg.cart });
     if (there === here) return refuse("here", { cart: msg.cart });
@@ -882,9 +873,10 @@ export function attachRoom(server, options = {}) {
       return;
     }
     const wanted = url.searchParams.get("room") || null;
-    const code = wanted === null ? null : parseRoomCode(wanted);
-    if (wanted !== null && code === null)
+    const named = wanted === null ? null : parseRoomCode(wanted);
+    if (wanted !== null && named === null)
       return refuseUpgrade(socket, 400, "Bad Request");
+    const code = roomFor(named);
     const address = addressOf(request);
     if (
       conns.size >= config.maxSockets ||
@@ -963,7 +955,7 @@ export function attachRoom(server, options = {}) {
   server[attached] = wss;
   return Object.assign(wss, {
     shutdown,
-    carts: cartList,
+    world: worldNumbers,
     weather: () => config.rules?.sky ?? weather,
     festival: () => ({
       boards: alley.boards(),

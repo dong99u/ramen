@@ -18,8 +18,6 @@ export const AVATAR = {
   sitReach: 1.45,
 };
 
-export const DEFAULT_ROOM = "bambi";
-
 export function sanitize(name) {
   return name.replace(/\s/g, "_").replace(/[[\].:/]/g, "");
 }
