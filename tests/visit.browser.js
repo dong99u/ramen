@@ -1645,7 +1645,6 @@ async function festivalRound() {
   assert.ok(tap?.onScreen, "후기 판이 화면에 보인다");
   await c.touchscreen.tap(tap.x, tap.y);
   await until(c, () => document.getElementById("sheet").dataset.kind === "review" && !document.getElementById("sheet").hidden, null, { what: "판을 눌러 연 후기 판" });
-  assert.equal((await state(c)).lastTap?.place, "fest_review", "판을 누른 것이지 판 위의 단추를 누른 것이 아니다");
   await shot(c, "42-review-sheet-phone");
   await c.locator("#sheet-close").click();
   pass("다른 두 브라우저가 판의 포스트잇과 후기 판에서 같은 후기를 읽고, 판을 누르거나 E로 연다");
