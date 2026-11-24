@@ -207,16 +207,16 @@ function cart(rules = {}) {
   return { room, feed, join, me, refusal, log, now: () => now };
 }
 
-test("금붕어 시작: 수조 앞 1 m 안에 서 있어야 하고, 시작하면 그 자리에 쪼그려 앉아 모두의 스냅숏에 보이며, 20초에 한 판이다", () => {
+test("금붕어 시작: 수조 앞 1 m 안에 서 있어야 하고, 시작하면 그 자리에 쪼그려 앉아 모두의 스냅숏에 보이며, 판이 끝나고 3초 뒤에 다음 판이다", () => {
   const { feed, join, me, refusal, room } = cart();
-  assert.equal(defaultRules.goldfishGapMs, 20 * second);
+  assert.equal(defaultRules.goldfishRestMs, 3 * second);
   assert.deepEqual(places.goldfish[0], { x: use.at[0], z: use.at[2] });
   join("far", use.at[0] + 1.5, use.at[2]);
   assert.equal(refusal(feed({ type: "play", id: "far", kind: "goldfish" })), "far");
   join("near", use.at[0] + 0.6, use.at[2] + 0.3);
   const played = feed({ type: "play", id: "near", kind: "goldfish" }).find((event) => event.kind === "played");
   assert.equal(played.play, "goldfish");
-  assert.equal(played.next, played.t + defaultRules.goldfishGapMs, "다음 판을 시작할 수 있는 때");
+  assert.equal(room.guests.get("near").playAt.goldfish, played.t + GOLDFISH.roundMs + GOLDFISH.slackMs, "판이 이어지는 동안은 다음 판이 열리지 않는다");
   assert.deepEqual([me("near").x, me("near").z, me("near").scoop], [use.at[0], use.at[2], true], "수조 앞 그 자리에 쪼그려 앉는다");
   assert.equal(room.guests.get("near").scoopAt, played.t, "방은 판이 시작한 때를 안다");
   assert.equal("scoopAt" in me("near"), false, "시작한 때는 스냅숏에 없다");
@@ -224,12 +224,14 @@ test("금붕어 시작: 수조 앞 1 m 안에 서 있어야 하고, 시작하면
   feed({ type: "move", id: "near", x: use.at[0] + 2, z: use.at[2], yaw: 0, moving: true });
   assert.equal(me("near").scoop, undefined, "걸어가면 일어선다");
   assert.equal(room.guests.get("near").scoopAt, 0);
-  feed({ type: "move", id: "near", x: use.at[0], z: use.at[2], yaw: 0, moving: false }, 10 * second);
-  assert.equal(refusal(feed({ type: "play", id: "near", kind: "goldfish" })), null, "20초가 지나면 다시");
+  feed({ type: "move", id: "near", x: use.at[0], z: use.at[2], yaw: 0, moving: false });
+  const soon = feed({ type: "play", id: "near", kind: "goldfish" }, defaultRules.goldfishRestMs - 1).find((event) => event.kind === "refused");
+  assert.deepEqual([soon.reason, soon.wait], ["tooSoon", 1], "걸어가 끝난 판은 그때부터 3초를 쉰다");
+  assert.equal(refusal(feed({ type: "play", id: "near", kind: "goldfish" }, 1)), null, "3초가 지나면 다시");
 });
 
 test("금붕어 시작: 줄에 선 손님, 벤치에 앉은 손님, 의자에 앉은 손님은 시작하지 못한다", () => {
-  const { feed, join, refusal, room } = cart({ goldfishGapMs: 1000 });
+  const { feed, join, refusal, room } = cart({ goldfishRestMs: 1000 });
   join("sit", 0, 1.9);
   feed({ type: "act", id: "sit", action: "sit", stool: 0 });
   assert.equal(room.guests.get("sit").stool, 0);
@@ -252,10 +254,14 @@ test("금붕어 결과: 페이지가 보낸 결과는 받지 않는다. 방이 �
   assert.deepEqual([played.play, played.fish, played.score, played.only], ["goldfish_done", 5, 9, undefined]);
   assert.deepEqual([scooped.only, scooped.rank, scooped.caught.gold], ["me", 2, 1]);
   assert.equal(me("me").scoop, undefined, "결과가 들어오면 일어선다");
-  feed({ type: "play", id: "me", kind: "goldfish" }, 30 * second);
+  const again = feed({ type: "play", id: "me", kind: "goldfish" }, defaultRules.goldfishRestMs - 1).find((event) => event.kind === "refused");
+  assert.deepEqual([again.reason, again.wait], ["tooSoon", 1], "결과가 들어온 때부터 3초");
+  feed({ type: "play", id: "me", kind: "goldfish" }, 1);
   const quiet = feed({ type: "play", id: "me", kind: "goldfish_done", judged: true });
   assert.deepEqual(quiet.filter((event) => event.kind !== "refused"), [], "받지 않은 결과는 아무에게도 들리지 않는다");
   assert.equal(me("me").scoop, undefined);
+  const after = feed({ type: "play", id: "me", kind: "goldfish" }, defaultRules.goldfishRestMs - 1).find((event) => event.kind === "refused");
+  assert.deepEqual([after.reason, after.wait], ["tooSoon", 1], "세지 않은 판도 끝난 때부터 3초");
   assert.equal(plays.goldfish_done.auto, undefined);
 });
 
@@ -382,7 +388,7 @@ test("서버: 말이 안 되는 결과는 거절하고 손님을 일으키며 �
   assert.equal((await (await http("/festival")).json()).leaderboards.goldfish, undefined, "소속이 없으면 순위에 없다");
 });
 
-test("서버: 한 손님은 20초에 한 판이고, 그 한도는 주소가 아니라 손님마다 따로다", async (t) => {
+test("서버: 한 판이 끝나면 3초 뒤에 다음 판이고, 그 한도는 주소가 아니라 손님마다 따로다", async (t) => {
   const { guest, clock } = await openServer(t);
   const a = guest("gold-d");
   const b = guest("gold-d");
@@ -394,9 +400,9 @@ test("서버: 한 손님은 20초에 한 판이고, 그 한도는 주소가 아�
   await a.after(from, event("scooped"));
   const soon = await a.begin();
   assert.deepEqual([soon.event.kind, soon.event.reason], ["refused", "tooSoon"]);
-  assert.ok(soon.event.wait > 15 * second && soon.event.wait <= 20 * second);
-  clock.skew += 20 * second;
-  assert.equal((await a.begin()).event.kind, "played", "20초 뒤에는 다시");
+  assert.ok(soon.event.wait > 0 && soon.event.wait <= defaultRules.goldfishRestMs, String(soon.event.wait));
+  clock.skew += defaultRules.goldfishRestMs;
+  assert.equal((await a.begin()).event.kind, "played", "3초 뒤에는 다시");
   clock.skew += GOLDFISH.roundMs + GOLDFISH.slackMs + 1;
   const late = a.messages.length;
   a.send({ type: "goldfish", caught: { red: 1 }, ms: 30 * second });

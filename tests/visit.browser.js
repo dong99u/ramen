@@ -1821,7 +1821,7 @@ async function fireworksRound() {
 }
 
 /**
- * 금붕어 뜨기, on a server of its own whose rounds come every twelve seconds. A desktop guest with a
+ * 금붕어 뜨기, on a server of its own that rests eight seconds between rounds. A desktop guest with a
  * 소속 opens the booth from the bar, catches a fish with the mouse by following it under the scoop,
  * tears the paper by stirring, and reads the result card with the class's rank; the others see the
  * guest crouch at the tub, the catch over their head and the board on the booth. The phone opens the
@@ -1829,7 +1829,7 @@ async function fireworksRound() {
  * counts for the same class.
  */
 async function goldfishRound() {
-  const base = await startServer({ ...RULES, goldfishGapMs: 12000 }).address();
+  const base = await startServer({ ...RULES, goldfishRestMs: 8000 }).address();
   assert.ok(base, "금붕어 서버 주소를 읽지 못했다");
   const cart = "gold-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
@@ -4113,8 +4113,45 @@ try {
       { what: "둘째 모금에는 따는 소리가 없다" },
     );
 
-    // The phone's guest taps the machine from a few steps away, walks up to it and takes a can too.
+    // 하이파이브 with a can in the hand: A holds one, C's hands are free. Standing, the can is put away
+    // for the slap and is back in A's hand after it. D watches from the side, a little up the alley.
     await stand(a, -0.5, 9.2);
+    await stand(c, 0.3, 9.2);
+    await teleport(d, 1.2, 11.8);
+    await game(d, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(-0.1 - 1.2, 9.2 - 11.8) + 0.25);
+    await settle(d);
+    await pressOn(a, "body", c.guestId);
+    await focusOn(a, c.guestId);
+    assert.deepEqual((await promptOf(a)).labels, ["하이파이브"], "캔을 든 손님이 빈손인 손님을 보면 E는 하이파이브다");
+    await a.keyboard.press("KeyE");
+    await toastSays(a, "민지 님께 하이파이브를 청했어요.");
+    await until(c, () => !document.getElementById("ask").hidden, null, { what: "캔을 든 손님의 하이파이브 청" });
+    await c.locator("#ask-yes").tap();
+    for (const page of [a, c, d]) await heardPlay(page, "played", "highfive", a.guestId);
+    const slapping = (id) => {
+      const live = window.__game.state;
+      return live.actors.find((actor) => actor.id === id)?.layer === "highfive" && live.play.can?.[id]?.where === "away";
+    };
+    await Promise.all([
+      until(d, slapping, a.guestId, { what: "하이파이브 동안 캔은 손에 없다 (D)", timeout: 10000 }).then(() => shot(d, "21-highfive-with-can-desktop")),
+      until(c, slapping, a.guestId, { what: "하이파이브 동안 캔은 손에 없다 (C)", timeout: 10000 }),
+    ]);
+    for (const page of [a, c, d])
+      await until(
+        page,
+        (id) => window.__game.state.play.can?.[id]?.where === "hand" && !window.__game.state.actors.find((actor) => actor.id === id)?.layer,
+        a.guestId,
+        { what: `하이파이브가 끝나면 캔은 다시 손에 (${page.label})`, timeout: 10000 },
+      );
+    assert.equal(
+      await game(d, (id) => window.__game.state.guests.find((guest) => guest.id === id)?.hold, a.guestId),
+      "can",
+      "손뼉을 친 뒤에도 방은 캔을 든 손님으로 안다",
+    );
+    await stand(d, -1.5, 6.5);
+    pass("캔을 든 손님과 빈손인 손님의 하이파이브: E로 청하고 받으면 손뼉을 치는 동안 캔은 내려놓고, 끝나면 다시 손에 듦");
+
+    // The phone's guest taps the machine from a few steps away, walks up to it and takes a can too.
     await teleport(c, machine[0] + 1.7, machine[2]);
     await game(c, () => window.__game.game.director.faceAlong(-Math.PI / 2));
     await settle(c);
@@ -4123,7 +4160,7 @@ try {
     await everyoneSees("C도 캔을 듦", (id) => window.__game.state.guests.find((guest) => guest.id === id)?.hold === "can", c.guestId);
     await until(a, (id) => window.__game.state.play.can?.[id]?.where === "hand", c.guestId, { what: "C의 캔" });
 
-    // 건배: the ring shows it to a guest with a can; with a can in the hand a 하이파이브 is not offered.
+    // 건배: the ring shows it to a guest with a can, and between two cans the prompt offers it before 하이파이브.
     await stand(c, 0.6, 9.2);
     await pressOn(a, "body", c.guestId);
     await focusOn(a, c.guestId);
@@ -4131,11 +4168,10 @@ try {
     assert.deepEqual([cheersPrompt.labels, cheersPrompt.more], [["건배"], true], "캔을 든 두 손님 사이의 E는 건배이고, 휠에 더 있다");
     assert.deepEqual(
       (await openWheel(a, c.guestId)).buttons.map((button) => [button.label, button.off]),
-      [["하이파이브", true], ["건배", false]],
-      "캔을 든 손님의 휠: 하이파이브는 흐리고 건배가 있다",
+      [["하이파이브", false], ["건배", false]],
+      "캔을 든 손님의 휠: 하이파이브도 건배도 된다",
     );
-    await wheelDo(a, "하이파이브");
-    await toastSays(a, "캔을 든 손으로는 할 수 없어요.");
+    await closeWheel(a);
     await focusOn(a, c.guestId);
     await a.keyboard.press("KeyE");
     await toastSays(a, "민지 님께 건배를 청했어요.");

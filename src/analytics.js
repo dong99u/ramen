@@ -16,8 +16,11 @@
  *                  watched the bar and left for good is counted; `load_unfinished` is what
  *                  the next visit in the same browser finds, and alone sees a load the
  *                  phone killed without a word. Count leavers from one or the other, not both.
- *   refused       { action, reason, play?, page }  this guest tried something and was
- *                  told no: by the page before sending (`page`), or by the room
+ *   refused       { action, reason, play?, page, wait_s?, of?, held? }  this guest tried
+ *                  something and was told no: by the page before sending (`page`), or by
+ *                  the room. `wait_s` how long until it opens, in whole seconds, when the
+ *                  refusal said; `of` whose it was to change (me | them) and `held` what was
+ *                  in that hand, when it said
  *   request_ended  { play, role, answer }  a request of a kind that asks first, as the
  *                  `asker` or the `asked`: answer yes, or why not (no, expired, left, far…)
  *   played_on_me   { play, by, why? }  something done to this guest, by another `guest`
@@ -81,6 +84,9 @@ const fromRoom = {
       reason: event.reason,
       ...(event.play ? { play: event.play } : null),
       page: event.page === true,
+      ...(Number.isFinite(event.wait) ? { wait_s: Math.round(event.wait / 1000) } : null),
+      ...(event.of ? { of: event.of } : null),
+      ...(event.held ? { held: event.held } : null),
     },
   ],
   stood: (event, view) => [

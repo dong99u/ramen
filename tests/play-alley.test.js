@@ -197,8 +197,10 @@ test("골목의 조건: 누가, 어디서, 무엇을 들고, 어느 자리에, �
     ["자기 자신과", cheers, { actor: on("me", canned), target: on("me", canned) }, { reason: "target" }],
     ["연결이 끊긴 손님과", cheers, { actor: on("me", canned), target: on("you", { x: 1, gone: true, ...canned }) }, { reason: "away" }],
 
-    ["캔을 든 손으로 하이파이브", highfive, { actor: on("me", canned), target: on("you", { x: 1 }) }, { reason: "full", of: "me" }],
-    ["캔을 든 손님에게 하이파이브", highfive, { actor: me, target: on("you", { x: 1, ...canned }) }, { reason: "full", of: "them" }],
+    ["캔을 든 손으로도 하이파이브", highfive, { actor: on("me", canned), target: on("you", { x: 1 }) }, null],
+    ["캔을 든 손님에게도 하이파이브", highfive, { actor: me, target: on("you", { x: 1, ...canned }) }, null],
+    ["둘 다 캔을 들고", highfive, { actor: on("me", canned), target: on("you", { x: 1, ...canned }) }, null],
+    ["타코야키 배를 든 손님에게는 아니다", highfive, { actor: me, target: on("you", { x: 1, hold: "tako" }) }, { reason: "full", of: "them", held: "tako" }],
     ["둘 다 빈손", highfive, { actor: me, target: on("you", { x: 1 }) }, null],
     ["캔을 들고 멀리서: 먼 것이 먼저", highfive, { actor: on("me", canned), target: on("you", { x: 5 }) }, { reason: "far" }],
 
@@ -344,9 +346,6 @@ test("캔을 든 손님: 앉고, 주문하고, 먹고, 줄을 서고, 불려서 
   c.stand("da", 0, 10);
   c.stand("ra", 1, 10);
   c.can("da");
-  assert.deepEqual(c.play("da", "highfive", { target: "ra" }), [refusal(c, "da", "highfive", "full", { of: "me" })]);
-  assert.deepEqual(c.play("ra", "highfive", { target: "da" }), [refusal(c, "ra", "highfive", "full", { of: "them" })]);
-  assert.deepEqual(c.room.asks, []);
   assert.deepEqual(c.play("da", "clap"), [played(c, "da", "clap")], "감정 표현은 캔을 든 채로도 한다");
 
   const late = cart({ rules: { canMs: 5000 } });
@@ -357,24 +356,34 @@ test("캔을 든 손님: 앉고, 주문하고, 먹고, 줄을 서고, 불려서 
   late.play("ra", "can");
   late.put("ra", 1, 10);
   assert.deepEqual(
-    only(late.answer("ra", 1, true), "declined").map(({ why, of, only: to }) => [why, of, to]),
-    [["full", "them", "ra"], ["full", "them", "da"]],
-    "청을 받은 뒤 캔을 뽑았으면 받겠다고 해도 되지 않는다: 캔을 든 쪽은 청받은 손님이다",
-  );
-  late.wait(5000);
-  late.play("da", "highfive", { target: "ra" }, minute);
-  late.put("da", vending.x, vending.z);
-  late.play("da", "can");
-  late.put("da", 1, 10);
-  assert.deepEqual(
-    only(late.answer("ra", 2, true), "declined").map(({ why, of, only: to }) => [why, of, to]),
-    [["full", "me", "ra"], ["full", "me", "da"]],
-    "청한 손님이 그사이 캔을 뽑았으면 캔을 든 쪽은 청한 손님이다",
+    late.answer("ra", 1, true),
+    [played(late, "da", "highfive", { to: "ra" })],
+    "청을 받은 뒤 캔을 뽑았어도 받으면 손뼉을 친다: 캔은 그동안 내려놓는다",
   );
 
   c.feed({ type: "leave", id: "da" });
   c.stand("da", 0, 10);
   assert.equal("hold" in c.guest("da"), false, "나갔다 들어온 손님(포장마차를 옮긴 손님)은 빈손이다");
+});
+
+test("하이파이브: 캔을 든 손님과 빈손인 손님이 청하고 받으면 손뼉을 치고, 캔은 그대로 손에 남는다", () => {
+  const c = cart();
+  c.stand("da", 0, 10);
+  c.stand("ra", 1, 10);
+  c.can("da");
+  assert.deepEqual(
+    c.play("da", "highfive", { target: "ra" }),
+    toBoth(c, "requested", { play: "highfive", from: "da", to: "ra", n: 1 }, { until: c.now + defaultRules.askMs }),
+    "캔을 든 손님이 빈손인 손님에게 청한다",
+  );
+  assert.deepEqual(c.answer("ra", 1, true, second), [played(c, "da", "highfive", { to: "ra" })]);
+  assert.equal(c.guest("da").hold, "can", "손뼉을 친 뒤에도 캔은 손에 있다");
+  assert.deepEqual(
+    c.play("ra", "highfive", { target: "da" }, 3 * second),
+    toBoth(c, "requested", { play: "highfive", from: "ra", to: "da", n: 2 }, { until: c.now + defaultRules.askMs }),
+    "빈손인 손님도 캔을 든 손님에게 청한다",
+  );
+  assert.deepEqual(c.answer("da", 2, true), [played(c, "ra", "highfive", { to: "da" })]);
 });
 
 test("건배: 캔을 든 두 손님이 청하고 받으면 포장마차 모두가 듣고, 되받아 청하면 그것이 받는 것이다", () => {
@@ -874,9 +883,10 @@ test("예전 화면: 모르는 종류와 모르는 칸을 받아도 제 할 일�
   );
   assert.deepEqual(
     c.play("old", "highfive", { target: "new" }),
-    [refusal(c, "old", "highfive", "full", { of: "them" })],
-    "예전 화면이 캔을 든 손님에게 청한 하이파이브는 까닭과 함께 거절된다",
+    toBoth(c, "requested", { play: "highfive", from: "old", to: "new", n: 1 }, { until: c.now + defaultRules.askMs }),
+    "예전 화면도 캔을 든 손님에게 하이파이브를 청한다",
   );
+  c.answer("new", 1, false);
   c.put("new", benchA.x, benchA.z);
   c.play("new", "bench", { pick: 0 });
   assert.deepEqual(Object.keys(c.guest("new")), [...known, "hold", "bench"]);

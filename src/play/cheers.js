@@ -15,7 +15,8 @@ export const TOAST = { gap: 0.76, swivel: 0.52 };
 
 /**
  * 건배: asked of a picked guest, done by both once they say yes. Both hold a
- * can; the wheel and the prompt over a guest show it only to a guest who holds one.
+ * can; the wheel and the prompt over a guest show it only to a guest who holds
+ * one, and when it can be done the prompt offers it before 하이파이브 (`lead`).
  */
 export default {
   kind: "cheers",
@@ -27,6 +28,7 @@ export default {
   clips: { guest: ["cheers", "cheers_seated"] },
   seconds: clip.duration,
   shown: (view) => view.me?.hold === "can",
+  lead: true,
   available: (view, target) => allowed("cheers", view, target),
   stage(ctx, event) {
     const pair = [event.id, event.to];

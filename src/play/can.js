@@ -14,6 +14,12 @@ const USES = ["drink", "drink_seated", "cheers", "cheers_seated"];
  * bowl (steal.js). While one plays, the can stands on the counter.
  */
 const FEEDS = ["eat", "sip"];
+/**
+ * The clips of the arm whose right hand must be empty, a slap of 하이파이브:
+ * while one plays, the can is put down as for busy hands, and is back in the
+ * hand after it.
+ */
+const EMPTIES = ["highfive"];
 /** Half the can's height: its origin is at its middle. */
 const HALF = 0.052;
 
@@ -43,13 +49,15 @@ const tilt = new THREE.Quaternion();
 /**
  * Where the can a guest holds is drawn: "tray" (it has dropped, the hand has
  * not taken it), "air" (on its way to the hand), "counter" (stood beside the
- * bowl), "away" (put away while both hands are busy) or "hand".
+ * bowl), "away" (put away while the hands are busy) or "hand".
  *
  * since     seconds since it came out of the machine (Infinity for a can that was there before)
  * seated    the guest sits on a stool
  * eating    the right hand has food in it: a mouthful, or a topping taken off the neighbour's bowl
  * own       the guest's own body is not drawn (the seat is seen through their eyes)
- * busy      a clip of the whole body needs both hands (a stroke of the cat)
+ * busy      the hands are needed: a clip of the whole body needs both (a stroke
+ *           of the cat), or an arm's clip needs the right hand empty (a high
+ *           five). On a stool the can stands on the counter meanwhile.
  * using     a sip or a 건배 is on: the guest who sees no arm of theirs still
  *           sees their can go up to the lips, and across to the neighbour's
  */
@@ -57,7 +65,7 @@ export function canPlace({ since, seated, eating, own, busy, using = false }) {
   if (since < VEND.lands) return "away";
   if (since < VEND.leaves) return "tray";
   if (since < VEND.held) return "air";
-  if (busy) return "away";
+  if (busy) return seated ? "counter" : "away";
   if (seated && (eating || (own && !using))) return "counter";
   return own && !seated ? "away" : "hand";
 }
@@ -133,7 +141,7 @@ function mount(ctx) {
           seated,
           eating: actor.eating || FEEDS.includes(actor.animator.state.shot),
           own: !actor.rig.model.visible,
-          busy: actor.handsBusy,
+          busy: actor.handsBusy || EMPTIES.includes(actor.animator.state.layer),
           using: USES.includes(actor.animator.state.layer),
         });
         can.where = where;

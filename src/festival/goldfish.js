@@ -209,7 +209,7 @@ export function createGoldfish({ scene, hud, me, client, play, serverNow, sound 
     paceAgain();
   }
 
-  /** The 한 판 더 button waits out the room's gap between rounds, counting down. */
+  /** The 한 판 더 button waits out the room's rest after a round, counting down. */
   function paceAgain() {
     clearTimeout(open?.paceTimer);
     if (!open?.again) return;
@@ -278,10 +278,7 @@ export function createGoldfish({ scene, hud, me, client, play, serverNow, sound 
     if (!open) return;
     const mine = event.id === client()?.id;
     if (!mine) return;
-    if (event.kind === "played" && event.play === "goldfish") {
-      open.next = event.next ?? 0;
-      if (open.phase === "wait") run();
-    }
+    if (event.kind === "played" && event.play === "goldfish" && open.phase === "wait") run();
     if (event.kind === "refused" && event.play === "goldfish") {
       if (event.wait > 0) open.next = event.t + event.wait;
       if (open.phase === "wait") {
@@ -292,12 +289,15 @@ export function createGoldfish({ scene, hud, me, client, play, serverNow, sound 
         hud.toast(why);
       }
     }
+    // The room's answer to the catch is when its round ended, counted or not: the next opens its rest after that.
     if (event.kind === "scooped" && open.result) {
       Object.assign(open.result, { waiting: false, rank: event.rank ?? null });
+      open.next = event.t + (client()?.rules?.goldfishRestMs ?? 0);
       drawResult();
     }
     if (event.kind === "refused" && event.action === "goldfish" && open.result) {
       Object.assign(open.result, { waiting: false, uncounted: UNCOUNTED[event.reason] ?? UNCOUNTED.noRound });
+      open.next = event.t + (client()?.rules?.goldfishRestMs ?? 0);
       drawResult();
     }
   }

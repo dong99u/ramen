@@ -448,6 +448,7 @@ export const publicRules = ({
   canMs,
   catMs,
   cat,
+  goldfishRestMs,
 }) => ({
   cookMs,
   serveMs,
@@ -465,6 +466,7 @@ export const publicRules = ({
   canMs,
   catMs,
   cat,
+  goldfishRestMs,
 });
 
 export const toClient = {

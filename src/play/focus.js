@@ -117,7 +117,7 @@ export function interactables({ view, stools = [], wait = null, guests = [] }) {
   for (const { guest, at } of guests) {
     const choices = offers("guest", view, guest);
     if (!choices.length) continue;
-    const first = choices.find((offer) => !offer.off) ?? choices[0];
+    const first = choices.find((offer) => offer.lead && !offer.off) ?? choices.find((offer) => !offer.off) ?? choices[0];
     list.push({
       id: `guest:${guest.id}`,
       type: "guest",
