@@ -1,5 +1,7 @@
 import { Color, Matrix3, Vector3, Vector4 } from "three";
 import {
+  SNOW_OPEN,
+  SNOW_PARS,
   defineSurface,
   geometryBox,
   luminance,
@@ -121,7 +123,7 @@ roughnessFactor = mix( roughnessFactor, 0.92, bmDust );
 });
 
 const IRON = defineSurface("metal-iron", {
-  pars: PARS,
+  pars: PARS + SNOW_PARS,
   albedo: /* glsl */ `
 vec3 bmMot = bmF( vBmOPos.xy * 30.0 + vBmOPos.z * 23.0 );
 vec2 bmPitP = vBmOPos.zy * 240.0 + vBmOPos.x * 190.0;
@@ -130,13 +132,15 @@ float bmPitFade = 1.0 - smoothstep( 0.25, 0.9, max( length( dFdx( bmPitP ) ), le
 float bmRust = smoothstep( 0.70, 0.84, bmMot.g * 0.6 + bmPit.r * 0.4 + uMetalB.x * 0.3 ) * step( 0.001, uMetalB.x );
 diffuseColor.rgb *= 0.8 + bmMot.r * 0.4;
 diffuseColor.rgb = mix( diffuseColor.rgb, uPatina * ( 0.6 + bmPit.g ), bmRust * 0.8 );
-`,
+` + SNOW_OPEN,
   surface: /* glsl */ `
 roughnessFactor = clamp( roughnessFactor + ( bmMot.b - 0.5 ) * 0.3 + bmRust * 0.3, 0.22, 1.0 );
 metalnessFactor = mix( metalnessFactor, 0.1, bmRust );
 float bmUpright = 1.0 - smoothstep( 0.4, 0.75, abs( normalize( cross( dFdx( vBmWPos ), dFdy( vBmWPos ) ) ).y ) );
 float bmRunW = mix( bmF( vBmWPos.xz * 2.3 ).g, bmF( vec2( ( vBmWPos.x + vBmWPos.z ) * 38.0, vBmWPos.y * 1.5 ) ).r, bmUpright );
 roughnessFactor = mix( roughnessFactor, 0.14, bmWet * uMetalA.w * ( 1.0 - bmCover( vBmWPos.xz ) ) * smoothstep( 0.4, 0.7, bmRunW ) );
+metalnessFactor = mix( metalnessFactor, 0.0, bmSnowW );
+roughnessFactor = mix( roughnessFactor, 0.92, bmSnowW );
 `,
   normal: /* glsl */ `
 #if BM_Q > 0
