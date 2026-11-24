@@ -51,13 +51,14 @@ kit.FONTS["jp"] = font("ヒラギノ角ゴシック W7.ttc")
 
 # ---------------------------------------------------------------- layout (world metres, +Z toward the alley)
 
-TAKO = {"at": (-3.85, 3.12), "half": (0.77, 0.37)}             # stall centre and collider half sizes, facing +Z
+TAKO = {"at": (-3.18, 3.65), "half": (0.77, 0.37), "yaw": math.pi / 2}  # facing across the road from the left
 GOLD = {"wall": -2.6, "z": 16.95, "depth": 0.78, "half": 0.6}  # booth against the left wall of the run, facing +X
 HOKORA = {"wall": 5.0, "z": 2.2, "depth": 0.6, "half": 0.32}   # shrine in front of the right pocket's door, facing -X
 EMA = {"at": (3.6, 2.85), "half": (0.55, 0.12)}                # free-standing rack facing +Z
 BOARD = {"x": -2.85, "z": 1.972, "half": 0.2, "y": (0.85, 1.6)}  # cork board centred on the cart's left front post
 
 GRIDDLE = {"cols": 8, "rows": 4, "pitch": 0.052, "top": 0.99, "centre": (0.05, 0.12)}  # in the stall's frame
+SAUCE = (-0.48, 0.966, -0.14)  # centre of the sauce surface in the stall's frame
 EMPTY_WELLS = {(0, 7), (1, 6), (3, 0), (2, 7), (0, 6)}
 TUB = {"u": 0.49, "w": (0.17, 0.65), "water": 0.39}             # in the booth's frame
 EMA_ROWS = (1.5, 1.2)
@@ -263,10 +264,17 @@ def flag(mb, body, h=2.35, wd=0.38, ln=1.15, cloth="cloth_white", ink="cloth_ink
 
 # ---------------------------------------------------------------- the takoyaki stall
 
+def tako_at(u, y, w):
+    x, z = TAKO["at"]
+    yaw = TAKO["yaw"]
+    return [round(x + u * math.cos(yaw) + w * math.sin(yaw), 3),
+            y, round(z - u * math.sin(yaw) + w * math.cos(yaw), 3)]
+
+
 def takoyaki(coll):
     mb = MB("takoyaki_stall")
     cx, cz = TAKO["at"]
-    mb.push(frame((cx, 0, cz), (0, 0, 1)))
+    mb.push(kit.yaw_frame((cx, 0, cz), TAKO["yaw"]))
     hu, hw = 0.7, 0.3
     # Cabinet: plank sides and front, an open back with a shelf, a dark kick board.
     plank_panel(mb, -hu, hu, 0.06, 0.86, hw - 0.025, hw, M["wood_cart"])
@@ -294,15 +302,16 @@ def takoyaki(coll):
         a = -hu - 0.12 + i * (2 * hu + 0.24) / 9
         b = a + (2 * hu + 0.24) / 9
         cloth_panel(mb, a, b, front[1] - 0.14, front[1], front[0], M["cloth_red" if i % 2 == 0 else "cloth_white"], wave=0.004, seed=i, nu=1, nv=1)
-    # The noren: four red panels, one character each.
+    # Keep the noren above the vendor's face when seen from the street.
     rod_y, rod_w = front_y - 0.12, hw + 0.21
+    noren_drop = 0.22
     mb.tube([(-hu - 0.04, rod_y, rod_w), (hu + 0.04, rod_y, rod_w)], 0.01, M["wood_trim"], seg=6)
     body = "たこ焼き"
     step = 2 * hu / len(body)
     for i, ch in enumerate(body):
         a, b = -hu + i * step + 0.012, -hu + (i + 1) * step - 0.012
-        cloth_panel(mb, a, b, rod_y - 0.44, rod_y, rod_w, M["cloth_red"], seed=i)
-        text(mb, ch, M["cloth_ink_white"], ((a + b) / 2, rod_y - 0.2, rod_w + 0.014), 0.2, font="jp", maxw=(b - a) * 0.78)
+        cloth_panel(mb, a, b, rod_y - noren_drop, rod_y, rod_w, M["cloth_red"], seed=i)
+        text(mb, ch, M["cloth_ink_white"], ((a + b) / 2, rod_y - noren_drop / 2, rod_w + 0.014), 0.14, font="jp", maxw=(b - a) * 0.78)
     for i in range(4):
         P.drip(mb, (-0.6 + i * 0.4, front[1] - 0.14, front[0]))
     # The griddle: a cast-iron plate of round wells on a burner, most of them holding a ball.
@@ -346,21 +355,23 @@ def takoyaki(coll):
         mb.pop()
     for (u, w, key) in ((-0.28, 0.0, "p_brown"), (-0.22, 0.06, "p_yellow")):
         mb.lathe([(0.0, 0.9), (0.03, 0.9), (0.03, 1.06), (0.018, 1.1), (0.006, 1.13), (0.0, 1.135)], M[key], seg=10, origin=(u, 0, w))
-    mb.lathe([(0.0, 0.9), (0.06, 0.9), (0.06, 0.97), (0.055, 0.975), (0.0, 0.975)], M["steel"], seg=12, origin=(-0.48, 0, -0.14))
-    mb.lathe([(0.052, 0.966), (0.0, 0.966)], M["sauce"], seg=12, origin=(-0.48, 0, -0.14))
-    mb.tube([(-0.48, 0.96, -0.14), (-0.45, 1.06, -0.1)], 0.005, M["wood_pale"], seg=4)
+    su, sy, sw = SAUCE
+    mb.lathe([(0.0, 0.9), (0.06, 0.9), (0.06, 0.97), (0.055, 0.975), (0.0, 0.975)], M["steel"], seg=12, origin=(su, 0, sw))
+    mb.lathe([(0.052, sy), (0.0, sy)], M["sauce"], seg=12, origin=(su, 0, sw))
+    mb.tube([(su, 0.96, sw), (-0.45, 1.06, -0.1)], 0.005, M["wood_pale"], seg=4)
     # A red lantern at the right side of the awning.
     P.lantern(mb, hu + 0.06, front_y - 0.02, 0.18, "takoyaki", "red", size=0.72, glow=2.0, hang=0.1)
+    P.light(mb, "takoyaki_counter", (0, 2.1, 0.76), (1.0, 0.78, 0.55), intensity=2.2, reach=3.2)
     mb.pop()
     mb.build(coll, colour)
-    collider(coll, "takoyaki", (cx - TAKO["half"][0], 0, cz - TAKO["half"][1]), (cx + TAKO["half"][0], 2.35, cz + TAKO["half"][1]))
+    hu, hw = TAKO["half"]
+    collider(coll, "takoyaki", (cx - hu, 0, cz - hw), (cx + hu, 2.35, cz + hw), yaw=TAKO["yaw"])
 
 
 def griddle_wells():
-    cx, cz = TAKO["at"]
     gu, gw = GRIDDLE["centre"]
     p, cols, rows = GRIDDLE["pitch"], GRIDDLE["cols"], GRIDDLE["rows"]
-    return [[round(cx + gu + (c - (cols - 1) / 2) * p, 3), GRIDDLE["top"], round(cz + gw + (r - (rows - 1) / 2) * p, 3)]
+    return [tako_at(gu + (c - (cols - 1) / 2) * p, GRIDDLE["top"], gw + (r - (rows - 1) / 2) * p)
             for r in range(rows) for c in range(cols)]
 
 
@@ -745,7 +756,8 @@ def spot(x, z, yaw):
 
 def anchors():
     """world.festival as the game reads it, from the same numbers the meshes are built from."""
-    tx, tz = TAKO["at"]
+    vendor_x, _, vendor_z = tako_at(GRIDDLE["centre"][0], 0, -TAKO["half"][1] - 0.33)
+    customer_x, _, customer_z = tako_at(0, 0, TAKO["half"][1] + 0.56)
     gu, gw = GRIDDLE["centre"]
     tu, (tw0, tw1), water = TUB["u"], TUB["w"], TUB["water"]
     gx0 = GOLD["wall"]
@@ -756,10 +768,10 @@ def anchors():
         "takoyaki": {
             "node": "takoyaki",
             "collider": "col_takoyaki",
-            "vendor": spot(tx + gu, tz - TAKO["half"][1] - 0.33, 0.0),
-            "customer": spot(tx, tz + TAKO["half"][1] + 0.56, math.pi),
+            "vendor": spot(vendor_x, vendor_z, TAKO["yaw"]),
+            "customer": spot(customer_x, customer_z, TAKO["yaw"] - math.pi),
             "griddle": {
-                "at": [round(tx + gu, 3), GRIDDLE["top"], round(tz + gw, 3)],
+                "at": tako_at(gu, GRIDDLE["top"], gw),
                 "rows": GRIDDLE["rows"],
                 "cols": GRIDDLE["cols"],
                 "pitch": GRIDDLE["pitch"],
@@ -767,9 +779,10 @@ def anchors():
                 "wells": griddle_wells(),
                 "empty": sorted(r * GRIDDLE["cols"] + c for r, c in EMPTY_WELLS),
             },
-            "trays": [round(tx - 0.5, 3), round(0.9 + 7 * 0.011, 3), round(tz + 0.12, 3)],
+            "trays": tako_at(-0.5, round(0.9 + 7 * 0.011, 3), 0.12),
+            "sauce": tako_at(*SAUCE),
             "light": "light_takoyaki",
-            "note": "A yatai in the left pocket in front of the corner shop's shutter, facing +Z. \u0060griddle.at\u0060 is the middle of the cast-iron plate's top. \u0060wells\u0060 are the centres of its round wells at the plate's top, row by row from the vendor's side, each row left to right as the vendor sees it; the model sets a ball 0.003 m above each one except the wells listed in \u0060empty\u0060 (indices into \u0060wells\u0060). \u0060trays\u0060 is the top of the stack of boat trays to the vendor's left of the griddle. The vendor stands behind the counter facing the alley mouth, the customer in front of it facing the stall.",
+            "note": "A yatai on the left facing +X directly across the road, at right angles to the ramen cart. \u0060griddle.at\u0060 is the middle of the cast-iron plate's top. \u0060wells\u0060 are the centres of its round wells at the plate's top, row by row from the vendor's side, each row left to right as the vendor sees it; the model sets a ball 0.003 m above each one except the wells listed in \u0060empty\u0060 (indices into \u0060wells\u0060). \u0060trays\u0060 is the top of the stack of boat trays to the vendor's left of the griddle, and \u0060sauce\u0060 is the centre of the surface in the sauce pot. The vendor faces the road from behind the counter and the customer faces the stall from the road.",
         },
         "goldfish": {
             "node": "goldfish",
@@ -865,7 +878,7 @@ def write_contract(festival):
     places = [festival[k] for k in ("takoyaki", "goldfish", "shrine", "ema", "reviewBoard", "shooting")]
     doc["nodes"]["festival"] = {
         "required": [p["node"] for p in places] + [p["collider"] for p in places] + [p["light"] for p in places if "light" in p]
-        + [p["node"] for p in festival["shooting"]["prizes"]],
+        + ["light_takoyaki_counter"] + [p["node"] for p in festival["shooting"]["prizes"]],
         "notes": {
             "place": "Each place of world.festival is an empty on the ground at the place, parenting its meshes: one per wood grain (_grain_x, _grain_y) and one for everything else. Hide or highlight a place through it.",
             "prizes": "Each prize of world.festival.shooting is an empty prize_NN at the middle of its base, parenting one mesh. The page tips and drops a prize by moving its empty.",
@@ -873,7 +886,7 @@ def write_contract(festival):
         },
         "prefixes": {
             "col_": "Same as alley.",
-            "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
+            "light_": "Same as alley: the takoyaki stall's red lantern and counter light, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
             "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof.",
         },
     }

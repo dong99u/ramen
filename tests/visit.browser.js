@@ -2038,7 +2038,7 @@ async function takoyakiRound() {
     await game(b, (yaw) => window.__game.game.director.faceAlong(yaw), Math.atan2(customer.at[0] - from[0], customer.at[2] - 0.4 - from[1]) + 0.35);
     await settle(b);
   };
-  await everyoneSees("철판 앞의 가게 사람", () => window.__game.state.play.takoyaki?.vendor?.clip === "plate");
+  await everyoneSees("도로를 바라보고 서 있는 가게 사람", () => window.__game.state.play.takoyaki?.vendor?.clip === "idle");
 
   await stand(a, customer.at[0], customer.at[2]);
   await barStatus(a, "타코야키 포장마차예요.");

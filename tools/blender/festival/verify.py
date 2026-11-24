@@ -143,6 +143,11 @@ def check(street, nodes):
     g = tako["griddle"]
     stand("takoyaki vendor", tako["vendor"], g["at"])
     stand("takoyaki customer", tako["customer"], g["at"])
+    eye = Vector((-0.6, 1.65, 3.65))
+    vendor_x, _, vendor_z = tako["vendor"]["at"]
+    head = Vector((vendor_x, 1.62, vendor_z))
+    sight = street.ray(eye, head - eye)
+    say(sight is None or (sight - eye).length >= (head - eye).length, "the vendor's face is visible from the road below the noren")
     tub = gold["tub"]
     tub_mid = ((tub["minX"] + tub["maxX"]) / 2, tub["y"], (tub["minZ"] + tub["maxZ"]) / 2)
     stand("goldfish use", gold["use"], tub_mid)

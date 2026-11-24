@@ -247,25 +247,25 @@
         "collider": "col_takoyaki",
         "vendor": {
           "at": [
-            -3.8,
+            -3.88,
             0,
-            2.42
+            3.6
           ],
-          "yaw": 0.0
+          "yaw": 1.5708
         },
         "customer": {
           "at": [
-            -3.85,
+            -2.25,
             0,
-            4.05
+            3.65
           ],
-          "yaw": 3.1416
+          "yaw": -1.5708
         },
         "griddle": {
           "at": [
-            -3.8,
+            -3.06,
             0.99,
-            3.24
+            3.6
           ],
           "rows": 4,
           "cols": 8,
@@ -273,164 +273,164 @@
           "wellRadius": 0.0208,
           "wells": [
             [
-              -3.982,
+              -3.138,
               0.99,
-              3.162
+              3.782
             ],
             [
-              -3.93,
+              -3.138,
               0.99,
-              3.162
+              3.73
             ],
             [
-              -3.878,
+              -3.138,
               0.99,
-              3.162
+              3.678
             ],
             [
-              -3.826,
+              -3.138,
               0.99,
-              3.162
+              3.626
             ],
             [
-              -3.774,
+              -3.138,
               0.99,
-              3.162
+              3.574
             ],
             [
-              -3.722,
+              -3.138,
               0.99,
-              3.162
+              3.522
             ],
             [
-              -3.67,
+              -3.138,
               0.99,
-              3.162
+              3.47
             ],
             [
-              -3.618,
+              -3.138,
               0.99,
-              3.162
+              3.418
             ],
             [
-              -3.982,
+              -3.086,
               0.99,
-              3.214
+              3.782
             ],
             [
-              -3.93,
+              -3.086,
               0.99,
-              3.214
+              3.73
             ],
             [
-              -3.878,
+              -3.086,
               0.99,
-              3.214
+              3.678
             ],
             [
-              -3.826,
+              -3.086,
               0.99,
-              3.214
+              3.626
             ],
             [
-              -3.774,
+              -3.086,
               0.99,
-              3.214
+              3.574
             ],
             [
-              -3.722,
+              -3.086,
               0.99,
-              3.214
+              3.522
             ],
             [
-              -3.67,
+              -3.086,
               0.99,
-              3.214
+              3.47
             ],
             [
-              -3.618,
+              -3.086,
               0.99,
-              3.214
+              3.418
             ],
             [
-              -3.982,
+              -3.034,
               0.99,
-              3.266
+              3.782
             ],
             [
-              -3.93,
+              -3.034,
               0.99,
-              3.266
+              3.73
             ],
             [
-              -3.878,
+              -3.034,
               0.99,
-              3.266
+              3.678
             ],
             [
-              -3.826,
+              -3.034,
               0.99,
-              3.266
+              3.626
             ],
             [
-              -3.774,
+              -3.034,
               0.99,
-              3.266
+              3.574
             ],
             [
-              -3.722,
+              -3.034,
               0.99,
-              3.266
+              3.522
             ],
             [
-              -3.67,
+              -3.034,
               0.99,
-              3.266
+              3.47
             ],
             [
-              -3.618,
+              -3.034,
               0.99,
-              3.266
+              3.418
             ],
             [
-              -3.982,
+              -2.982,
               0.99,
-              3.318
+              3.782
             ],
             [
-              -3.93,
+              -2.982,
               0.99,
-              3.318
+              3.73
             ],
             [
-              -3.878,
+              -2.982,
               0.99,
-              3.318
+              3.678
             ],
             [
-              -3.826,
+              -2.982,
               0.99,
-              3.318
+              3.626
             ],
             [
-              -3.774,
+              -2.982,
               0.99,
-              3.318
+              3.574
             ],
             [
-              -3.722,
+              -2.982,
               0.99,
-              3.318
+              3.522
             ],
             [
-              -3.67,
+              -2.982,
               0.99,
-              3.318
+              3.47
             ],
             [
-              -3.618,
+              -2.982,
               0.99,
-              3.318
+              3.418
             ]
           ],
           "empty": [
@@ -442,12 +442,17 @@
           ]
         },
         "trays": [
-          -4.35,
+          -3.06,
           0.977,
-          3.24
+          4.15
+        ],
+        "sauce": [
+          -3.32,
+          0.966,
+          4.13
         ],
         "light": "light_takoyaki",
-        "note": "A yatai in the left pocket in front of the corner shop's shutter, facing +Z. `griddle.at` is the middle of the cast-iron plate's top. `wells` are the centres of its round wells at the plate's top, row by row from the vendor's side, each row left to right as the vendor sees it; the model sets a ball 0.003 m above each one except the wells listed in `empty` (indices into `wells`). `trays` is the top of the stack of boat trays to the vendor's left of the griddle. The vendor stands behind the counter facing the alley mouth, the customer in front of it facing the stall."
+        "note": "A yatai on the left facing +X directly across the road, at right angles to the ramen cart. `griddle.at` is the middle of the cast-iron plate's top. `wells` are the centres of its round wells at the plate's top, row by row from the vendor's side, each row left to right as the vendor sees it; the model sets a ball 0.003 m above each one except the wells listed in `empty` (indices into `wells`). `trays` is the top of the stack of boat trays to the vendor's left of the griddle, and `sauce` is the centre of the surface in the sauce pot. The vendor faces the road from behind the counter and the customer faces the stall from the road."
       },
       "goldfish": {
         "node": "goldfish",
@@ -1130,6 +1135,7 @@
         "light_goldfish",
         "light_shrine",
         "light_shooting",
+        "light_takoyaki_counter",
         "prize_00",
         "prize_01",
         "prize_02",
@@ -1150,7 +1156,7 @@
       },
       "prefixes": {
         "col_": "Same as alley.",
-        "light_": "Same as alley: the takoyaki stall's red lantern, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
+        "light_": "Same as alley: the takoyaki stall's red lantern and counter light, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
         "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof."
       }
     }

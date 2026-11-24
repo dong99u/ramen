@@ -24,15 +24,15 @@ const FEEDS = ["eat", "sip"];
 /**
  * The vendor: a young cook in a headband, guest_b's body (read after the
  * guest is in the alley, like any body nobody wears yet) moving with the
- * owner's clips. He turns the balls all the while with the pick (the owner's
- * `plate`, looping, slowly) and faster while a tray is his. `serve` hands it
- * over: at `serve.lands` seconds the tray leaves his hands.
+ * owner's clips. He faces the street while waiting and turns the balls
+ * with the pick while cooking an order. At `serve.lands` seconds the tray
+ * leaves his hands.
  */
 export const VENDOR = {
   body: "b",
   scarf: "#c0563f",
   /** The owner's clips he plays, as the animator takes them: `plate` loops for him. */
-  clips: { plate: { loop: true }, serve: { loop: false }, greet: { loop: false } },
+  clips: { idle: { loop: true }, plate: { loop: true }, serve: { loop: false }, greet: { loop: false } },
   /** Seconds after the round is mounted before his own body is read, so it does not crowd the first steps. */
   readAfter: 4,
   idleRate: 0.7,
@@ -73,7 +73,7 @@ export const BALL = {
 };
 
 /** The griddle: a ball in each well but the empty ones, turned one after another by the pick. */
-const GRIDDLE = { radius: F.griddle.wellRadius * 1.02, rise: 0.003, turn: 0.28, idle: 1.4, busy: 4.5 };
+const GRIDDLE = { radius: F.griddle.wellRadius * 1.02, rise: 0.003, turn: 0.28, turnsPerSecond: 4.5 };
 
 const linear = (r, g, b) => new THREE.Color(r, g, b);
 /** The model's tints (tools/blender/festival/build.py), a shade darker for what the model also bakes in: a golden ball, its browned crust, the sauce. */
@@ -221,8 +221,7 @@ export function mountStall(ctx) {
     })(),
     food,
   );
-  // The pot stands 0.48 m left of the stall's middle and 0.14 m behind it; the griddle is 0.05 right and 0.12 ahead.
-  sauce.position.set(griddleAt.x - 0.05 - 0.48, 0.966, griddleAt.z - 0.12 - 0.14);
+  sauce.position.fromArray(F.sauce);
   ctx.scene.add(sauce);
 
   const steamAnchor = new THREE.Object3D();
@@ -320,14 +319,13 @@ export function mountStall(ctx) {
   }
 
   function updateGriddle(dt, busy) {
-    next -= dt;
-    const rate = busy ? GRIDDLE.busy : GRIDDLE.idle;
-    if (next <= 0) {
-      next += 1 / rate;
+    next = busy ? next - dt : 0;
+    if (busy && next <= 0) {
+      next += 1 / GRIDDLE.turnsPerSecond;
       const ball = turning[sweep % turning.length];
       ball.from = ball.spin.clone();
       ball.at = vendor.clock;
-      ball.axis.set(1, 0, (hash(sweep, 3, 1) - 0.5) * 0.6).normalize();
+      ball.axis.set(1, 0, (hash(sweep, 3, 1) - 0.5) * 0.6).normalize().applyAxisAngle(up, F.vendor.yaw);
       sweep += 1;
     }
     wells.forEach(([x, y, z], i) => {
@@ -353,6 +351,7 @@ export function mountStall(ctx) {
     steam.setRate(serving ? 2.6 : 1.2);
     if (!body) return;
     const { rig, animator, look } = body;
+    animator.setBase(serving ? "plate" : "idle");
     animator.setSpeed(serving ? VENDOR.busyRate : VENDOR.idleRate);
     // A guest who walks up to the stall is greeted, each now and then, while he has nothing else to say.
     const near = new Set();
@@ -375,7 +374,8 @@ export function mountStall(ctx) {
     releaseHead(rig, look);
     animator.update(dt);
     const who = serving ? ctx.actorOf(serving.id) : facing;
-    const target = who ? who.headPosition(toAt) : toAt.copy(griddleAt).setY(griddleAt.y - 0.1);
+    const target = serving ? toAt.copy(griddleAt).setY(griddleAt.y - 0.1) : toAt.copy(customer).setY(1.55);
+    if (who) who.headPosition(target);
     aimHead(rig, look, target, dt, who ? 0.8 : 0.5);
   }
 
@@ -427,7 +427,7 @@ export function mountStall(ctx) {
       } else if (where === "air") {
         const k = smooth((handing - VENDOR.serve.lands) / HANDING.seconds, 0, 1);
         if (body) body.rig.sockets.socket_hand_R.getWorldPosition(fromAt);
-        else fromAt.set(TAKOYAKI.customer.x, 1.05, F.griddle.at[2]);
+        else fromAt.copy(griddleAt).setY(1.05);
         actor.grip.getWorldPosition(toAt);
         toAt.y += TRAY.onFist;
         fromAt.lerp(toAt, k);
@@ -484,7 +484,7 @@ export function mountStall(ctx) {
   }
 
   return {
-    /** A guest ordered: he says so and turns the balls faster from the snapshot on. */
+    /** A guest ordered: he says so and starts turning the balls. */
     order() {
       say("order");
     },
@@ -623,7 +623,7 @@ function makeVendor(ctx, model, owned) {
       return turns;
     });
   const animator = createAnimator(rig.model, clips, { loops: VENDOR.clips, label });
-  animator.setBase("plate");
+  animator.setBase("idle");
   return { rig, animator, band, model, look: { yaw: 0, pitch: 0 } };
 }
 
