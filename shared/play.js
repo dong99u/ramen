@@ -1,6 +1,7 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
+import { GOLDFISH } from "./goldfish.js";
 import { CORK, SHOOTING } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
@@ -70,6 +71,11 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *               back to the start when their time is over, and lists one in the
  *               snapshot whenever it is not at its start.
  *   memory      the same for what only the room may know: never in a snapshot
+ *   left(room, actor)
+ *               with `spot` state: the guest left the spot while the kind
+ *               still kept something there, by walking off, sitting on a
+ *               stool or their socket closing. It changes that guest only and
+ *               answers nothing; the room then puts the spot back to its start.
  *   needs(view) a condition of the kind's own that a page can check as well:
  *               view is { now, actor, target, pick, cart } and it answers a
  *               reason, or nothing. `cart` is the room here and the snapshot on
@@ -380,13 +386,30 @@ const alleyKinds = {
   photo: { cooldownMs: 10000, perMinute: 4 },
 };
 
+/**
+ * A round at a stall of the festival, by its kind and its rule of rest. While
+ * it is on the guest cannot begin another (`hold`: the round and the link's
+ * slack), and once it is over, however it ends (judged, or the guest walking
+ * off), the next opens `rules[rest]` later (`over`).
+ */
+const stallRound = (kind, rest, { roundMs, slackMs }) => ({
+  hold(room, actor) {
+    actor.playAt[kind] = room.now + roundMs + slackMs;
+  },
+  over(room, actor) {
+    actor.playAt[kind] = room.now + room.rules[rest];
+  },
+});
+const scooping = stallRound("goldfish", "goldfishRestMs", GOLDFISH);
+const shooting = stallRound("shoot", "shootRestMs", SHOOTING);
+
 /** 축제: the games of the festival corner that the room takes part in. */
 const festivalKinds = {
   /**
    * 금붕어 뜨기: a round at the tub. The guest crouches at its long side
    * (`scoop`) until the room has the round's catch or they walk off, and the
-   * room keeps when the round began (`scoopAt`). One guest begins a round
-   * every `goldfishGapMs`.
+   * room keeps when the round began (`scoopAt`). The next round opens
+   * `goldfishRestMs` after this one ends.
    */
   goldfish: {
     who: "standing",
@@ -395,8 +418,9 @@ const festivalKinds = {
     state: { spot: { scoop: false } },
     memory: { spot: { scoopAt: 0 } },
     needs: afoot,
+    left: scooping.over,
     apply(room, actor) {
-      actor.playAt.goldfish = room.now + room.rules.goldfishGapMs;
+      scooping.hold(room, actor);
       Object.assign(actor, {
         ...places.goldfish[0],
         yaw: world.festival.goldfish.use.yaw,
@@ -407,7 +431,6 @@ const festivalKinds = {
         scoop: true,
         scoopAt: room.now,
       });
-      return { next: actor.playAt.goldfish };
     },
   },
   /**
@@ -422,6 +445,7 @@ const festivalKinds = {
     guard: (room, actor, target, input) => (input.judged ? null : "judge"),
     apply(room, actor, target, { fish, score, caught, rank }) {
       Object.assign(actor, { scoop: false, scoopAt: 0 });
+      scooping.over(room, actor);
       if (fish === undefined) return [];
       return [{ fish, score }, { kind: "scooped", only: actor.id, fish, score, caught, rank }];
     },
@@ -438,7 +462,7 @@ const shootingKinds = {
   /**
    * The guest steps up to the counter facing the shelves (`aim`) until the
    * room has their round's result or they walk off. One shooter at a time,
-   * and one guest begins a round every `shootGapMs`.
+   * and the next round opens `shootRestMs` after this one ends.
    */
   shoot: {
     who: "standing",
@@ -448,8 +472,9 @@ const shootingKinds = {
     memory: { spot: { aimAt: 0, fired: 0 } },
     needs: afoot,
     guard: (room, actor) => ([...room.guests.values()].some((guest) => guest !== actor && guest.aim) ? "taken" : null),
+    left: shooting.over,
     apply(room, actor) {
-      actor.playAt.shoot = room.now + room.rules.shootGapMs;
+      shooting.hold(room, actor);
       Object.assign(actor, {
         ...places.shooting[0],
         yaw: world.festival.shooting.use.yaw,
@@ -460,7 +485,6 @@ const shootingKinds = {
         aimAt: room.now,
         fired: 0,
       });
-      return { next: actor.playAt.shoot };
     },
   },
   /**
@@ -490,6 +514,7 @@ const shootingKinds = {
     guard: (room, actor, target, input) => (input.judged ? null : "judge"),
     apply(room, actor, target, { shots, hits, score, rank }) {
       Object.assign(actor, { aim: false, aimAt: 0, fired: 0 });
+      shooting.over(room, actor);
       if (score === undefined) return [];
       return [{ hits, score }, { kind: "shot_scored", only: actor.id, shots, hits, score, rank }];
     },

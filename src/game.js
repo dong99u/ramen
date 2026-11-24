@@ -1454,9 +1454,9 @@ export function createGame({
   }
 
   const refusals = new Set();
-  /** Tells who listens (`onRefused`) what the page turned down before sending it, as the room's `refused` would. */
-  function refusedHere(action, reason, kind = null) {
-    const event = { kind: "refused", id: client?.id, action, reason, ...(kind ? { play: kind } : null), page: true };
+  /** Tells who listens (`onRefused`) what the page turned down before sending it, as the room's `refused` would, with its `detail` (`wait`, `of`, `held`…). */
+  function refusedHere(action, reason, kind = null, detail = null) {
+    const event = { ...detail, kind: "refused", id: client?.id, action, reason, ...(kind ? { play: kind } : null), page: true };
     for (const listener of refusals) listener(event);
   }
 
@@ -1476,7 +1476,8 @@ export function createGame({
     const target = targetId ? (snapshot?.guests.find((guest) => guest.id === targetId) ?? null) : null;
     const off = entry.available(playView(), target, pick ?? undefined);
     if (off) {
-      refusedHere("play", off.reason, kind);
+      const { reason, ...detail } = off;
+      refusedHere("play", reason, kind, detail);
       const line = playRefusal({ ...off, play: kind });
       hud.toast(line);
       hud.announce(line);

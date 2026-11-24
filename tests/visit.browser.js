@@ -1821,7 +1821,7 @@ async function fireworksRound() {
 }
 
 /**
- * 금붕어 뜨기, on a server of its own whose rounds come every twelve seconds. A desktop guest with a
+ * 금붕어 뜨기, on a server of its own that rests eight seconds between rounds. A desktop guest with a
  * 소속 opens the booth from the bar, catches a fish with the mouse by following it under the scoop,
  * tears the paper by stirring, and reads the result card with the class's rank; the others see the
  * guest crouch at the tub, the catch over their head and the board on the booth. The phone opens the
@@ -1829,7 +1829,7 @@ async function fireworksRound() {
  * counts for the same class.
  */
 async function goldfishRound() {
-  const base = await startServer({ ...RULES, goldfishGapMs: 12000 }).address();
+  const base = await startServer({ ...RULES, goldfishRestMs: 8000 }).address();
   assert.ok(base, "금붕어 서버 주소를 읽지 못했다");
   const cart = "gold-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;

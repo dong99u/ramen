@@ -59,10 +59,14 @@ export const PLAY_REFUSAL = {
 /** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
 const QUIET = ["jump"];
 
+/** Whole seconds of a refusal's `wait`, at least one: what a countdown in a sentence says. */
+const secondsOf = (wait) => Math.max(1, Math.ceil((wait ?? 0) / 1000));
+
 /**
  * Where the general sentence would not tell the guest what to do, a kind says
- * it in its own words: by kind, then by reason. A `pose` or `phase` row is by
- * whose it is, { me, them }.
+ * it in its own words: by kind, then by reason. A row is a sentence, a
+ * function of the event like a row of PLAY_REFUSAL, or, for `pose` or
+ * `phase`, by whose it is, { me, them }.
  */
 export const KIND_REFUSAL = {
   heckle: {
@@ -98,8 +102,9 @@ export const KIND_REFUSAL = {
     far: "사격 판 앞으로 가 주세요.",
     queued: "줄에 선 동안은 사격 판에 갈 수 없어요.",
     taken: "다른 손님이 쏘는 중이에요. 잠깐만요.",
-    tooSoon: "코르크를 다시 채우는 중이에요. 조금만 기다려 주세요.",
+    tooSoon: ({ wait }) => `코르크를 다시 채우는 중이에요. ${secondsOf(wait)}초 뒤에 다시 쏴 주세요.`,
   },
+  goldfish: { tooSoon: ({ wait }) => `새 뜰채를 꺼내는 중이에요. ${secondsOf(wait)}초 뒤에 다시 떠 주세요.` },
   cork: { noRound: "사격 판 앞에서 시작해 주세요.", empty: "코르크를 다 쐈어요." },
   takoyaki_share: { hold: { me: "타코야키를 들고 있어야 나눠 줄 수 있어요." } },
 };
@@ -132,7 +137,7 @@ export const ANSWER_REFUSAL = {
 export function playRefusal(event) {
   if (QUIET.includes(event.play)) return null;
   const own = KIND_REFUSAL[event.play]?.[event.reason];
-  const mine = typeof own === "object" ? own[event.of ?? "me"] : own;
+  const mine = typeof own === "function" ? own(event) : typeof own === "object" ? own[event.of ?? "me"] : own;
   if (mine) return mine;
   const row = PLAY_REFUSAL[event.reason] ?? NOT_NOW;
   return typeof row === "function" ? row(event) : row;

@@ -103,7 +103,7 @@ test("what happens between two other guests is not this guest's to report", () =
 test("a refusal says what was tried and why, and whether the page or the room said no", () => {
   assert.deepEqual(
     eventFor({ kind: "refused", id: me, only: me, action: "play", reason: "rest", play: "shake", wait: 900 }, me, view),
-    ["refused", { action: "play", reason: "rest", play: "shake", page: false }],
+    ["refused", { action: "play", reason: "rest", play: "shake", page: false, wait_s: 1 }],
   );
   assert.deepEqual(
     eventFor({ kind: "refused", id: me, action: "play", reason: "calm", play: "heckle", page: true }, me, view),
@@ -112,6 +112,19 @@ test("a refusal says what was tried and why, and whether the page or the room sa
   assert.deepEqual(
     eventFor({ kind: "refused", id: me, only: me, action: "sit", reason: "full", ahead: 2 }, me, view),
     ["refused", { action: "sit", reason: "full", page: false }],
+  );
+  // How long it stays closed, and whose hand holds what: the room's word or the page's, as far as it said.
+  assert.deepEqual(
+    eventFor({ kind: "refused", id: me, only: me, action: "play", reason: "tooSoon", play: "shoot", wait: 2600 }, me, view),
+    ["refused", { action: "play", reason: "tooSoon", play: "shoot", page: false, wait_s: 3 }],
+  );
+  assert.deepEqual(
+    eventFor({ kind: "refused", id: me, action: "play", reason: "tooSoon", play: "goldfish", wait: 1200, page: true }, me, view),
+    ["refused", { action: "play", reason: "tooSoon", play: "goldfish", page: true, wait_s: 1 }],
+  );
+  assert.deepEqual(
+    eventFor({ kind: "refused", id: me, only: me, action: "play", reason: "full", play: "highfive", of: "them", held: "tako" }, me, view),
+    ["refused", { action: "play", reason: "full", play: "highfive", page: false, of: "them", held: "tako" }],
   );
 });
 

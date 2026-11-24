@@ -55,8 +55,8 @@ export const defaultRules = Object.freeze({
   ownerGapMs: 4000,
   tellMs: 10000,
   heckleHushMs: 30000,
-  goldfishGapMs: 20000,
-  shootGapMs: 15000,
+  goldfishRestMs: 3000,
+  shootRestMs: 3000,
   sky: null,
 });
 
@@ -436,9 +436,21 @@ const onSpot = (room, guest) =>
 /** A still pose this far from such a spot is not a wobble of the hand: the guest is somewhere else. */
 const spotReach = 1.5;
 
+/** What a kind keeps on this guest for their spot is not at its start. */
+const keepsSpot = (rule, guest) =>
+  [rule.state?.spot, rule.memory?.spot].some((kept) =>
+    Object.entries(kept ?? {}).some(([name, start]) => !Object.is(guest[name], start)),
+  );
+
+/** The guest leaves the spot they were put on: each kind that kept it hears so (`left`), and the spot starts over. */
+function leaveSpot(room, guest) {
+  for (const rule of Object.values(room.plays)) if (rule.left && keepsSpot(rule, guest)) rule.left(room, guest);
+  startOver(room, guest, "spot");
+}
+
 function seat(room, guest, stool) {
   room.stools[stool] = guest.id;
-  startOver(room, guest, "spot");
+  leaveSpot(room, guest);
   Object.assign(guest, {
     stool,
     x: stoolSpots[stool].x,
@@ -1045,7 +1057,7 @@ const handlers = {
       const off =
         next.moving || Math.hypot(next.x - guest.x, next.z - guest.z) > spotReach;
       if (!off) return;
-      startOver(room, guest, "spot");
+      leaveSpot(room, guest);
     }
     if (Object.keys(next).every((key) => next[key] === guest[key])) return;
     next.posedAt = clamp(input.at ?? room.now, guest.posedAt, room.now);
@@ -1071,7 +1083,7 @@ const handlers = {
     guest.gone = true;
     unask(room, guest.id, "away", events);
     if (onSpot(room, guest)) {
-      startOver(room, guest, "spot");
+      leaveSpot(room, guest);
       touch(room);
     }
     const stool = heldFor(room, guest.id);

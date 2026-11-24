@@ -137,9 +137,9 @@ test("한 표, 한 목록: 놀이 표는 첫 회차, 국자와 장난, 골목의
   assert.deepEqual(welcome.plays, sent, "방의 표에서 나온 목록이 `plays`에 실린다");
   assert.equal("kinds" in welcome.rules, false, "규칙 안에 같은 목록을 한 번 더 싣지 않는다");
   assert.deepEqual(
-    Object.keys(publicRules(defaultRules)).slice(-5),
-    ["rapLeadMs", "tellMs", "canMs", "catMs", "cat"],
-    "화면이 읽는 규칙은 국자의 둘 다음에 골목의 셋",
+    Object.keys(publicRules(defaultRules)).slice(-6),
+    ["rapLeadMs", "tellMs", "canMs", "catMs", "cat", "goldfishRestMs"],
+    "화면이 읽는 규칙은 국자의 둘 다음에 골목의 셋, 그다음에 금붕어 판 사이의 쉬는 시간",
   );
   const small = createRoom({ code: "join", plays: { clap: plays.clap, can_cold: plays.can_cold } });
   assert.deepEqual(sendable(small.plays), ["clap"], "목록은 그 방의 표에서 나온다");

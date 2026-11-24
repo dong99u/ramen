@@ -170,12 +170,12 @@ function cart(rules = {}) {
 
 test("사격 시작: 계산대 앞 1 m 안에 서 있어야 하고, 한 번에 한 손님만 쏘며, 시작하면 모두의 스냅숏에 보인다", () => {
   const { feed, join, me, refusal, room } = cart();
-  assert.equal(defaultRules.shootGapMs, 15 * second);
+  assert.equal(defaultRules.shootRestMs, 3 * second);
   join("far", use.at[0] - 1.5, use.at[2]);
   assert.equal(refusal(feed({ type: "play", id: "far", kind: "shoot" })), "far");
   join("near", use.at[0] - 0.5, use.at[2] + 0.4);
   const played = feed({ type: "play", id: "near", kind: "shoot" }).find((event) => event.kind === "played");
-  assert.equal(played.next, played.t + defaultRules.shootGapMs);
+  assert.equal(room.guests.get("near").playAt.shoot, played.t + SHOOTING.roundMs + SHOOTING.slackMs, "판이 이어지는 동안은 다음 판이 열리지 않는다");
   assert.deepEqual([me("near").x, me("near").z, me("near").aim], [use.at[0], use.at[2], true], "계산대 앞에 선다");
   assert.ok(Math.abs(me("near").yaw - use.yaw) < 0.001, "선반을 본다");
   assert.equal(room.guests.get("near").aimAt, played.t, "방은 판이 시작한 때를 안다");
@@ -223,6 +223,29 @@ test("사격 결과: 페이지가 보낸 결과 놀이는 받지 않고, 방이 
   feed({ type: "play", id: "me", kind: "cork", pick: 40 }, second);
   feed({ type: "move", id: "me", x: use.at[0] - 1.5, z: use.at[2], yaw: 0, moving: true });
   assert.deepEqual([me("me").aim, room.guests.get("me").aimAt, room.guests.get("me").fired], [undefined, 0, 0], "걸어가면 판이 끝난다");
+});
+
+test("사격의 쉬는 시간: 다음 판은 이 판이 끝나고 shootRestMs 뒤에 열린다. 세어진 결과든, 세지 않은 결과든, 걸어가 끝난 판이든", () => {
+  const { feed, join, room } = cart();
+  const rest = defaultRules.shootRestMs;
+  join("me", use.at[0], use.at[2]);
+  const shoot = (wait = 0) => {
+    const told = feed({ type: "play", id: "me", kind: "shoot" }, wait).find((event) => ["played", "refused"].includes(event.kind));
+    return told.kind === "played" ? "played" : [told.reason, told.wait];
+  };
+  assert.equal(shoot(), "played");
+  assert.deepEqual(shoot(30 * second), ["tooSoon", SHOOTING.roundMs + SHOOTING.slackMs - 30 * second], "판 중에는 다시 시작하지 않는다");
+  feed({ type: "play", id: "me", kind: "shoot_done", judged: true, shots: 6, hits: 1, score: 2, rank: null }, 5 * second);
+  assert.deepEqual(shoot(rest - 1), ["tooSoon", 1], "세어진 판이 끝나고 3초");
+  assert.equal(shoot(1), "played");
+  feed({ type: "play", id: "me", kind: "shoot_done", judged: true }, 10 * second);
+  assert.deepEqual(shoot(rest - 1), ["tooSoon", 1], "세지 않은 판도 끝난 때부터");
+  assert.equal(shoot(1), "played");
+  feed({ type: "move", id: "me", x: use.at[0] - 1.5, z: use.at[2], yaw: 0, moving: true }, 2 * second);
+  assert.equal(room.guests.get("me").aim, false, "걸어가면 판이 끝난다");
+  feed({ type: "move", id: "me", x: use.at[0], z: use.at[2], yaw: 0, moving: false });
+  assert.deepEqual(shoot(rest - 1), ["tooSoon", 1], "걸어가 끝난 판도 그때부터 3초, 45초가 아니다");
+  assert.equal(shoot(1), "played");
 });
 
 const quick = { cookMs: 60, serveMs: 20, biteMs: 20, greetMs: 20, choreMs: 20, newsMs: 600000, mealNewsMs: 600000, idleAskMs: 600000, doneAskMs: 600000 };

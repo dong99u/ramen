@@ -218,6 +218,11 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     ["tell", { reason: "target" }, "그 손님은 벌써 갔어요."],
     ["shoot", { reason: "taken" }, "다른 손님이 쏘는 중이에요. 잠깐만요."],
     ["shoot", { reason: "far" }, "사격 판 앞으로 가 주세요."],
+    ["shoot", { reason: "tooSoon", wait: 2100 }, "코르크를 다시 채우는 중이에요. 3초 뒤에 다시 쏴 주세요."],
+    ["shoot", { reason: "tooSoon", wait: 1 }, "코르크를 다시 채우는 중이에요. 1초 뒤에 다시 쏴 주세요."],
+    ["shoot", { reason: "tooSoon" }, "코르크를 다시 채우는 중이에요. 1초 뒤에 다시 쏴 주세요."],
+    ["goldfish", { reason: "tooSoon", wait: 3000 }, "새 뜰채를 꺼내는 중이에요. 3초 뒤에 다시 떠 주세요."],
+    ["goldfish", { reason: "tooSoon", wait: 400 }, "새 뜰채를 꺼내는 중이에요. 1초 뒤에 다시 떠 주세요."],
     ["cork", { reason: "empty" }, "코르크를 다 쐈어요."],
   ];
   for (const [play, detail, sentence] of own)
