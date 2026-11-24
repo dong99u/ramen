@@ -48,13 +48,18 @@ function draw(context, { title, empty }, classes) {
     context.font = `800 32px ${FONT}`;
     context.textAlign = "center";
     context.fillText(String(n + 1), 64, y + 2);
-    context.textAlign = "left";
+    // A three-digit score takes room from the class's name: the name gets smaller rather than run into it.
     context.font = `800 40px ${FONT}`;
-    context.fillText(`${row.campus} ${row.cls}반`, 112, y + 2);
+    const score = `${row.best}점`;
+    const room = w - 40 - context.measureText(score).width - 24 - 112;
+    const name = `${row.campus} ${row.cls}반`;
+    context.textAlign = "left";
+    context.font = `800 ${Math.max(24, Math.min(40, Math.floor((40 * room) / context.measureText(name).width)))}px ${FONT}`;
+    context.fillText(name, 112, y + 2, room);
     context.textAlign = "right";
     context.fillStyle = "#b8231a";
     context.font = `800 40px ${FONT}`;
-    context.fillText(`${row.best}점`, w - 40, y + 2);
+    context.fillText(score, w - 40, y + 2);
     context.textAlign = "left";
   });
 }

@@ -9,11 +9,12 @@ const G = 9.8;
 
 /**
  * How hard a cork hits (an impulse, in units where a prize's mass is its
- * kind's `heft`), and what the shelf does to a prize that rocks: the share
- * of its swing it keeps when it slaps back down, and the damping of its swing
- * per second.
+ * kind's `heft`): softly enough that a prize goes over only when it is hit
+ * high up, so aiming is the game (scripts/skill-ceiling.mjs). And what the
+ * shelf does to a prize that rocks: the share of its swing it keeps when it
+ * slaps back down, and the damping of its swing per second.
  */
-export const CORK_HIT = Object.freeze({ impulse: 0.5, bounce: 0.3, damping: 1.2 });
+export const CORK_HIT = Object.freeze({ impulse: 0.4, bounce: 0.3, damping: 1.2 });
 
 /**
  * How heavy each kind sits on the shelf, against a caramel box: the squat

@@ -2,16 +2,18 @@
 // alley itself. Opening the place asks the room to stand the guest at the
 // counter (shared/play.js `shoot`); once it has, the camera goes over their
 // shoulder (`aim`, the director's "aim" view), a crosshair follows the mouse
-// or the finger, and each click or lift of the finger fires one of six corks.
+// or the finger, and each click or lift of the finger fires a cork: one that
+// knocks a prize down comes back, and the round ends when six have not, or
+// when its time is up.
 // The page knocks the prizes down itself (shooting-stall.js); the room only
 // shows the cart each cork and, at the end, judges the round and counts it
 // for the guest's class. Nothing here is a panel: the crosshair, the corks
-// left and the score are drawn small over the view.
+// left, the time and the score are drawn small over the view.
 import * as THREE from "three";
 import contract from "../../shared/contract.json" with { type: "json" };
 import { affiliationLabel } from "../../shared/festival.js";
 import { rankOf, readStandings } from "../../shared/leaderboard.js";
-import { PRIZE_KINDS, SHOOTING, corkPick, hitsOf, prizeById, scoreOf } from "../../shared/shooting.js";
+import { PRIZE_KINDS, SHOOTING, clearedOf, corkPick, hitsOf, prizeById, scoreOf } from "../../shared/shooting.js";
 import { createRankSign } from "./rank-sign.js";
 import "./shooting.css";
 
@@ -42,6 +44,10 @@ const TOUCH_GAIN = 1.25;
 const SETTLE_MS = 2200;
 /** Seconds the result stays up over the view once the round is over. */
 const RESULT_MS = 6000;
+/** The page ends the round this long before the room's `roundMs`, so the result is always in time. */
+const EARLY_MS = 500;
+/** A cork on its way to knock a prize down comes back when the prize falls, or after this long at the latest. */
+const BACK_MS = 2500;
 
 /** Why the room did not count a round (shared/shooting.js `judge`), in the guest's words. */
 const UNCOUNTED = {
@@ -131,7 +137,9 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
   let board = readStandings(null);
   /**
    * The round: { phase: "wait" | "play" | "over", startedAt, shots, left,
-   * score, nextAt, cross: { x, y }, look, counted, result, ... }, or null.
+   * out, score, nextAt, cross: { x, y }, look, counted, result, ... }, or
+   * null. `left` is the corks the round may still lose, `out` those of them
+   * on their way to knock a prize down, to come back when it falls.
    */
   let round = null;
   let hudNode = null;
@@ -148,7 +156,15 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     if (!hudNode) {
       hudNode = el("div", "shoot-hud");
       hudNode.setAttribute("aria-hidden", "true");
-      hudNode.append(el("div", "shoot-cross"), el("div", "shoot-score"), el("div", "shoot-corks"), el("p", "shoot-tip"), el("div", "shoot-result"));
+      hudNode.append(
+        el("div", "shoot-cross"),
+        el("div", "shoot-score"),
+        el("div", "shoot-corks"),
+        el("b", "shoot-back", "+1"),
+        el("div", "shoot-time"),
+        el("p", "shoot-tip"),
+        el("div", "shoot-result"),
+      );
       const stop = el("button", "shoot-stop", "그만하기");
       stop.type = "button";
       stop.addEventListener("click", () => end("closed"));
@@ -166,10 +182,18 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     say(hudNode.querySelector(".shoot-score"), round.phase === "wait" ? "준비…" : `${round.score}점`);
     const corks = hudNode.querySelector(".shoot-corks");
     if (corks.childElementCount !== SHOOTING.corks) corks.replaceChildren(...Array.from({ length: SHOOTING.corks }, () => el("i")));
-    [...corks.children].forEach((dot, n) => dot.classList.toggle("spent", n >= round.left));
+    [...corks.children].forEach((dot, n) => {
+      dot.classList.toggle("spent", n >= round.left);
+      dot.classList.toggle("out", n >= round.left - round.out && n < round.left);
+    });
+    const left = playing ? Math.max(0, Math.ceil((SHOOTING.roundMs - EARLY_MS - (performance.now() - round.startedAt)) / 1000)) : 0;
+    say(hudNode.querySelector(".shoot-time"), playing ? `${left}초` : "");
+    hudNode.querySelector(".shoot-time").classList.toggle("hurry", playing && left <= 10);
     say(
       hudNode.querySelector(".shoot-tip"),
-      round.phase !== "play" || round.shots.length > 0 ? "" : coarse() ? "끌어서 겨누고, 손을 떼면 쏴요" : "클릭이나 Space로 쏴요 · Esc 그만",
+      round.phase !== "play" || round.shots.length > 0
+        ? ""
+        : `${coarse() ? "끌어서 겨누고, 손을 떼면 쏴요" : "클릭이나 Space로 쏴요 · Esc 그만"}\n경품을 떨어뜨리면 코르크가 돌아와요`,
     );
     hudNode.querySelector(".shoot-stop").hidden = !playing || !coarse();
     const result = hudNode.querySelector(".shoot-result");
@@ -184,6 +208,7 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
   function resultLines(result) {
     const aff = me()?.aff ?? null;
     const lines = [`${result.score}점 · 경품 ${result.hits}개`];
+    if (result.cleared) lines.push(`선반을 ${result.cleared}번 다 비웠어요!`);
     if (result.record) lines.push("내 최고 기록!");
     if (result.waiting) lines.push("기록하는 중…");
     else if (result.uncounted) lines.push(result.uncounted);
@@ -268,49 +293,65 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
       startedAt: performance.now(),
       shots: [],
       left: SHOOTING.corks,
+      out: 0,
       score: 0,
       nextAt: 0,
       cross: { x: rect.width / 2, y: rect.height * (coarse() ? 0.45 : 0.42) },
       look,
       result: null,
       drag: null,
-      timer: setTimeout(() => end("time"), SHOOTING.roundMs - 500),
+      timer: setTimeout(() => end("time"), SHOOTING.roundMs - EARLY_MS),
     });
     stallOf()?.stall.restock();
     listen(true);
-    hud.announce(`사격 시작. 코르크 ${SHOOTING.corks}발이에요.`);
+    hud.announce(`사격 시작. 코르크 ${SHOOTING.corks}발, 경품을 떨어뜨린 코르크는 돌아와요.`);
   }
 
-  /** A cork at the crosshair, if the gun is loaded and one is left. */
+  /** The cork counter's "+1", played again for each cork that comes back. */
+  function popBack() {
+    const back = hudNode?.querySelector(".shoot-back");
+    if (!back) return;
+    back.classList.remove("pop");
+    void back.offsetWidth;
+    back.classList.add("pop");
+  }
+
+  /**
+   * A cork at the crosshair, if the gun is loaded and one is in hand. Whether
+   * it knocks the prize down is settled as it leaves the gun (the stall makes
+   * it come out so, and the cart's pick says so): one that does comes back
+   * when the prize falls, one that does not is lost.
+   */
   function fire() {
     const now = performance.now();
     const part = stallOf();
     const id = client()?.id;
-    if (round?.phase !== "play" || !part || !id || round.left <= 0 || now < round.nextAt) return false;
+    if (round?.phase !== "play" || !part || !id || round.left - round.out <= 0 || now < round.nextAt) return false;
     const rect = canvas.getBoundingClientRect();
     ndc.set((round.cross.x / rect.width) * 2 - 1, -(round.cross.y / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const aim = part.stall.target(raycaster.ray);
     const fell = aim.prize ? part.stall.predict(aim.prize, aim.height) : false;
-    const record = { ms: Math.round(now - round.startedAt), prize: null };
-    round.shots.push(record);
-    round.left -= 1;
+    round.shots.push({ ms: Math.round(now - round.startedAt), prize: fell ? aim.prize : null });
     round.nextAt = now + SHOOTING.reloadMs;
     round.kickAt = now;
     const mine = round;
-    part.stall.fire({
-      by: id,
-      from: part.stall.muzzle(id),
-      to: aim.point,
-      prize: aim.prize,
-      height: aim.height,
-      onFall(prize) {
-        if (mine !== round || record.prize) return;
-        record.prize = prize;
-        mine.score = scoreOf(mine.shots);
-        hud.announce(`${prizeById[prize].name}을 떨어뜨렸어요. ${prizeById[prize].points}점.`);
-      },
-    });
+    let back = !fell;
+    const giveBack = () => {
+      if (back) return;
+      back = true;
+      mine.out -= 1;
+      mine.score += prizeById[aim.prize].points;
+      if (mine !== round || mine.phase !== "play") return;
+      hud.announce(`${prizeById[aim.prize].name}을 떨어뜨렸어요. ${prizeById[aim.prize].points}점, 코르크가 돌아와요.`);
+      popBack();
+      drawHud();
+    };
+    if (fell) {
+      round.out += 1;
+      setTimeout(giveBack, BACK_MS);
+    } else round.left -= 1;
+    part.stall.fire({ by: id, from: part.stall.muzzle(id), to: aim.point, prize: aim.prize, height: aim.height, fell, onFall: giveBack });
     play("cork", corkPick({ prize: aim.prize, fell, cell: aim.cell ?? 0 }));
     if (round.left === 0) {
       clearTimeout(round.timer);
@@ -340,7 +381,17 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
     const best = store.get();
     const record = score > 0 && (!best || score > best.score);
     if (record) store.set({ score, hits: hitsOf(shots) });
-    round.result = { why, score, hits: hitsOf(shots), shots: shots.length, record, rank: null, waiting: round.counted, uncounted: round.counted ? null : UNCOUNTED.offline };
+    round.result = {
+      why,
+      score,
+      hits: hitsOf(shots),
+      cleared: clearedOf(shots),
+      shots: shots.length,
+      record,
+      rank: null,
+      waiting: round.counted,
+      uncounted: round.counted ? null : UNCOUNTED.offline,
+    };
     if (round.counted) client()?.shooting(shots);
     const id = client()?.id;
     if (id) part?.stall.aimAt(id, null);
@@ -374,7 +425,7 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
       if (round?.phase === "play" || round?.phase === "wait") return true;
       if (!stallOf() || !me()) return false;
       if (!play("shoot")) return false;
-      round = { phase: "wait", counted: online(), shots: [], left: SHOOTING.corks, score: 0, nextAt: 0, cross: { x: 0, y: 0 }, result: null };
+      round = { phase: "wait", counted: online(), shots: [], left: SHOOTING.corks, out: 0, score: 0, nextAt: 0, cross: { x: 0, y: 0 }, result: null };
       drawHud();
       return true;
     },
@@ -421,6 +472,7 @@ export function createShooting({ scene, hud, me, client, play, stall: stallOf, c
       open: Boolean(round),
       phase: round?.phase ?? null,
       left: round?.left ?? null,
+      out: round?.out ?? null,
       score: round?.score ?? null,
       shots: round?.shots?.map((one) => ({ ...one })) ?? [],
       cross: round?.cross ? { ...round.cross } : null,

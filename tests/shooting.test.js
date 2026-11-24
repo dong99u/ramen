@@ -12,7 +12,7 @@ import contract from "../shared/contract.json" with { type: "json" };
 import { places, plays } from "../shared/play.js";
 import { readClientMessage, toServer } from "../shared/protocol.js";
 import { clampToWalk, createRoom, defaultRules, reduce, snapshot, walkable } from "../shared/room-core.js";
-import { CORK, PRIZES, PRIZE_KINDS, SHOOTING, corkPick, hitsOf, judge, prizeById, readCorkPick, readShots, scoreOf } from "../shared/shooting.js";
+import { CORK, PRIZES, PRIZE_KINDS, SHOOTING, clearedOf, corkPick, hitsOf, judge, prizeById, readCorkPick, readShots, scoreOf } from "../shared/shooting.js";
 import { connectRoom } from "../src/net/room-client.js";
 import { CORK_FLIGHT, corkAt, flightSeconds, topples } from "../src/festival/shooting-sim.js";
 import { clampToStreet } from "../src/world/colliders.js";
@@ -63,7 +63,7 @@ test("코르크 하나의 pick: 떨어뜨린 경품, 맞고 버틴 경품, 빗�
   for (const bad of [-1, 64, 1.5, "3", null, PRIZES.length + 1, CORK.wobbled + PRIZES.length]) assert.equal(readCorkPick(bad), null, String(bad));
 });
 
-test("사격 결과 읽기: 여섯 발까지, 쏜 순서대로, 경품은 한 번만 떨어지고, 모르는 것은 받지 않는다", () => {
+test("사격 결과 읽기: 빗나간 코르크는 여섯 발까지, 쏜 순서대로, 경품은 선반이 다시 찰 때까지 한 번만 떨어지고, 모르는 것은 받지 않는다", () => {
   const shots = [{ ms: 800 }, { ms: 1600, prize: "prize_02" }, { ms: 2400, prize: null }];
   assert.deepEqual(readShots(shots), [{ ms: 800, prize: null }, { ms: 1600, prize: "prize_02" }, { ms: 2400, prize: null }]);
   assert.deepEqual(readShots([]), []);
@@ -84,20 +84,38 @@ test("사격 결과 읽기: 여섯 발까지, 쏜 순서대로, 경품은 한 �
   for (const one of bad) assert.equal(readShots(one), null, JSON.stringify(one));
   const all = readShots([{ ms: 0, prize: "prize_10" }, { ms: 700, prize: "prize_00" }, { ms: 1400 }]);
   assert.deepEqual([hitsOf(all), scoreOf(all)], [2, 10 + 1]);
+
+  // Felled corks come back: a round fires as many as its time allows, and loses six.
+  assert.equal(SHOOTING.shots, 1 + Math.floor((SHOOTING.roundMs + SHOOTING.slackMs) / SHOOTING.reloadMs));
+  const at = (list) => list.map((prize, n) => ({ ms: n * SHOOTING.reloadMs, prize }));
+  const wave = PRIZES.map((prize) => prize.id);
+  const long = readShots(at([...wave, ...wave, null, "prize_04", null, null, null, null, null]));
+  assert.ok(long, "선반을 다 비우면 다시 차고, 같은 경품을 또 떨어뜨린다");
+  assert.deepEqual([hitsOf(long), scoreOf(long), clearedOf(long)], [25, 41 * 2 + 1, 2]);
+  assert.equal(readShots(at([...wave.slice(0, 11), "prize_00"])), null, "선반이 다 비기 전에는 같은 경품이 두 번 떨어지지 않는다");
+  assert.equal(readShots(at([null, null, null, null, null, null, "prize_00", null])), null, "빗나간 코르크는 여섯 발까지");
+  assert.ok(readShots(at([null, null, null, null, null, "prize_00", null])), "여섯 번째 빗나간 코르크까지는 받는다");
+  const most = Array.from({ length: SHOOTING.shots }, (_, n) => ({ ms: n * SHOOTING.reloadMs, prize: n < 5 ? null : wave[(n - 5) % 12] }));
+  assert.ok(readShots(most), "한 판의 시간에 장전할 수 있는 만큼");
+  assert.equal(readShots([...most, { ms: SHOOTING.roundMs + SHOOTING.slackMs, prize: null }]), null, "그보다 많이");
 });
 
-test("사격 판정: 시작한 판만, 한 판의 길이 안에서, 방이 본 시간만큼, 장전보다 빠르지 않게, 방이 본 코르크만큼만 센다", () => {
+test("사격 판정: 시작한 판만, 한 판의 길이 안에서, 방이 본 시간만큼, 장전보다 빠르지 않게, 방이 본 떨어뜨린 코르크만큼만 센다", () => {
   const startedAt = 5_000_000;
   const shots = (...list) => readShots(list.map(([ms, prize = null]) => ({ ms, prize })));
-  const at = (list, { fired = 6, wait } = {}) => judge({ shots: list, startedAt, fired, now: startedAt + (wait ?? (list.at(-1)?.ms ?? 0) + 500) });
+  const at = (list, { felled = 6, wait } = {}) => judge({ shots: list, startedAt, felled, now: startedAt + (wait ?? (list.at(-1)?.ms ?? 0) + 500) });
   assert.deepEqual(at(shots([1000, "prize_06"], [2000], [2700, "prize_10"])), { shots: 3, hits: 2, score: 4 + 10 });
-  assert.deepEqual(judge({ shots: shots([1000]), startedAt: 0, fired: 1, now: startedAt }), { reason: "noRound" }, "시작하지 않은 판");
+  assert.deepEqual(judge({ shots: shots([1000]), startedAt: 0, felled: 0, now: startedAt }), { reason: "noRound" }, "시작하지 않은 판");
   assert.deepEqual(at(shots([1000]), { wait: SHOOTING.roundMs + SHOOTING.slackMs + 1 }), { reason: "late" }, "한 판이 끝나고 한참 뒤");
   assert.deepEqual(at(shots([20 * second]), { wait: 10 * second }), { reason: "clock" }, "방이 본 것보다 늦게 쏜 코르크");
   assert.deepEqual(at(shots([1000], [1000 + SHOOTING.reloadMs - 1])), { reason: "fast" }, "장전보다 빠른 두 발");
   assert.deepEqual(at(shots([1000], [1000 + SHOOTING.reloadMs])), { shots: 2, hits: 0, score: 0 });
-  assert.deepEqual(at(shots([1000, "prize_00"], [2000, "prize_01"]), { fired: 1 }), { reason: "unseen" }, "방이 본 코르크보다 많이 떨어짐");
-  assert.deepEqual(at(shots(), { fired: 0, wait: 3000 }), { shots: 0, hits: 0, score: 0 }, "한 발도 안 쏘고 그만둔 판");
+  assert.deepEqual(at(shots([1000, "prize_00"], [2000, "prize_01"]), { felled: 1 }), { reason: "unseen" }, "방이 본 떨어뜨린 코르크보다 많이 떨어짐");
+  assert.deepEqual(at(shots([1000, "prize_00"], [2000, "prize_01"]), { felled: 2 }), { shots: 2, hits: 2, score: 3 });
+  assert.deepEqual(at(shots(), { felled: 0, wait: 3000 }), { shots: 0, hits: 0, score: 0 }, "한 발도 안 쏘고 그만둔 판");
+  const wave = PRIZES.map((prize, n) => [1000 + n * SHOOTING.reloadMs, prize.id]);
+  const twice = shots(...wave, ...wave.map(([ms, id]) => [ms + 12 * SHOOTING.reloadMs, id]));
+  assert.deepEqual(at(twice, { felled: 24 }), { shots: 24, hits: 24, score: 82 }, "선반을 두 번 비운 판");
 });
 
 test("사격 메시지: 코르크마다 쏜 때와 떨어뜨린 경품만 받고, 점수와 순위는 서버가 정한다", () => {
@@ -187,7 +205,7 @@ test("사격 시작: 계산대 앞 1 m 안에 서 있어야 하고, 한 번에 �
   assert.equal(refusal(feed({ type: "play", id: "sit", kind: "shoot" })), "pose");
 });
 
-test("코르크: 판을 시작한 손님만, 여섯 발까지 쏘고, 방은 몇 발 날아갔는지 세어 포장마차 모두에게 보인다", () => {
+test("코르크: 판을 시작한 손님만 쏘고, 방은 떨어뜨린 코르크와 잃은 코르크를 따로 세며, 여섯 발을 잃으면 끝이고, 포장마차 모두에게 보인다", () => {
   const { feed, join, refusal, room } = cart();
   join("me", use.at[0], use.at[2]);
   join("you", 0, 15);
@@ -196,15 +214,32 @@ test("코르크: 판을 시작한 손님만, 여섯 발까지 쏘고, 방은 몇
   const rev = room.rev;
   assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: 33 })), null);
   assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: 33 }, 1)), "tooSoon", "방의 코르크 사이 간격");
-  for (let n = 1; n < SHOOTING.corks; n += 1) {
-    const events = feed({ type: "play", id: "me", kind: "cork", pick: corkPick({ prize: PRIZES[n].id, fell: n % 2 === 0 }) }, SHOOTING.reloadMs);
+  // Five more, every other one knocking its prize down; then misses until six are lost.
+  for (let n = 1; n < 12; n += 1) {
+    const pick = n < 6 ? corkPick({ prize: PRIZES[n].id, fell: n % 2 === 0 }) : 33;
+    const events = feed({ type: "play", id: "me", kind: "cork", pick }, SHOOTING.reloadMs);
     const played = events.find((event) => event.kind === "played");
-    assert.deepEqual([played.play, played.pick, played.only], ["cork", corkPick({ prize: PRIZES[n].id, fell: n % 2 === 0 }), undefined], "모두가 본다");
+    if (!played) break;
+    assert.deepEqual([played.play, played.pick, played.only], ["cork", pick, undefined], "모두가 본다");
   }
-  assert.equal(room.guests.get("me").fired, SHOOTING.corks);
+  const me = room.guests.get("me");
+  assert.deepEqual([me.fired, me.felled, me.missed], [8, 2, SHOOTING.corks], "맞고 버틴 코르크도 잃은 것");
   assert.equal(room.rev, rev, "코르크는 스냅숏을 다시 보내지 않는다");
-  assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: 33 }, second)), "empty", "일곱 번째는 없다");
+  assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: corkPick({ prize: PRIZES[0].id, fell: true }) }, second)), "empty", "여섯 발을 잃은 판은 끝났다");
   assert.ok(SHOOTING.corkGapMs < SHOOTING.reloadMs, "장전을 지키는 페이지는 거절당하지 않는다");
+});
+
+test("코르크: 떨어뜨린 코르크는 돌아오니 여섯 발이 넘게 쏘지만, 한 판의 시간에 장전할 수 있는 만큼까지다", () => {
+  const { feed, join, refusal, room } = cart();
+  join("me", use.at[0], use.at[2]);
+  feed({ type: "play", id: "me", kind: "shoot" });
+  const felled = (n) => corkPick({ prize: PRIZES[n % PRIZES.length].id, fell: true });
+  for (let n = 0; n < SHOOTING.shots; n += 1) assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: felled(n) }, SHOOTING.corkGapMs)), null, `${n + 1}번째`);
+  assert.deepEqual([room.guests.get("me").felled, room.guests.get("me").missed], [SHOOTING.shots, 0]);
+  assert.equal(refusal(feed({ type: "play", id: "me", kind: "cork", pick: felled(0) }, SHOOTING.corkGapMs)), "empty");
+  feed({ type: "move", id: "me", x: use.at[0] - 1.5, z: use.at[2], yaw: 0, moving: true });
+  const after = room.guests.get("me");
+  assert.deepEqual([after.fired, after.felled, after.missed], [0, 0, 0], "걸어가면 센 것도 지운다");
 });
 
 test("사격 결과: 페이지가 보낸 결과 놀이는 받지 않고, 방이 판정한 결과만 손님을 물러서게 한다. 걸어가도 판이 끝난다", () => {

@@ -2,7 +2,7 @@ import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
 import { GOLDFISH } from "./goldfish.js";
-import { CORK, SHOOTING } from "./shooting.js";
+import { CORK, SHOOTING, readCorkPick } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
 
@@ -469,7 +469,7 @@ const shootingKinds = {
     target: { place: "shooting", metres: 1 },
     cooldownMs: 1000,
     state: { spot: { aim: false } },
-    memory: { spot: { aimAt: 0, fired: 0 } },
+    memory: { spot: { aimAt: 0, fired: 0, felled: 0, missed: 0 } },
     needs: afoot,
     guard: (room, actor) => ([...room.guests.values()].some((guest) => guest !== actor && guest.aim) ? "taken" : null),
     left: shooting.over,
@@ -484,22 +484,29 @@ const shootingKinds = {
         aim: true,
         aimAt: room.now,
         fired: 0,
+        felled: 0,
+        missed: 0,
       });
     },
   },
   /**
    * One cork of the round, for the cart to see fly: `pick` says where it
-   * went (shared/shooting.js `corkPick`). The room counts them and takes no
-   * more than a round holds.
+   * went (shared/shooting.js `corkPick`). The room counts them, and those
+   * that knocked a prize down apart from those that did not: a round has
+   * `corks` to lose, and no more than `shots` in all.
    */
   cork: {
     who: "standing",
     picks: CORK.picks,
     cooldownMs: SHOOTING.corkGapMs,
+    // A good round fires more corks in a minute than the room's shared budget: the round bounds them.
+    apart: true,
     unseen: true,
-    guard: (room, actor) => (!actor.aim ? "noRound" : actor.fired >= SHOOTING.corks ? "empty" : null),
+    guard: (room, actor) => (!actor.aim ? "noRound" : actor.missed >= SHOOTING.corks || actor.fired >= SHOOTING.shots ? "empty" : null),
     apply(room, actor, target, { pick }) {
       actor.fired += 1;
+      if (readCorkPick(pick)?.fell) actor.felled += 1;
+      else actor.missed += 1;
       return { pick };
     },
   },
@@ -513,7 +520,7 @@ const shootingKinds = {
     cooldownMs: 1000,
     guard: (room, actor, target, input) => (input.judged ? null : "judge"),
     apply(room, actor, target, { shots, hits, score, rank }) {
-      Object.assign(actor, { aim: false, aimAt: 0, fired: 0 });
+      Object.assign(actor, { aim: false, aimAt: 0, fired: 0, felled: 0, missed: 0 });
       shooting.over(room, actor);
       if (score === undefined) return [];
       return [{ hits, score }, { kind: "shot_scored", only: actor.id, shots, hits, score, rank }];

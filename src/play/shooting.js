@@ -91,7 +91,7 @@ const cork = {
     const to = went.prize ? part.stall.prizePoint(went.prize) : part.stall.cellPoint(went.cell);
     part.aims.set(event.id, to);
     part.stall.aimAt(event.id, to);
-    part.stall.fire({ by: event.id, from: part.stall.muzzle(event.id), to, prize: went.prize, fell: went.prize ? went.fell : null });
+    part.stall.fire({ by: event.id, from: part.stall.muzzle(event.id), to, prize: went.prize, fell: went.fell });
   },
 };
 
