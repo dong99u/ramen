@@ -21,6 +21,9 @@
 //                of this guest at all (the pranks by who sits and who stands, 건배 and
 //                마시기 for a guest who holds a can). A kind that is there and
 //                cannot be done just now is drawn dimmed.
+//   lead         a "guest" kind the prompt offers first whenever it can be
+//                done, ahead of the kinds listed before it (건배 over
+//                하이파이브 for two guests with cans); the wheel keeps the list's order
 //   picks        a kind with a choice: the labels to choose from, in the order
 //                the room numbers them
 //   prompt       a prompt kind: prompt(event, { myId, names, rules }) answers
@@ -105,6 +108,7 @@ export function offers(offer, view, target = null) {
       off: kind.available(view, target),
       picks: kind.picks ?? null,
       ...(kind.key ? { key: kind.key } : {}),
+      ...(kind.lead ? { lead: true } : {}),
     }));
 }
 

@@ -115,7 +115,8 @@ const guestKinds = {
     consent: true,
     cooldownMs: 3000,
     perMinute: 6,
-    needs: handFree,
+    // A can is put down for the slap and taken up after (play/can.js); a tray of takoyaki is not.
+    needs: handFree("can"),
   },
 };
 
@@ -555,10 +556,16 @@ function afoot({ actor }) {
 /** What a refusal for a full hand names of it: nothing for the can, which its sentences take for granted. */
 const inHand = (guest) => (guest.hold === "can" ? null : { held: guest.hold });
 
-/** The right hand does it, so neither may have something in theirs. */
-function handFree({ actor, target }) {
-  if (actor.hold) return { reason: "full", of: "me", ...inHand(actor) };
-  return target?.hold ? { reason: "full", of: "them", ...inHand(target) } : null;
+/**
+ * The right hand does it, so neither may have something in theirs, except
+ * what `stows` names: the body puts that down for the clip and takes it up after.
+ */
+function handFree(...stows) {
+  const full = (guest) => Boolean(guest?.hold) && !stows.includes(guest.hold);
+  return ({ actor, target }) => {
+    if (full(actor)) return { reason: "full", of: "me", ...inHand(actor) };
+    return full(target) ? { reason: "full", of: "them", ...inHand(target) } : null;
+  };
 }
 
 const poseOf = (guest) => (guest.stool === null ? "standing" : "seated");

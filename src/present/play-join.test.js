@@ -93,7 +93,7 @@ test("벤치의 손님과 장난: 줄을 선 채 벤치에 앉은 손님의 고�
   assert.deepEqual(
     ring({ me: benched("me", 1, can) }, benched("you", 0, can)),
     [
-      ["highfive", "full"],
+      ["highfive", null],
       ["cheers", null],
     ],
   );
@@ -106,11 +106,11 @@ test("캔을 든 손님과 장난: 캔을 들고도 뺏고 흔들고 재촉하�
   assert.deepEqual(
     ring({ me }, you),
     [
-      ["highfive", "full"],
+      ["highfive", null],
       ["steal", null],
       ["cheers", null],
     ],
-    "캔을 든 손으로 하이파이브는 못 해도 토핑은 뺏는다",
+    "캔을 든 손으로 하이파이브도 하고 토핑도 뺏는다",
   );
   const behind = guest("me", { x: W.stoolX[2], z: W.stoolZ + 0.55, ...can });
   assert.equal(kinds.shake.available(view({ me: behind }), you), null);
@@ -122,6 +122,8 @@ test("캔을 든 손님과 장난: 캔을 들고도 뺏고 흔들고 재촉하�
     ["counter", "hand"],
   );
   assert.equal(canPlace({ ...drawn, eating: false, own: true }), "counter", "제 눈으로 보는 자리에서는 늘 카운터에 있다");
+  // A slap of 하이파이브 needs the right hand empty: the can stands on the counter for it, and is back in the hand after it.
+  assert.deepEqual([canPlace({ ...drawn, busy: true }), canPlace({ ...drawn, busy: false })], ["counter", "hand"]);
   assert.deepEqual(kinds.steal.clips, { guest: ["eat"] });
   // A flinch under the ladle and a wobble on a shaken stool are clips of the whole body: the can goes where the hand goes.
   for (const clip of ["flinch_seated", "wobble"]) assert.equal(contract.clips.guest[clip].layer, undefined, clip);

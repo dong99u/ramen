@@ -65,15 +65,15 @@ test("골목의 종류는 내놓는 자리가 정해져 있다: 자판기와 벤
   const row = (list) => list.map((offer) => [offer.kind, offer.off?.reason ?? null]);
   assert.deepEqual(row(offers("emote", view())).at(-1), ["rub_hands", null], "캔이 없으면 마시기는 보이지 않는다");
   assert.deepEqual(row(offers("emote", view({ me: guest("me", can) }))).at(-1), ["drink", null], "캔을 들면 감정 표현 줄 끝에 마시기");
-  assert.deepEqual(row(offers("guest", view(), guest("you", { x: 1, ...can }))), [["highfive", "full"]], "캔이 없으면 건배는 보이지 않는다");
+  assert.deepEqual(row(offers("guest", view(), guest("you", { x: 1, ...can }))), [["highfive", null]], "캔이 없으면 건배는 보이지 않고, 캔을 든 손님과도 하이파이브는 한다");
   assert.deepEqual(
     row(offers("guest", view({ me: guest("me", can) }), guest("you", { x: 1, ...can }))),
-    [["highfive", "full"], ["cheers", null]],
-    "둘 다 캔을 들면 하이파이브는 흐리고 건배가 된다",
+    [["highfive", null], ["cheers", null]],
+    "둘 다 캔을 들면 하이파이브도 건배도 된다",
   );
   assert.deepEqual(
     row(offers("guest", view({ me: guest("me", can) }), guest("you", { x: 1 }))),
-    [["highfive", "full"], ["cheers", "hold"]],
+    [["highfive", null], ["cheers", "hold"]],
     "상대에게 캔이 없으면 건배는 흐리다",
   );
   assert.deepEqual(
@@ -203,8 +203,8 @@ test("받겠다고 했는데 되지 않은 청: 캔 때문이면 두 손님이 �
     // play, why, of (as the guest who asked would be told), what the asker reads, what the asked guest reads
     ["cheers", "hold", "me", mine, theirs, "청한 손님의 캔이 식었다"],
     ["cheers", "hold", "them", theirs, mine, "청받은 손님의 캔이 식었다"],
-    ["highfive", "full", "me", myHand, theirHand, "청한 손님이 그사이 캔을 뽑았다"],
-    ["highfive", "full", "them", theirHand, myHand, "청받은 손님이 그사이 캔을 뽑았다"],
+    ["highfive", "full", "me", myHand, theirHand, "든 것을 말하지 않는 예전 방: 청한 손님이 그사이 캔을 뽑았다"],
+    ["highfive", "full", "them", theirHand, myHand, "든 것을 말하지 않는 예전 방: 청받은 손님이 그사이 캔을 뽑았다"],
     ["cheers", "pose", "them", both, both, "한 사람이 앉았다: 누가 앉았든 둘의 일이다"],
     ["highfive", "pose", "them", both, both, "하이파이브도 같다"],
     ["cheers", "far", undefined, "조금 더 가까이 가 주세요.", "조금 더 가까이 가 주세요.", "누구의 것도 아닌 까닭"],
@@ -290,7 +290,8 @@ test("캔은 손에, 먹는 동안과 제 눈에는 카운터에, 자판기에�
     [{ since: Infinity, seated: true }, "hand", "앉아서도 손에"],
     [{ since: Infinity, seated: true, eating: true }, "counter", "한입 먹는 동안에는 그릇 옆에"],
     [{ since: Infinity, seated: true, own: true }, "counter", "내 자리에서는 팔이 안 보이니 그릇 옆에"],
-    [{ since: Infinity, busy: true }, "away", "고양이를 쓰다듬는 손에는 없다"],
+    [{ since: Infinity, busy: true }, "away", "고양이를 쓰다듬는 손에도, 서서 하이파이브를 치는 손에도 없다"],
+    [{ since: Infinity, seated: true, busy: true }, "counter", "앉아서 하이파이브를 치는 동안에는 그릇 옆에"],
     [{ since: Infinity, seated: true, own: true, using: true }, "hand", "내 자리에서 마시거나 건배할 때는 캔이 올라온다"],
     [{ since: Infinity, seated: true, eating: true, using: true }, "counter", "한입이 먼저다"],
   ];

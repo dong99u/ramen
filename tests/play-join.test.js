@@ -354,13 +354,21 @@ test("받는 장난의 수와 청의 쉬는 시간은 따로 센다: 방금 흔�
   assert.deepEqual(c.play("a", "cheers", { target: "b" }).map((event) => event.kind), ["requested", "requested"]);
 });
 
-test("청이 깨진 까닭은 누구 탓인지와 함께 온다: 하이파이브를 청받은 손님이 그사이 캔을 뽑으면 그 손님의 손이 찼다고 알린다", () => {
+test("청이 깨진 까닭은 누구 탓인지와 함께 온다: 하이파이브를 청받은 손님이 그사이 캔을 뽑아도 되지만, 타코야키 배를 받으면 그 손님의 손이 찼다고 알린다", () => {
   const c = cart({ rules: noLadle });
   c.stand("a", vending.x, vending.z);
   c.stand("b", vending.x, vending.z);
-  const asked = c.play("a", "highfive", { target: "b" });
-  assert.deepEqual(asked.map((event) => event.kind), ["requested", "requested"]);
+  const first = c.play("a", "highfive", { target: "b" });
   c.play("b", "can");
+  assert.deepEqual(
+    c.answer("b", first[0].n, true, second).map(({ kind, play, to }) => [kind, play, to]),
+    [["played", "highfive", "b"]],
+    "캔은 손뼉을 치는 동안 내려놓으니 막지 않는다",
+  );
+  const asked = c.play("a", "highfive", { target: "b" }, 3 * second);
+  assert.deepEqual(asked.map((event) => event.kind), ["requested", "requested"]);
+  // A tray of takoyaki in hand, as a share would leave it (shared/takoyaki.js).
+  Object.assign(c.room.guests.get("b"), { hold: "tako", tako: 1 });
   const ended = c.answer("b", asked[0].n, true, second);
   assert.deepEqual(
     ended.map(({ kind, only, why, of }) => [kind, only, why, of]),

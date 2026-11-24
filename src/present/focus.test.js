@@ -79,7 +79,9 @@ test("손님의 프롬프트: 지금 할 수 있는 첫 놀이를 E로, 더 있�
   assert.deepEqual([item.id, item.type, item.verbs, item.more], ["guest:you", "guest", [{ key: "E", label: "하이파이브", kind: "highfive", off: false, picks: null }], false]);
   const can = { hold: "can" };
   const [both] = interactables({ view: view({ me: guest("me", can) }), guests: [{ guest: { ...you, ...can }, at: [1, 1.2, 6] }] });
-  assert.deepEqual([both.verbs[0].kind, both.verbs[0].off, both.more], ["cheers", false, true], "캔을 든 손에는 하이파이브가 흐리고 건배가 먼저, 휠에는 둘 다");
+  assert.deepEqual([both.verbs[0].kind, both.verbs[0].off, both.more], ["cheers", false, true], "캔을 든 두 손님 사이에는 건배가 먼저, 휠에는 하이파이브도");
+  const [one] = interactables({ view: view({ me: guest("me", can) }), guests: [{ guest: you, at: [1, 1.2, 6] }] });
+  assert.deepEqual([one.verbs[0].kind, one.verbs[0].off, one.more], ["highfive", false, true], "한 사람만 캔을 들면 하이파이브가 먼저, 흐린 건배는 휠에");
   const [offed] = interactables({ view: view({ asking: true }), guests: [{ guest: you, at: [1, 1.2, 6] }] });
   assert.deepEqual([offed.verbs[0].label, offed.verbs[0].off], ["하이파이브", true], "할 수 없으면 흐리게 띄우고, 누르면 까닭을 말한다");
 
