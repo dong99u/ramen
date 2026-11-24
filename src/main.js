@@ -279,6 +279,18 @@ function megabytes(bytes) {
   return (bytes / 1e6).toFixed(1);
 }
 
+/**
+ * Rapier, the physics the alley's walls stand on (src/world/physics.js). It
+ * is a chunk of its own, off the one that paints the start card, and is read
+ * and started while the models download.
+ */
+let rapier = null;
+const loadRapier = () =>
+  import("@dimforge/rapier3d-compat").then(async ({ default: RAPIER }) => {
+    await RAPIER.init();
+    return RAPIER;
+  });
+
 /** The props of the play round: read when something first needs one, never while the loading bar is up. */
 const loadProps = () =>
   loadModels({ base, tier: engine.tier, only: ["props"] }).then((loaded) => loaded.props);
@@ -319,6 +331,7 @@ async function build(tier) {
     audio,
     models,
     modules,
+    rapier,
     quality: tier,
     loadProps,
     loadModel,
@@ -351,6 +364,9 @@ async function main() {
   const formAt = performance.now();
   hud.setLoading(0, "골목을 짓는 중…");
   const start = quality.choice === "auto" ? guessTier(engine.renderer) : quality.choice;
+  const physics = loadRapier();
+  // A model that fails first is the error the guest reads: this one is not left unhandled behind it.
+  physics.catch(() => {});
   models = await loadModels({
     base,
     tier: filesFor(start),
@@ -365,6 +381,7 @@ async function main() {
     },
   });
 
+  rapier = await physics;
   hud.setLoading(0.94, "등불을 켜는 중…");
   const building = performance.now();
   game = await build(start);

@@ -1,6 +1,6 @@
 import { TICK_MS, standing, tickFeet } from "../../shared/jump.js";
 import { AVATAR } from "../config.js";
-import { clampToStreet, floorUnder, resolveCircle } from "../world/colliders.js";
+import { clampToStreet } from "../world/colliders.js";
 
 /** Asks for no jump. */
 const STILL = Object.freeze({ presses: 0, held: false, may: false });
@@ -35,7 +35,7 @@ export function createLocomotion({ world, onJump = null }) {
   let feet = standing();
   let spare = 0;
   let pending = 0;
-  const floorAt = (y) => floorUnder(world.colliders, pose.x, pose.z, y);
+  const floorAt = (y) => world.physics.floorUnder(pose.x, pose.z, y);
 
   function stop() {
     route = [];
@@ -59,6 +59,8 @@ export function createLocomotion({ world, onJump = null }) {
       pose.y = pose.floor = 0;
       pose.airborne = false;
       stop();
+      // The loose things of the alley are told where the guest now stands.
+      world.physics.slide(pose, 0, 0, AVATAR.radius, 0);
     },
     /** `face` is a heading to turn to when the walk is over. */
     walkTo(points, arrive, face = null) {
@@ -113,10 +115,10 @@ export function createLocomotion({ world, onJump = null }) {
         if (Math.abs(Math.atan2(Math.sin(facing - pose.yaw), Math.cos(facing - pose.yaw))) < 1e-3) facing = null;
       }
       const before = { x: pose.x, z: pose.z };
+      // A guest who stands still takes no step, and the walls are not asked.
+      const stride = speed > 0.01 ? dt : 0;
+      world.physics.slide(pose, vx * stride, vz * stride, AVATAR.radius, feet.y);
       if (speed > 0.01) {
-        pose.x += vx * dt;
-        pose.z += vz * dt;
-        resolveCircle(pose, AVATAR.radius, world.colliders, 2, feet.y);
         clampToStreet(pose, AVATAR.radius);
         pose.yaw = turnToward(pose.yaw, Math.atan2(vx, vz), AVATAR.turnRate * dt);
       }

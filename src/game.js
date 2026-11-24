@@ -158,6 +158,7 @@ export function createGame({
   audio,
   models,
   modules,
+  rapier,
   quality,
   loadProps,
   loadModel = null,
@@ -173,7 +174,7 @@ export function createGame({
     environment: scene.environment,
     nearLimit: LIGHTS.nearLimit,
   });
-  const world = assembleWorld({ engine, models, materials });
+  const world = assembleWorld({ engine, models, materials, rapier });
   materials.setWetness(1);
   materials.setShelter?.(world.shelter);
   const practicals = world.lights.descriptors;

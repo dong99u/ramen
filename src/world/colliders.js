@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { JUMP } from "../../shared/jump.js";
 import { world as W } from "../config.js";
 
 const corner = new THREE.Vector3();
@@ -75,74 +74,6 @@ export function clampToStreet(position, radius) {
   position.x = bestX;
   position.z = bestZ;
   return position;
-}
-
-/**
- * Pushes a circle (x,z,radius) out of every collider that reaches walking
- * height. `feet` is how high the feet are: a guest up on something, or in
- * the air over it, passes over what is below them.
- */
-export function resolveCircle(position, radius, colliders, iterations = 2, feet = 0) {
-  let touched = false;
-  for (let pass = 0; pass < iterations; pass++) {
-    let moved = false;
-    for (const c of colliders) {
-      if (c.minY > feet + 1.7 || c.maxY < 0.12 || c.maxY <= feet + JUMP.step) continue;
-      const dx = position.x - c.cx;
-      const dz = position.z - c.cz;
-      const lx = dx * c.ax[0] + dz * c.ax[1];
-      const lz = dx * c.az[0] + dz * c.az[1];
-      const qx = Math.max(-c.hx, Math.min(c.hx, lx));
-      const qz = Math.max(-c.hz, Math.min(c.hz, lz));
-      let ox = lx - qx;
-      let oz = lz - qz;
-      let distance = Math.hypot(ox, oz);
-      let push;
-      if (distance < 1e-6) {
-        const px = c.hx - Math.abs(lx);
-        const pz = c.hz - Math.abs(lz);
-        if (px < pz) {
-          ox = Math.sign(lx) || 1;
-          oz = 0;
-          push = px + radius;
-        } else {
-          ox = 0;
-          oz = Math.sign(lz) || 1;
-          push = pz + radius;
-        }
-      } else {
-        if (distance >= radius) continue;
-        ox /= distance;
-        oz /= distance;
-        push = radius - distance;
-      }
-      position.x += (ox * c.ax[0] + oz * c.az[0]) * push;
-      position.z += (ox * c.ax[1] + oz * c.az[1]) * push;
-      moved = true;
-      touched = true;
-    }
-    if (!moved) break;
-  }
-  return touched;
-}
-
-/**
- * 점프: the height of what holds feet at `feet` over (x, z): the highest top
- * of a collider that is low enough to stand on (`JUMP.reach`), not above the
- * feet, and has the middle of the feet over it or within `JUMP.footing` of
- * its edge. The ground (0) when there is none.
- */
-export function floorUnder(colliders, x, z, feet) {
-  let floor = 0;
-  for (const c of colliders) {
-    if (c.maxY <= floor || c.maxY < 0.12 || c.maxY > JUMP.reach || c.maxY > feet + JUMP.step) continue;
-    const dx = x - c.cx;
-    const dz = z - c.cz;
-    const lx = dx * c.ax[0] + dz * c.ax[1];
-    const lz = dx * c.az[0] + dz * c.az[1];
-    if (Math.abs(lx) <= c.hx + JUMP.footing && Math.abs(lz) <= c.hz + JUMP.footing) floor = c.maxY;
-  }
-  return floor;
 }
 
 /**
