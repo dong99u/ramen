@@ -457,7 +457,7 @@ def ground_colour(p, n, tint):
     # Lime lines: scuffed away in stretches, never bright.
     keep = np.clip((vnoise(p, 0.9, 24) * 0.6 + vnoise(p, 3.1, 25) * 0.4 - 0.36) / 0.2, 0, 1) * (1 - 0.6 * low)
     ground = np.asarray(EARTH)[None, :] * c[:, None] * hue
-    limed = ground * (1 - 0.5 * keep[:, None]) + np.asarray(LIME)[None, :] * 0.62 * 0.5 * keep[:, None]
+    limed = ground * (1 - 0.34 * keep[:, None]) + np.asarray(LIME)[None, :] * 0.6 * 0.34 * keep[:, None]
     rgb = np.where(earth[:, None], body, np.where(lime[:, None], limed, tint * (0.86 + 0.2 * mid[:, None])))
     alpha = np.where(earth | lime, 1 - low, 1.0)
     return np.concatenate([rgb * baked(p, n), alpha[:, None]], 1)
