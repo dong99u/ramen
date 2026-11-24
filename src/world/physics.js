@@ -23,8 +23,10 @@ const TELEPORT = 0.5;
 const KICK = { below: 0.3, above: 0.5 };
 /** How a loose thing slides, bounces and comes to rest. */
 const LOOSE = { friction: 0.6, restitution: 0.25, linearDamping: 0.4, angularDamping: 1.2 };
-/** A thing that was laid down has been moved once it is this far from there, in metres, or this fast, in metres and radians a second. */
-const STIR = { far: 0.01, linear: 0.1, angular: 2 };
+/** How near, in metres, the feet or a moving thing come to a held thing before the step in which they would touch it. */
+const TOUCH = 0.005;
+/** A thing slower than this, in metres a second, is lying, not moving: what lies against a held thing does not set it going. */
+const SLOW = 0.05;
 /** A loose thing under this height has fallen out of the world. */
 const PIT = -1;
 
@@ -101,6 +103,8 @@ export function createPhysics(RAPIER, colliders) {
       RAPIER.ColliderDesc.cylinder((KICK.below + KICK.above) / 2, radius).setFriction(0.3).setCollisionGroups(groups(FEET, PROP)),
       kicker,
     );
+    drum = new RAPIER.Cylinder((KICK.below + KICK.above) / 2, radius);
+    feetAt = null;
     fitted = radius;
   }
 
@@ -148,20 +152,22 @@ export function createPhysics(RAPIER, colliders) {
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
   /**
-   * The loose things: { object, body, collider, home, inside, led, laid }.
-   * `led` is one another page moves. `laid` is where one was laid down that
-   * nothing has moved since: Rapier keeps a body it was handed awake for a
-   * second or so, and it rests from the moment it was laid.
+   * The loose things: { object, body, collider, form, span, home, inside, held, led }.
+   * Each is one of three to the simulation. A `held` one is a fixed body
+   * where it was laid: nothing moves it, whatever it leans on, until this
+   * guest's feet or a thing that is already moving reaches it, and then it
+   * is let go. A `led` one is carried where another page moves it and
+   * touches nothing. Any other is simulated. `form` is its shape, for asking
+   * what reaches it, and `span` how far its ends are from its middle.
    */
   const props = [];
   let spare = 0;
-
-  function putBack(prop) {
-    prop.body.setTranslation(prop.home.position, true);
-    prop.body.setRotation(prop.home.rotation, true);
-    prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-  }
+  /** The drum of the feet, where its middle was last told to be, and whether that has changed since the last step. A guest who stands still reaches nothing. */
+  let drum = null;
+  let feetAt = null;
+  let strode = false;
+  /** The places the drum passes on the way to `feetAt` in the coming step, the last of them `feetAt`. */
+  let path = [];
 
   /** Draws a loose thing where its body is. */
   function show(prop) {
@@ -171,23 +177,46 @@ export function createPhysics(RAPIER, colliders) {
     prop.object.quaternion.set(r.x, r.y, r.z, r.w);
   }
 
-  /** Whether something has moved a thing since it was laid: lying on the ground it only trembles. */
-  const stirred = ({ body, laid }) => {
-    const t = body.translation();
-    const v = body.linvel();
-    const w = body.angvel();
-    return (
-      Math.hypot(t.x - laid[0], t.y - laid[1], t.z - laid[2]) > STIR.far ||
-      Math.hypot(v.x, v.y, v.z) > STIR.linear ||
-      Math.hypot(w.x, w.y, w.z) > STIR.angular
-    );
-  };
+  /** Whether the feet, on their way this step, or a thing that is moving comes to touch held thing `prop` in the coming step. */
+  function reached(prop) {
+    const at = prop.body.translation();
+    const turn = prop.body.rotation();
+    if (strode && path.some((spot) => prop.form.contactShape(at, turn, drum, spot, UPRIGHT, TOUCH) !== null)) return true;
+    return props.some((other) => {
+      if (other.held || other.led || other.body.isSleeping()) return false;
+      const v = other.body.linvel();
+      const w = other.body.angvel();
+      const speed = Math.hypot(v.x, v.y, v.z) + Math.hypot(w.x, w.y, w.z) * other.span;
+      if (speed < SLOW) return false;
+      const far = speed * STEP + TOUCH;
+      return prop.form.contactShape(at, turn, other.form, other.body.translation(), other.body.rotation(), far) !== null;
+    });
+  }
+
+  /** Lets go of every held thing that is reached: from this step on it is simulated, and what reached it pushes it as it would any other. */
+  function letGo() {
+    for (const prop of props) {
+      if (!prop.held || !reached(prop)) continue;
+      prop.held = false;
+      prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    }
+  }
 
   /** Puts a loose thing somewhere without a push. */
   function place(prop, at, rot) {
     prop.body.setTranslation(vector(at), true);
     prop.body.setRotation(quaternion(rot), true);
     show(prop);
+  }
+
+  /** Holds a thing that is not led at a place, as it is put there. */
+  function hold(prop, at, rot) {
+    // It is let go as still as it is held.
+    prop.body.setLinvel(still, false);
+    prop.body.setAngvel(still, false);
+    prop.held = true;
+    prop.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
+    place(prop, at, rot);
   }
 
   // What is asked of the world before its first step is answered from the boxes as they were added.
@@ -234,8 +263,20 @@ export function createPhysics(RAPIER, colliders) {
       }
       const to = { x: pose.x, y: feetY + (KICK.above - KICK.below) / 2, z: pose.z };
       const from = kicker.translation();
-      if (Math.hypot(to.x - from.x, to.z - from.z) > TELEPORT) kicker.setTranslation(to, true);
+      const far = Math.hypot(to.x - from.x, to.z - from.z);
+      if (far > TELEPORT) kicker.setTranslation(to, true);
       else kicker.setNextKinematicTranslation(to);
+      if (!feetAt || to.x !== feetAt.x || to.y !== feetAt.y || to.z !== feetAt.z) {
+        strode = true;
+        // A stride is swept, a teleport is not: the drum is wider than the gap between two of these.
+        const stops = far > TELEPORT ? 1 : Math.max(1, Math.ceil(far / radius));
+        path = Array.from({ length: stops }, (_, n) => {
+          const part = (n + 1) / stops;
+          return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, z: from.z + (to.z - from.z) * part };
+        });
+        path[stops - 1] = to;
+      }
+      feetAt = to;
       return pose;
     },
     /**
@@ -275,17 +316,21 @@ export function createPhysics(RAPIER, colliders) {
      * cylinder never comes to rest on its side at this size. Its place is written back to
      * the object after every step. One that falls out of the world, or that
      * `inside(x, z)` says has left where it may be, goes back to where it was
-     * added. Answers { resting, at, rot }: whether it lies still, and where and
+     * added and is held there. Answers { resting, at, rot }: whether it lies still, and where and
      * how it lies, [x, y, z] and a quaternion [x, y, z, w].
      *
      * A thing another page moves is led instead: `follow(at, rot)` takes it
      * out of the simulation (it touches nothing, nothing moves it, and it is
      * not put back) and carries it to that place over the next step.
-     * `lay(at, rot)` gives it back, lying still there.
+     * `lay(at, rot)` holds it there, as it is put: it is not simulated, so
+     * it does not settle, slide or fall from that place, until the guest's
+     * moving feet or a thing that is moving reaches it. `resting` is that it
+     * is held or lies asleep.
      */
     addProp(object, { shape, mass, inside = null }) {
       const position = { x: object.position.x, y: object.position.y, z: object.position.z };
       const rotation = { x: object.quaternion.x, y: object.quaternion.y, z: object.quaternion.z, w: object.quaternion.w };
+      const home = { at: [position.x, position.y, position.z], rot: [rotation.x, rotation.y, rotation.z, rotation.w] };
       const body = world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic()
           .setTranslation(position.x, position.y, position.z)
@@ -305,11 +350,21 @@ export function createPhysics(RAPIER, colliders) {
           .setCollisionGroups(groups(PROP, WALL | GROUND | PROP | FEET)),
         body,
       );
-      const prop = { object, body, collider, home: { position, rotation }, inside, led: false, laid: null };
+      const prop = {
+        object,
+        body,
+        collider,
+        form: shape.capsule ? new RAPIER.Capsule(shape.capsule[1] - shape.capsule[0], shape.capsule[0]) : new RAPIER.Cuboid(...shape.box),
+        span: shape.capsule ? shape.capsule[1] : Math.hypot(...shape.box),
+        home,
+        inside,
+        held: false,
+        led: false,
+      };
       props.push(prop);
       return {
         get resting() {
-          return prop.laid !== null || body.isSleeping();
+          return prop.held || body.isSleeping();
         },
         get at() {
           const t = body.translation();
@@ -320,13 +375,13 @@ export function createPhysics(RAPIER, colliders) {
           return [r.x, r.y, r.z, r.w];
         },
         follow(at, rot) {
-          prop.laid = null;
           if (prop.led) {
             body.setNextKinematicTranslation(vector(at));
             body.setNextKinematicRotation(quaternion(rot));
             return;
           }
           prop.led = true;
+          prop.held = false;
           body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
           collider.setCollisionGroups(groups(PROP, 0));
           place(prop, at, rot);
@@ -334,13 +389,9 @@ export function createPhysics(RAPIER, colliders) {
         lay(at, rot) {
           if (prop.led) {
             prop.led = false;
-            body.setBodyType(RAPIER.RigidBodyType.Dynamic, false);
             collider.setCollisionGroups(groups(PROP, WALL | GROUND | PROP | FEET));
           }
-          place(prop, at, rot);
-          body.setLinvel(still, true);
-          body.setAngvel(still, true);
-          prop.laid = [...at];
+          hold(prop, at, rot);
         },
       };
     },
@@ -349,16 +400,18 @@ export function createPhysics(RAPIER, colliders) {
       let stepped = false;
       // A long stall (a tab in the background) is not caught up step by step.
       for (spare += Math.min(dt, 0.25); spare >= STEP; spare -= STEP) {
+        letGo();
         world.step();
+        strode = false;
         stepped = true;
       }
       if (!stepped) return;
       for (const prop of props) {
-        if (prop.laid && (prop.body.isSleeping() || stirred(prop))) prop.laid = null;
+        if (prop.held) continue;
         const t = prop.body.translation();
-        if (!prop.led && (!(t.y > PIT) || (prop.inside && !prop.inside(t.x, t.z)))) putBack(prop);
+        if (!prop.led && (!(t.y > PIT) || (prop.inside && !prop.inside(t.x, t.z)))) hold(prop, prop.home.at, prop.home.rot);
         else if (!prop.led && prop.body.isSleeping()) continue;
-        show(prop);
+        else show(prop);
       }
     },
     dispose() {

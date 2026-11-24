@@ -13,13 +13,15 @@ const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /**
  * Whose a can is on this page, and what it becomes next.
  *
- * - `free`: nobody's. It lies asleep in the simulation, where the room has it.
+ * - `free`: nobody's. It is held where the room has it, out of the simulation, until this page's guest reaches it.
  * - `mine`: this page set it moving. It is simulated here and the room is told where it is.
  * - `theirs`: another guest's page moves it. It is out of the simulation and follows what the room says.
  *
  * `theirs` is that the room names another guest as its mover, `awake` that
- * it moves in this page's simulation, and `settled` that it lies still and
- * the room has it there (or would not have it at all).
+ * this guest's feet, or a can this page is already moving, reached it and it
+ * moves in this page's simulation (physics.js lets a held thing go for
+ * nothing else), and `settled` that it lies still and the room has it there
+ * (or would not have it at all).
  */
 export function nextState(state, { theirs, awake, settled }) {
   if (theirs) return "theirs";
@@ -86,11 +88,9 @@ export function createLitter({ scene, physics, props, clock = () => performance.
   }
 
   const enter = {
-    /** Where the room has it: the same on every page. One of this page's own that the room has where it lies is left asleep there. */
-    free(can, said, from) {
-      if (!said) return;
-      if (from === "theirs" || apart(said.at, can.body.at) > SAME) lay(can, said);
-      else can.lies = [...said.at];
+    /** Held where the room has it: the same on every page, to the millimetre. One the room does not keep is held where it stopped. */
+    free(can, said) {
+      lay(can, said ?? { at: can.body.at, rot: can.body.rot });
     },
     mine(can) {
       can.sentAt = -Infinity;
@@ -148,9 +148,8 @@ export function createLitter({ scene, physics, props, clock = () => performance.
           settled: can.state === "mine" && settled(can, said, room, now),
         });
         if (next !== can.state) {
-          const from = can.state;
           can.state = next;
-          enter[next](can, said, from);
+          enter[next](can, said);
         }
         during[next](can, said, room);
       }
