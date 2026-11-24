@@ -13,16 +13,31 @@ const { tub } = contract.world.festival.goldfish;
  */
 export const WATER = Object.freeze({ long: tub.maxZ - tub.minZ, across: tub.maxX - tub.minX });
 
-/** The paper scoop: its radius in metres, and how far inside it a fish's middle must be to stay on it. */
-export const POI = Object.freeze({ radius: 0.045, hold: 0.8 });
+/**
+ * The paper scoop: its radius in metres, how far inside it a fish's middle
+ * must be to stay on it, and the share of a fish's weight the paper still
+ * feels when that middle sits at the edge of the hold, where the frame
+ * carries the rest (the whole weight at the centre, less and less toward the
+ * edge): scooping near the rim is the knack.
+ */
+export const POI = Object.freeze({ radius: 0.045, hold: 0.8, rim: 0.35 });
 
 /**
  * What wears the paper, in strength per second (it starts at 1 and tears at
  * 0): soaking, and more for each metre a second it is dragged through the
  * water faster than `easy`; once for a dip, and on each lift for the water
- * and the fish on it.
+ * and the fish on it (`liftCost`). The fish weigh most of it: the black and
+ * the golden ones so much that lifting them on the middle of the paper leaves
+ * little for anything else.
  */
-export const PAPER = Object.freeze({ soak: 0.035, drag: 0.6, easy: 0.05, dip: 0.015, lift: 0.015, weight: { red: 0.1, black: 0.22, gold: 0.16 } });
+export const PAPER = Object.freeze({
+  soak: 0.01,
+  drag: 1.2,
+  easy: 0.05,
+  dip: 0.003,
+  lift: 0.004,
+  weight: Object.freeze({ red: 0.04, black: 0.32, gold: 0.26 }),
+});
 
 /** How each kind swims: metres a second at ease and when startled, and how readily it is startled by a moving scoop. */
 const SWIM = {
@@ -59,36 +74,50 @@ export function numbers(seed) {
 const MARGIN = 0.035;
 
 /**
+ * The keeper tops the tub up: once `at` or fewer fish are left, `least` to
+ * `most` reds swim in from the walls, one of them a black one time in
+ * `black`. The golden one is never added.
+ */
+export const REFILL = Object.freeze({ at: 5, least: 3, most: 5, black: 0.5 });
+
+/** A new fish of `kind` heading `heading`, at where `place()` says ([u, v]), its looks from the round's numbers. */
+function hatch(round, kind, heading, place) {
+  const { random } = round;
+  const coat = SPECIAL[kind] ?? COATS[Math.floor(random() * COATS.length)];
+  const size = (kind === "red" ? 0.052 : 0.062) + random() * 0.016;
+  const [u, v] = place();
+  return {
+    id: round.fish.length,
+    kind,
+    coat,
+    size,
+    u,
+    v,
+    heading,
+    speed: SWIM[kind].ease,
+    turn: 0,
+    fright: 0,
+    phase: random() * Math.PI * 2,
+    depth: 0.4 + random() * 0.6,
+    gone: false,
+  };
+}
+
+/**
  * A fresh round: `tub.least` to `tub.most` fish with every black and the
  * golden one among them, spread over the water, and a dry scoop.
  */
 export function createRound(seed = Date.now()) {
   const random = numbers(seed);
-  const { least, most } = GOLDFISH.tub;
+  const { least, most, black, gold } = GOLDFISH.tub;
   const count = least + Math.floor(random() * (most - least + 1));
-  const kinds = [...Array(FISH.black.most).fill("black"), ...Array(FISH.gold.most).fill("gold")];
+  const kinds = [...Array(black).fill("black"), ...Array(gold).fill("gold")];
   while (kinds.length < count) kinds.push("red");
-  const fish = kinds.map((kind, id) => {
-    const heading = random() * Math.PI * 2;
-    return {
-      id,
-      kind,
-      coat: SPECIAL[kind] ?? COATS[Math.floor(random() * COATS.length)],
-      size: (kind === "red" ? 0.052 : 0.062) + random() * 0.016,
-      u: MARGIN + random() * (WATER.long - 2 * MARGIN),
-      v: MARGIN + random() * (WATER.across - 2 * MARGIN),
-      heading,
-      speed: SWIM[kind].ease,
-      turn: 0,
-      fright: 0,
-      phase: random() * Math.PI * 2,
-      depth: 0.4 + random() * 0.6,
-      gone: false,
-    };
-  });
+  const round = { random, fish: [] };
+  for (const kind of kinds)
+    round.fish.push(hatch(round, kind, random() * Math.PI * 2, () => [MARGIN + random() * (WATER.long - 2 * MARGIN), MARGIN + random() * (WATER.across - 2 * MARGIN)]));
   return {
-    random,
-    fish,
+    ...round,
     poi: { u: WATER.long / 2, v: -0.06, down: false, wet: 0, under: 0, paper: 1, torn: false, speed: 0 },
     caught: { red: 0, black: 0, gold: 0 },
     ms: 0,
@@ -98,6 +127,42 @@ export function createRound(seed = Date.now()) {
 
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const inWater = (u, v) => u > 0 && u < WATER.long && v > 0 && v < WATER.across;
+
+/**
+ * What lifting `fish` (or nothing) costs the paper: the lift itself, and the
+ * fish's weight by how far its middle is from the scoop's: all of it at the
+ * centre, `POI.rim` of it at the edge of the hold.
+ */
+export function liftCost(poi, fish) {
+  if (!fish) return PAPER.lift;
+  const edge = Math.min(1, Math.hypot(fish.u - poi.u, fish.v - poi.v) / (POI.radius * POI.hold));
+  return PAPER.lift + PAPER.weight[fish.kind] * (1 - (1 - POI.rim) * edge);
+}
+
+/** Tops the tub up once it runs low (`REFILL`): the new fish swim in from a wall. Answers their ids. */
+function refill(round) {
+  const live = round.fish.filter((one) => !one.gone).length;
+  if (live > REFILL.at) return [];
+  const { random } = round;
+  const count = REFILL.least + Math.floor(random() * (REFILL.most - REFILL.least + 1));
+  const black = random() < REFILL.black ? Math.floor(random() * count) : -1;
+  const ids = [];
+  for (let n = 0; n < count; n += 1) {
+    // From the far wall or one of the ends, never the side the guest crouches at.
+    const wall = Math.floor(random() * 3);
+    const along = random();
+    const [u, v, heading] =
+      wall === 0
+        ? [MARGIN + along * (WATER.long - 2 * MARGIN), WATER.across - 0.015, -Math.PI / 2]
+        : wall === 1
+          ? [0.015, MARGIN + along * (WATER.across - 2 * MARGIN), 0]
+          : [WATER.long - 0.015, MARGIN + along * (WATER.across - 2 * MARGIN), Math.PI];
+    const one = hatch(round, n === black ? "black" : "red", heading + (random() - 0.5) * 0.8, () => [u, v]);
+    round.fish.push(one);
+    ids.push(one.id);
+  }
+  return ids;
+}
 
 /** The fish on the scoop right now: the free one whose middle is nearest its middle, well inside its rim. */
 export function fishOver(round) {
@@ -178,6 +243,7 @@ function swim(round, dt) {
  *   lift    it came out with nothing on it
  *   catch   it came out with `fish` on it, now in the bowl
  *   tear    the paper tore (`fish` fell back off it, if there was one)
+ *   refill  new fish swam in (`fish`, their ids), the tub having run low
  *   end     the round is over: `why` is "torn", "time" or "empty"
  */
 export function step(round, dt, input) {
@@ -190,7 +256,7 @@ export function step(round, dt, input) {
   if (!down && poi.down) {
     // Out of the water where it was: whatever is on the paper comes too, if the paper holds.
     const fish = poi.under * 1000 >= GOLDFISH.catchMs ? fishOver(round) : null;
-    poi.paper -= PAPER.lift + (fish ? PAPER.weight[fish.kind] : 0);
+    poi.paper -= liftCost(poi, fish);
     if (poi.paper <= 0) {
       poi.torn = true;
       happened.push({ type: "tear", u: poi.u, v: poi.v, fish: fish?.id ?? null });
@@ -223,6 +289,10 @@ export function step(round, dt, input) {
   }
   poi.paper = Math.max(0, poi.paper);
   swim(round, dt);
+  if (!poi.torn) {
+    const fresh = refill(round);
+    if (fresh.length) happened.push({ type: "refill", fish: fresh });
+  }
   const why = poi.torn ? "torn" : round.fish.every((one) => one.gone) ? "empty" : round.ms >= GOLDFISH.roundMs ? "time" : null;
   if (why) {
     round.over = why;

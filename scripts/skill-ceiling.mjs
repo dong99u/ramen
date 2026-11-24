@@ -1,12 +1,13 @@
-// 기술의 천장: plays the shooting rounds with simple policies
+// 기술의 천장: plays the shooting and goldfish rounds with simple policies
 // and prints their scores, so the rules are tuned by measurement. Deterministic:
 // every round is seeded. `node scripts/skill-ceiling.mjs [runs] [new|old]`:
 // "old" shoots six corks and no more, but with this checkout's prizes, so the
 // old game's numbers come from running it on a checkout from before the
 // change. The tests (tests/ceiling.test.js) run a few of the same rounds.
 import contract from "../shared/contract.json" with { type: "json" };
+import { FISH, GOLDFISH, scoreOf as fishScore } from "../shared/goldfish.js";
 import { PRIZES, SHOOTING } from "../shared/shooting.js";
-import { numbers } from "../src/festival/goldfish-sim.js";
+import { createRound, fishOver, numbers, step, POI, WATER } from "../src/festival/goldfish-sim.js";
 import { knock, prizeBody, rock, still } from "../src/festival/shooting-sim.js";
 
 const stall = contract.world.festival.shooting;
@@ -116,6 +117,108 @@ export const SHOOTERS = Object.freeze({
   best: { spread: 0.006, share: 0.94, aimMs: 150 },
 });
 
+// ------------------------------------------------------------------ 금붕어
+
+/**
+ * One round at the tub. The policy hovers the scoop over a fish (the
+ * priciest, or the nearest), dips it there with an aiming error of `slop`
+ * metres, follows the fish under the water no faster than `follow` m/s with
+ * the fish's middle `rim` of the hold from the scoop's middle (0: the
+ * centre, 1: the edge), lifts after `wait` seconds under if the fish is on
+ * the paper, gives up after `giveUp`, and pauses `think` seconds between
+ * tries.
+ */
+export function scoopRound(seed, { rim: aimRim, loose = false, chase = false, follow, wait, think, slop, pick, lead = 0.2, giveUp = 2.5 }) {
+  const round = createRound(seed);
+  const random = numbers(seed ^ 0x5eed);
+  const dt = 1 / 60;
+  const edge = POI.radius * POI.hold;
+  let mode = "think";
+  let clock = think;
+  let target = null;
+  let error = [0, 0];
+  let rim = aimRim;
+  const at = { u: WATER.long / 2, v: 0.02 };
+  /** Fish that got away lately, by id: when they may be tried again. */
+  const shy = new Map();
+  /** Where the scoop should be for the target `ahead` seconds on: its middle `rim` of the hold off the fish's, on the side the guest is. */
+  const want = (ahead = 0) => {
+    const u = target.u + Math.cos(target.heading) * target.speed * ahead;
+    const v = target.v + Math.sin(target.heading) * target.speed * ahead;
+    return [u + error[0], Math.max(0.005, v - rim * edge + error[1])];
+  };
+  const toward = ([u, v], speed) => {
+    const du = u - at.u;
+    const dv = v - at.v;
+    const gap = Math.hypot(du, dv);
+    const move = Math.min(gap, speed * dt);
+    if (gap > 0) Object.assign(at, { u: at.u + (du / gap) * move, v: at.v + (dv / gap) * move });
+    return gap - move;
+  };
+  while (!round.over) {
+    let down = false;
+    if (mode === "think") {
+      clock -= dt;
+      if (clock <= 0) {
+        const live = round.fish.filter((one) => !one.gone && !((shy.get(one.id) ?? 0) > round.ms));
+        const value = (one) => (pick === "best" ? FISH[one.kind].points : 0) - Math.hypot(one.u - at.u, one.v - at.v);
+        target = live.reduce((best, one) => (value(one) > value(best) ? one : best), live[0]);
+        if (!target) {
+          clock = think;
+          continue;
+        }
+        error = [normal(random) * slop, normal(random) * slop];
+        // A guest who does not know the knack lifts the fish wherever on the paper it happens to be.
+        if (loose) rim = aimRim * Math.sqrt(random());
+        mode = "approach";
+      }
+    } else if (mode === "approach") {
+      if (target.gone) mode = "think";
+      else if (chase) {
+        // Puts the scoop straight in and chases the fish through the water.
+        down = true;
+        if (toward(want(), follow) < 0.004) {
+          mode = "under";
+          clock = 0;
+        }
+      } else if (toward(want(lead), 1.2) < 0.002) {
+        mode = "under";
+        clock = 0;
+        down = true;
+      }
+    } else if (mode === "under") {
+      clock += dt;
+      down = true;
+      const lost = toward(want(), follow) > edge;
+      const over = fishOver({ ...round, poi: { ...round.poi, u: at.u, v: at.v } });
+      if ((clock >= wait && over) || lost || clock >= giveUp || target.gone) {
+        if (!(clock >= wait && over)) shy.set(target.id, round.ms + 4000);
+        down = false;
+        mode = "think";
+        clock = think;
+      }
+    }
+    step(round, dt, { u: at.u, v: at.v, down });
+  }
+  return { score: fishScore(round.caught), caught: { ...round.caught }, why: round.over, ms: Math.round(round.ms) };
+}
+
+/** Players at the tub. */
+export const SCOOPERS = Object.freeze({
+  /** Goes for the nearest fish, aims loosely, follows it fast, keeps the scoop under too long (the old rules' median, 6). */
+  naive: { rim: 0, follow: 0.2, wait: 1.1, think: 0.5, slop: 0.012, pick: "near" },
+  /** Puts the scoop straight in and chases the nearest fish through the water. */
+  stirrer: { rim: 0, chase: true, follow: 0.1, wait: 0.9, think: 0.5, slop: 0.008, pick: "near" },
+  /** Goes for the priciest fish, gently, lifting it wherever on the paper it happens to be. */
+  loose: { rim: 0.8, loose: true, follow: 0.06, wait: 0.7, think: 0.35, slop: 0.004, pick: "best" },
+  /** Goes for the priciest fish, gently, lifting it on the middle of the paper (the old rules' good round, 16 to 17). */
+  centre: { rim: 0, follow: 0.06, wait: 0.7, think: 0.35, slop: 0.004, pick: "best" },
+  /** The same, with the fish near the rim of the paper. */
+  rim: { rim: 0.9, follow: 0.06, wait: 0.7, think: 0.35, slop: 0.003, pick: "best" },
+  /** Right at the rim, a very steady hand, lifts the moment the fish may come up. */
+  best: { rim: 0.95, follow: 0.06, wait: 0.63, think: 0.25, slop: 0.0015, pick: "best" },
+});
+
 // ------------------------------------------------------------------ the table
 
 const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
@@ -131,6 +234,10 @@ export function measure(runs = 200, rules = "new") {
     const hits = rounds.reduce((sum, round) => sum + round.hits, 0);
     const shots = rounds.reduce((sum, round) => sum + round.shots, 0);
     rows.push({ game: "shooting", policy: name, ...summary(rounds.map((round) => round.score)), fell: Math.round((hits / shots) * 100) + "%", waves: summary(rounds.map((round) => round.waves)).median });
+  }
+  for (const [name, policy] of Object.entries(SCOOPERS)) {
+    const rounds = Array.from({ length: runs }, (_, seed) => scoopRound(seed + 1, policy));
+    rows.push({ game: "goldfish", policy: name, ...summary(rounds.map((round) => round.score)), fish: summary(rounds.map((round) => round.caught.red + round.caught.black + round.caught.gold)).median });
   }
   return rows;
 }
