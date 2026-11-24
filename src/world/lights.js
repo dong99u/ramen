@@ -72,8 +72,13 @@ export function matchFlickerChannels(anchors, root) {
  * a tier setting. One more point light walks with the guest as a fill in the
  * alley and, at the counter, sits behind the guest's bowl so the broth has a
  * lamp to mirror.
+ *
+ * The lamps of a district join with `add` and leave with `remove`. They are
+ * ranked with the rest for the same pool: the rig lights no more lamps for
+ * them.
  */
-export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
+export function createLightRig({ scene, anchors: first, settings, flicker = STEADY }) {
+  const anchors = [...first];
   const flickerValue = (anchor) =>
     1 + anchor.flicker * LIGHTS.flickerDepth * (flicker[anchor.channel] - 1);
   const group = new THREE.Group();
@@ -195,15 +200,25 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
       .sort((a, b) => b.value - a.value);
     const top = wanted.slice(0, slots.length);
     const held = new Set(slots.map((slot) => slot.next ?? slot.anchor));
-    const weakest = top.length ? top[top.length - 1].value : 0;
-    for (const slot of slots) {
-      const current = slot.next ?? slot.anchor;
-      if (current && score(current) * SWAP_MARGIN >= weakest) continue;
-      const pick = top.find((entry) => !held.has(entry.anchor));
-      if (!pick) continue;
-      held.delete(current);
+    // The best lamp that has no slot takes the slot of the weakest lamp that has one, when it beats it
+    // by the margin. In the park the twelfth best lamp is a far one in the alley, as weak as the ones
+    // still held from there, so a held lamp is measured against the newcomer, not against the twelfth.
+    for (const pick of top) {
+      if (held.has(pick.anchor)) continue;
+      let weak = null;
+      let least = Infinity;
+      for (const slot of slots) {
+        const current = slot.next ?? slot.anchor;
+        const value = current ? score(current) : -1;
+        if (value < least) {
+          least = value;
+          weak = slot;
+        }
+      }
+      if (!weak || least * SWAP_MARGIN >= pick.value) break;
+      held.delete(weak.next ?? weak.anchor);
       held.add(pick.anchor);
-      slot.next = pick.anchor;
+      weak.next = pick.anchor;
     }
     if (!overBowl) return;
     for (const lamp of closeUp) {
@@ -226,6 +241,28 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   }
 
   /** `bowl` is the guest's own bowl position while the camera is on it, else null. */
+  /** Lamps that came with a district: they are ranked from the next frame on. */
+  function add(list) {
+    anchors.push(...list);
+    pooled.push(...list);
+    rankTimer = 0;
+  }
+
+  /** Lamps that left with a district: a slot that was on one of them goes dark at once. */
+  function remove(list) {
+    const gone = new Set(list);
+    for (const from of [anchors, pooled])
+      for (let i = from.length - 1; i >= 0; i--) if (gone.has(from[i])) from.splice(i, 1);
+    for (const slot of pool) {
+      if (gone.has(slot.next)) slot.next = null;
+      if (!gone.has(slot.anchor)) continue;
+      slot.anchor = null;
+      slot.level = 0;
+      slot.light.intensity = 0;
+    }
+    rankTimer = 0;
+  }
+
   function update(dt, t, focusPoint, cover = 0, bowl = null) {
     focus.copy(focusPoint);
     glint = THREE.MathUtils.clamp(glint + (bowl ? dt : -dt) * 2.5, 0, 1);
@@ -282,22 +319,26 @@ export function createLightRig({ scene, anchors, settings, flicker = STEADY }) {
   return {
     update,
     anchors,
+    add,
+    remove,
     shape,
     applySettings,
     /**
      * Every practical light as { position, color, intensity, range } for particle
-     * shading. The last two are the close-up's key and rim, dark until the
+     * shading, as the lamps stand now. The last two are the close-up's key and rim, dark until the
      * camera is on the guest's bowl, so its steam is lit from behind as the food is.
      */
-    descriptors: [
-      ...anchors.map((anchor) => ({
-        position: anchor.position,
-        color: anchor.color,
-        intensity: anchor.intensity * GAIN,
-        range: anchor.range,
-      })),
-      ...closeGlow,
-    ],
+    get descriptors() {
+      return [
+        ...anchors.map((anchor) => ({
+          position: anchor.position,
+          color: anchor.color,
+          intensity: anchor.intensity * GAIN,
+          range: anchor.range,
+        })),
+        ...closeGlow,
+      ];
+    },
     get active() {
       return slots.filter((slot) => slot.anchor).map((slot) => slot.anchor.name);
     },
