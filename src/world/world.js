@@ -376,6 +376,7 @@ export function assembleWorld({ engine, models, materials, rapier }) {
         ((gust * NOREN_KICK.reach - sway.kick.value) * NOREN_KICK.stiffness - kickSpeed * NOREN_KICK.damping) * step;
       sway.kick.value += kickSpeed * step;
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
+      physics.step(dt);
       cullSmallProps(dt);
       adScreen.update(Date.now());
     },

@@ -60,6 +60,9 @@ export function collectColliders(root) {
  */
 const STREET = [W.pocket, { ...W.alleyRun, minZ: W.pocket.minZ }, W.festival.shooting.walk];
 
+/** Whether (x, z) is on that outline at all. */
+export const onStreet = (x, z) => STREET.some((rect) => x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ);
+
 export function clampToStreet(position, radius) {
   let bestX = position.x;
   let bestZ = position.z;

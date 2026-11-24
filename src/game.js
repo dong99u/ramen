@@ -67,6 +67,7 @@ import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regul
 import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
 import { receiptEvent } from "./analytics.js";
 import { createFootSplash } from "./vfx/footsplash.js";
+import { createLitter } from "./world/litter.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
@@ -196,6 +197,7 @@ export function createGame({
   });
   const splashes = createFootSplash({ scene, quality });
   const props = createProps({ load: loadProps, materials });
+  const litter = createLitter({ scene, physics: world.physics, props });
   const fx = createFx({ scene, props });
   const labels = createLabels({ overlay: engine.overlay, camera, engine });
   const ramen = models.ramen.scene;
@@ -1841,6 +1843,7 @@ export function createGame({
       keepPlace(myLine());
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, holdStill(intent), director.heading, { ...leap, may: mayJump() });
+      litter.update(loco.pose);
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -2295,6 +2298,7 @@ export function createGame({
     fireworks,
     splashes,
     props,
+    litter,
     fx,
     world,
     materials,
@@ -2360,6 +2364,7 @@ export function createGame({
       weather.dispose();
       steam.dispose();
       materials.dispose();
+      litter.dispose();
       world.dispose();
       environment.dispose();
     },

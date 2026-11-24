@@ -6,7 +6,7 @@ const STEP = 1 / 60;
 const TALL = 1.7;
 /** A top lower than this is neither a wall nor a floor: it is walked over. */
 const LOW = 0.12;
-/** The gap Rapier's character controller keeps to a wall. The capsule is this much thinner, so the guest stops at their radius. */
+/** The gap Rapier's character controller keeps to a wall. The capsule is this much thinner, so the gap is not added to the guest's radius. */
 const SKIN = 0.01;
 /**
  * How much narrower than the guest a gap may be and still let them through.
@@ -107,7 +107,7 @@ export function createPhysics(RAPIER, colliders) {
   };
 
   const at = { x: 0, y: 0, z: 0 };
-  const step = { x: 0, y: 0, z: 0 };
+  const stride = { x: 0, y: 0, z: 0 };
   let inside = false;
   /** Whether the column at `at` stands in this wall by more than the controller's own slack. Stops at the first that it does. */
   const standsIn = (collider) => {
@@ -187,9 +187,9 @@ export function createPhysics(RAPIER, colliders) {
           pose.z = at.z;
         } else {
           walker.setTranslation({ x: pose.x, y: feetY + TALL / 2, z: pose.z });
-          step.x = dx;
-          step.z = dz;
-          controller.computeColliderMovement(walker, step, undefined, WALLS_ONLY, isWall);
+          stride.x = dx;
+          stride.z = dz;
+          controller.computeColliderMovement(walker, stride, undefined, WALLS_ONLY, isWall);
           const went = controller.computedMovement();
           pose.x += went.x;
           pose.z += went.z;
