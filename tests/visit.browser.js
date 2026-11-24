@@ -2023,7 +2023,9 @@ async function goldfishRound() {
  * feeds the phone a ball it accepts from its place in the line.
  */
 async function takoyakiRound() {
-  const base = await startServer({ ...RULES, takoyakiMs: 2500 }).address();
+  // The line's own asking is off: C keeps the first place for the whole round. A sitter stood up for C would
+  // have the owner call C to the stool, and an unanswered call outranks the request C is to be shown (play/pick.js).
+  const base = await startServer({ ...RULES, takoyakiMs: 2500, idleAskMs: HOUR }).address();
   assert.ok(base, "타코야키 서버 주소를 읽지 못했다");
   const cart = "tako-" + Math.random().toString(36).slice(2, 8);
   const address = `${base}/?room=${cart}&weather=rain${software ? "&quality=low" : ""}`;
@@ -2086,6 +2088,7 @@ async function takoyakiRound() {
 
   await stand(a, 1.25, 3.5);
   await pressOn(a, "body", c.guestId);
+  await focusOn(a, c.guestId);
   await openWheel(a, c.guestId);
   await wheelDo(a, "나눠 주기");
   await toastSays(a, "민지 님께 타코야키를 하나 내밀었어요.");
