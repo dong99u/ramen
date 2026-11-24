@@ -111,7 +111,18 @@ function cart(t) {
     throw Error("캔이 멈추지 않음: " + JSON.stringify([pages.map((mine) => [mine.cans(), mine.sent.slice(-3)]), room.loose]));
   }
 
-  return { room, clock, page, settle };
+  /** The room is told, by a guest who stands by the cans and has no page here, that thing `id` came to lie at `at`, turned `rot`. */
+  function put(id, at, rot) {
+    if (!room.guests.has("mover")) {
+      reduce(room, { type: "join", id: "mover", name: "mover", look }, clock.now);
+      reduce(room, { type: "move", id: "mover", x: -1.5, z: 12, yaw: 0, moving: false }, clock.now);
+    }
+    const { msg } = parseClientMessage(JSON.stringify(toServer.loose(id, { at, rot, rest: true })));
+    reduce(room, inputFor.loose(msg, "mover"), clock.now);
+    assert.deepEqual(looseIn(snapshot(room), id).at, at, `방이 ${id}의 자리를 받았다`);
+  }
+
+  return { room, clock, page, settle, put };
 }
 
 /** Every page has every can within 5 cm of where `first` has it. */
@@ -221,10 +232,45 @@ test("골목 밖으로 나간 캔은 찬 화면이 처음 자리에 돌려놓고
   const told = kicker.sent.filter((msg) => msg.id === "can_0");
   assert.ok(told.length >= 2 && told.at(-1).rest, "찬 것과 멈춘 것을 방에 말했다");
   assert.ok(kicker.sent.every((msg) => onStreet(msg.at[0], msg.at[2])), "골목 밖의 자리는 말한 적이 없다");
-  assert.ok(apart(kicker.cans().can_0.at, things.can_0.at) < 0.005, `처음 자리로 돌아왔다 (${kicker.cans().can_0.at})`);
+  // The guest is still running over that spot when the can comes back to it, and may knock it on from there.
+  assert.ok(told.some((msg) => apart(msg.at, things.can_0.at) <= 0.002), `처음 자리로 돌아왔다고 방에 말했다 (${JSON.stringify(told.map((msg) => msg.at))})`);
   const lies = looseIn(snapshot(alley.room), "can_0");
-  assert.ok(lies.t > 0 && lies.owner === null && apart(lies.at, things.can_0.at) <= 0.002, "방도 돌아온 것을 들었다");
+  assert.ok(lies.t > 0 && lies.owner === null && apart(lies.at, kicker.cans().can_0.at) <= 0.002, "방도 캔이 멈춘 자리를 들었다");
   agree(kicker, watcher);
+});
+
+test("차지 않은 화면의 캔은 구르지 않는다: 벽에 기대 선 캔과 다른 캔 위에 얹힌 캔도 방이 둔 자리에 그대로 있고, 늦게 온 손님도 보던 손님도 방에 아무 말도 하지 않는다", async (t) => {
+  const alley = cart(t);
+  const watcher = alley.page("watcher", -1.7, 13);
+  await alley.settle();
+  // Where a kicked can came to stand on its end against the left wall, as the room keeps it: to the millimetre, which is not quite where it balanced.
+  alley.put("can_0", [-2.564, 0.052, 13.594], [-0.058, 0.058, -0.994, 0.072]);
+  alley.put("can_1", [-2.552, 0.042, 12.353], [-0.45, 0.434, -0.262, -0.735]);
+  // One that came to lie across another.
+  const [x, y, z] = things.can_3.at;
+  alley.put("can_4", [x, y + 2 * 0.033, z], [...things.can_4.rot]);
+  const kept = JSON.stringify(snapshot(alley.room).loose);
+
+  // Both stand still within a step or two of the cans, and touch none.
+  const late = alley.page("late", -1.8, 11.2);
+  await alley.settle(6);
+  assert.equal(JSON.stringify(snapshot(alley.room).loose), kept, "방의 캔은 그대로다");
+  for (const page of [watcher, late]) {
+    assert.deepEqual(page.sent, [], `${page.id}: 차지 않은 화면은 방에 아무 말도 하지 않는다`);
+    for (const id of ids) {
+      assert.deepEqual(page.history[id], ["free"], `${page.id}의 ${id}은 줄곧 누구의 것도 아니다`);
+      const lies = looseIn(snapshot(alley.room), id).at;
+      assert.ok(apart(page.cans()[id].at, lies) < 0.001, `${page.id}의 ${id}은 방이 둔 자리에 있다 (${page.cans()[id].at}, ${lies})`);
+    }
+  }
+
+  // They are still cans: the guest who walks into the one against the wall knocks it away, and the room hears of it from that page alone.
+  late.run(-0.6, 0.8, 1.6);
+  await alley.settle();
+  assert.ok(late.history.can_1.includes("mine") && watcher.history.can_1.includes("theirs"), `걸어가 찬 캔은 찬 손님의 것이 된다 (${late.history.can_1}, ${watcher.history.can_1})`);
+  assert.ok(apart(late.cans().can_1.at, [-2.552, 0.042, 12.353]) > 0.05, "기대 섰던 캔이 밀려났다");
+  assert.deepEqual(watcher.sent, []);
+  agree(late, watcher);
 });
 
 test("캔을 모르는 지난 서버와 방이 없는 화면: 캔은 이 화면만의 것이고, 방에 아무 말도 하지 않는다", async (t) => {
