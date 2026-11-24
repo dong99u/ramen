@@ -720,6 +720,7 @@ export function attachRoom(server, options = {}) {
   /**
    * 사격: the corks of the round the guest began at the counter, judged
    * against when the room saw it begin and how many corks it showed the cart
+   * knocking a prize down
    * (shared/shooting.js `judge`). A result that could be counts for the
    * guest's 소속 tonight and every cart hears the new standings; one that
    * could not is refused. Either way the round is over and the guest steps back.
@@ -728,7 +729,7 @@ export function attachRoom(server, options = {}) {
     const { seat } = conn;
     const guest = seat.hall.core.guests.get(seat.id);
     const now = config.now();
-    const judged = judgeShooting({ shots: msg.shots, startedAt: guest.aim ? guest.aimAt : 0, fired: guest.fired ?? 0, now });
+    const judged = judgeShooting({ shots: msg.shots, startedAt: guest.aim ? guest.aimAt : 0, felled: guest.felled ?? 0, now });
     const done = { type: "play", id: seat.id, kind: "shoot_done", judged: true };
     if (judged.reason) {
       tell(conn, toClient.event({ kind: "refused", id: seat.id, t: now, only: seat.id, action: "shooting", reason: judged.reason }));

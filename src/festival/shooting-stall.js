@@ -9,7 +9,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import contract from "../../shared/contract.json" with { type: "json" };
 import { CORK, PRIZES, SHOOTING } from "../../shared/shooting.js";
 import { fall as fallSound, pop, thud, tok } from "../audio/shooting-sound.js";
-import { CORK_FLIGHT, corkAt, flightSeconds, knock, prizeBody, rock, still, topples } from "./shooting-sim.js";
+import { CORK_FLIGHT, corkAt, flightSeconds, knock, prizeBody, rock, still } from "./shooting-sim.js";
 
 const stall = contract.world.festival.shooting;
 const BAY = { minZ: stall.walk.minZ, maxZ: stall.walk.maxZ };
@@ -43,6 +43,16 @@ const matrix = new THREE.Matrix4();
 const localRay = new THREE.Ray();
 const box = new THREE.Box3();
 const hitPoint = new THREE.Vector3();
+
+/** Whether a prize, as it is moving now, goes over the edge before it comes to rest. */
+function goesOver(body) {
+  const copy = { ...body };
+  for (let t = 0; t < 3; t += 1 / 120) {
+    if (rock(copy, 1 / 120)) return true;
+    if (still(copy)) return false;
+  }
+  return false;
+}
 
 /** Turns a bone so that the line `from` (world) comes to lie along `to`, by `weight` of the way. */
 function swing(bone, from, to, weight) {
@@ -196,7 +206,7 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
   const prizes = new Map(
     PRIZES.map((prize) => {
       const node = root.getObjectByName(prize.node);
-      return [prize.id, { prize, node, base: node?.position.clone() ?? null, body: prizeBody(prize), state: "stand", age: 0, drop: 0, onFall: null }];
+      return [prize.id, { prize, node, base: node?.position.clone() ?? null, body: prizeBody(prize), state: "stand", doomed: false, age: 0, drop: 0, onFall: null }];
     }),
   );
   // A toy cork, wider than the bore it is pushed into, so its rim shows round the muzzle even from behind the shooter.
@@ -209,8 +219,8 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
   const corks = [];
   /**
    * Guns by guest id: { gun, plug, puff, muzzle, materials, aim: Vector3, k,
-   * kick, on, shots, load, puffAge }. `load` is the seconds until the next
-   * cork is in the muzzle; `shots` the corks this round has fired from it.
+   * kick, on, misses, load, puffAge }. `load` is the seconds until the next
+   * cork is in the muzzle; `misses` the corks this round has lost from it.
    */
   const guns = new Map();
   let freeze = 0;
@@ -238,7 +248,7 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
     let held = guns.get(id);
     if (!held) {
       puffTexture ??= softDot();
-      held = { ...makeGun(rifle, corkGeometry, corkMaterial, puffTexture), aim: new THREE.Vector3().fromArray(SHELF_MIDDLE), k: 0, kick: 0, on: false, shots: 0, load: 0, puffAge: Infinity };
+      held = { ...makeGun(rifle, corkGeometry, corkMaterial, puffTexture), aim: new THREE.Vector3().fromArray(SHELF_MIDDLE), k: 0, kick: 0, on: false, misses: 0, load: 0, puffAge: Infinity };
       held.gun.visible = false;
       scene.add(held.gun);
       guns.set(id, held);
@@ -270,12 +280,12 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
 
   /**
    * The cork going back into the muzzle once the gun is loaded again, pushed
-   * home in a blink, unless the round's corks are all spent;
+   * home in a blink, unless the round has lost all its corks;
    * and the puff of the last shot swelling and fading.
    */
   function loadAndPuff(held, dt) {
     held.load = Math.max(0, held.load - dt);
-    const loaded = held.load === 0 && held.shots < SHOOTING.corks;
+    const loaded = held.load === 0 && held.misses < SHOOTING.corks;
     if (loaded && !held.plug.visible) {
       held.plug.visible = true;
       held.plug.scale.setScalar(0.01);
@@ -309,29 +319,45 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
   }
 
   /**
-   * A cork reaches a prize `height` above its base. `fell` true or false
-   * makes it go over or only rock, as the guest who fired it saw it; null
-   * lets the prize take the knock as it comes. `onFall` runs if it goes over.
+   * A cork reaches a prize `height` above its base (null: where a page that
+   * did not aim draws it). `fell` says whether it goes over or only rocks,
+   * as the guest who fired it saw it when it left the gun, and the knock is
+   * made to come out so on every page. `onFall` runs when it goes over.
    */
-  function hit(id, height, fell = null, onFall = null) {
+  function hit(id, height, fell, onFall = null) {
     const entry = prizes.get(id);
     if (!entry || entry.state !== "stand") return;
     const { body } = entry;
-    if (fell === null) knock(body, height);
-    else {
-      knock(body, fell ? body.h : body.h * 0.3);
-      // Seen from a page that was not aiming: the knock is made to come out as it did for the shooter.
-      if (fell && !topples(entry.prize, body.h)) body.spin *= 2;
+    const spin = body.spin;
+    knock(body, height ?? (fell ? body.h : body.h * 0.3));
+    if (fell) {
+      for (let n = 0; n < 8 && !goesOver(body); n += 1) body.spin = Math.max(body.spin * 1.5, 1);
+      entry.onFall = onFall;
+    } else if (goesOver(body)) body.spin = spin;
+  }
+
+  /** Sets every prize back on its shelf, the ones that fell popping up. */
+  function restock() {
+    for (const entry of prizes.values()) {
+      const wasDown = entry.state !== "stand";
+      Object.assign(entry, { body: prizeBody(entry.prize), state: wasDown ? "back" : "stand", doomed: false, age: 0, drop: 0, onFall: null });
+      if (!entry.node) continue;
+      entry.node.visible = true;
+      if (wasDown) entry.node.scale.setScalar(0.01);
+      place(entry);
     }
-    entry.onFall = onFall;
   }
 
   return {
-    /** The prize under a ray (THREE.Ray, world): { prize, height, point } or, past every prize, { prize: null, cell, point } on the curtain. */
+    /**
+     * The prize under a ray (THREE.Ray, world): { prize, height, point } or,
+     * past every prize, { prize: null, cell, point } on the curtain. A prize
+     * a cork is already on its way to knock over is not there to hit.
+     */
     target(ray) {
       let best = null;
       for (const entry of prizes.values()) {
-        if (entry.state !== "stand" || !entry.node) continue;
+        if (entry.state !== "stand" || entry.doomed || !entry.node) continue;
         const { d, h } = entry.body;
         const w = entry.prize.size[2];
         entry.node.updateWorldMatrix(true, false);
@@ -369,14 +395,8 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
     /** Whether a cork landing `height` up a prize, as it stands right now, sends it over. */
     predict(id, height) {
       const entry = prizes.get(id);
-      if (!entry || entry.state !== "stand") return false;
-      const body = { ...entry.body };
-      knock(body, height);
-      for (let t = 0; t < 3; t += 1 / 120) {
-        if (rock(body, 1 / 120)) return true;
-        if (still(body)) return false;
-      }
-      return false;
+      if (!entry || entry.state !== "stand" || entry.doomed) return false;
+      return goesOver(knock({ ...entry.body }, height));
     },
     /** Where the muzzle of `id`'s gun is, in the world. */
     muzzle(id, out = new THREE.Vector3()) {
@@ -387,10 +407,12 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
     },
     /**
      * A cork from `from` (Vector3) to `to` ([x, y, z]) fired by guest `by`.
-     * `prize` and `height`: what it hits, with `fell` as `hit` takes it;
+     * `prize`, `height` and `fell`: what it hits, as `hit` takes them;
      * `onFall` runs when the prize it hit goes over.
      */
-    fire({ by = null, from, to, prize = null, height = 0, fell = null, onFall = null }) {
+    fire({ by = null, from, to, prize = null, height = null, fell = false, onFall = null }) {
+      const entry = prize ? prizes.get(prize) : null;
+      if (entry && fell) entry.doomed = true;
       const mesh = new THREE.Mesh(corkGeometry, corkMaterial);
       mesh.name = "cork";
       mesh.position.copy(from);
@@ -401,7 +423,7 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       const held = by ? guns.get(by) : null;
       if (held) {
         // The kick, the cork leaving the muzzle and a puff of air where it was.
-        Object.assign(held, { kick: 1, shots: held.shots + 1, load: SHOOTING.reloadMs / 1000, puffAge: 0 });
+        Object.assign(held, { kick: 1, misses: held.misses + (entry && fell ? 0 : 1), load: SHOOTING.reloadMs / 1000, puffAge: 0 });
         held.plug.visible = false;
       }
     },
@@ -410,7 +432,7 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
       if (point === null && !guns.has(id)) return;
       const held = gunOf(id);
       // A gun raised for a new round is loaded again, all its corks to come.
-      if (point !== null && !held.on) Object.assign(held, { shots: 0, load: 0 });
+      if (point !== null && !held.on) Object.assign(held, { misses: 0, load: 0 });
       held.on = point !== null;
       if (point) Array.isArray(point) ? held.aim.fromArray(point) : held.aim.copy(point);
     },
@@ -418,17 +440,7 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
     get busy() {
       return [...guns.values()].some((held) => held.on);
     },
-    /** Sets every prize back on its shelf, the ones that fell popping up. */
-    restock() {
-      for (const entry of prizes.values()) {
-        const wasDown = entry.state !== "stand";
-        Object.assign(entry, { body: prizeBody(entry.prize), state: wasDown ? "back" : "stand", age: 0, drop: 0, onFall: null });
-        if (!entry.node) continue;
-        entry.node.visible = true;
-        if (wasDown) entry.node.scale.setScalar(0.01);
-        place(entry);
-      }
-    },
+    restock,
     update({ dt, camera: eye }) {
       camera = eye ?? camera;
       const stopped = freeze > 0;
@@ -463,6 +475,9 @@ export function createStall({ scene, world, actorOf, voice = () => false }) {
         }
         place(entry);
       }
+      // Every prize down: the keeper stocks the shelves again at once and the round goes on.
+      const shown = [...prizes.values()].filter((entry) => entry.node);
+      if (shown.length && shown.every((entry) => entry.state === "gone")) restock();
       for (let n = corks.length - 1; n >= 0; n -= 1) {
         const cork = corks[n];
         if (!cork.landed) {

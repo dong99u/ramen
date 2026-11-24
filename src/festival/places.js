@@ -74,7 +74,7 @@ export const PLACES = Object.freeze([
     at: [F.shooting.shelves[0].minX, F.shooting.shelves[1].y, (F.shooting.walk.minZ + F.shooting.walk.maxZ) / 2],
     reach: (F.shooting.shelves[1].maxZ - F.shooting.shelves[1].minZ) / 2,
     status: "코르크 총 사격 판이에요.",
-    detail: "코르크 6발로 경품을 떨어뜨려 보세요. 소속을 고르면 반 순위에 올라가요.",
+    detail: "경품을 떨어뜨리면 코르크가 돌아와요. 여섯 발을 놓치거나 45초가 지나면 끝나요. 소속을 고르면 반 순위에 올라가요.",
     open: (festival) => festival.open("shooting"),
   },
 ]);

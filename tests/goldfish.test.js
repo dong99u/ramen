@@ -15,7 +15,7 @@ import { places, plays } from "../shared/play.js";
 import { readClientMessage, toServer } from "../shared/protocol.js";
 import { createRoom, defaultRules, reduce, snapshot } from "../shared/room-core.js";
 import { connectRoom } from "../src/net/room-client.js";
-import { WATER, createRound, fishOver, step } from "../src/festival/goldfish-sim.js";
+import { PAPER, POI, REFILL, WATER, createRound, liftCost, step } from "../src/festival/goldfish-sim.js";
 
 const second = 1000;
 const minute = 60 * second;
@@ -23,15 +23,16 @@ const seoul = (text) => Date.parse(text + "+09:00");
 const use = contract.world.festival.goldfish.use;
 const look = { body: "a", scarf: "#c0563f" };
 
-test("금붕어: 한 수조의 물고기와 점수. 빨강 1점, 데메킨 3점, 황금 10점이고 종류마다 수조에 있는 만큼만 뜬다", () => {
+test("금붕어: 한 수조의 물고기와 점수. 빨강 1점, 데메킨 3점, 황금 10점이고, 빨강과 데메킨은 시간이 허락하는 만큼, 황금은 한 마리만 뜬다", () => {
+  const most = 1 + Math.floor(GOLDFISH.roundMs / GOLDFISH.catchMs);
   assert.deepEqual(
     Object.fromEntries(Object.entries(FISH).map(([kind, row]) => [kind, [row.points, row.most]])),
-    { red: [1, 11], black: [3, 2], gold: [10, 1] },
+    { red: [1, most], black: [3, most], gold: [10, 1] },
   );
-  assert.equal(FISH.red.most + FISH.black.most + FISH.gold.most, GOLDFISH.tub.most, "가장 많이 든 수조를 다 뜨면 그 수만큼");
   assert.deepEqual(readCatch({ red: 3, gold: 1 }), { red: 3, black: 0, gold: 1 });
   assert.deepEqual(readCatch({}), { red: 0, black: 0, gold: 0 });
-  for (const bad of [null, [], "3", { red: -1 }, { red: 12 }, { black: 3 }, { gold: 2 }, { red: 1.5 }, { red: "2" }, { koi: 1 }])
+  assert.deepEqual(readCatch({ red: 30, black: 6 }), { red: 30, black: 6, gold: 0 }, "주인이 채워 넣은 만큼 수조보다 많이");
+  for (const bad of [null, [], "3", { red: -1 }, { red: most + 1 }, { black: most + 1 }, { gold: 2 }, { red: 1.5 }, { red: "2" }, { koi: 1 }])
     assert.equal(readCatch(bad), null, JSON.stringify(bad));
   const caught = { red: 4, black: 1, gold: 1 };
   assert.equal(fishOf(caught), 6);
@@ -53,6 +54,8 @@ test("금붕어 판정: 시작한 판만, 한 판의 길이 안에서, 방이 �
   assert.deepEqual(at(1200, { red: 3 }), { fish: 3, score: 3 });
   assert.deepEqual(at(0, { gold: 1 }), { fish: 1, score: 10 }, "첫 마리는 바로 뜰 수도 있다");
   assert.deepEqual(at(GOLDFISH.roundMs, { red: 11, black: 2, gold: 1 }), { fish: 14, score: 11 + 6 + 10 }, "60초면 수조를 다 뜰 수 있다");
+  assert.deepEqual(at(GOLDFISH.roundMs, { red: 70, black: 20, gold: 1 }), { fish: 91, score: 70 + 60 + 10 }, "채워 넣은 물고기까지, 시간이 허락하는 만큼");
+  assert.deepEqual(at(GOLDFISH.roundMs, { red: 81, black: 21 }), { reason: "tooMany" }, "60초에 102마리는 못 뜬다");
 });
 
 test("금붕어 메시지: 종류별 마릿수와 판의 길이만 받고, 나머지는 서버가 정한다", () => {
@@ -63,7 +66,8 @@ test("금붕어 메시지: 종류별 마릿수와 판의 길이만 받고, 나�
   });
   const parsed = readClientMessage({ type: "goldfish", caught: { red: 1 }, ms: 1000, score: 999, rank: 1 });
   assert.deepEqual(parsed.msg, { type: "goldfish", caught: { red: 1, black: 0, gold: 0 }, ms: 1000 }, "점수와 순위는 받지 않는다");
-  assert.equal(readClientMessage({ type: "goldfish", caught: { red: 99 }, ms: 1000 }).code, "caught");
+  assert.equal(readClientMessage({ type: "goldfish", caught: { red: FISH.red.most + 1 }, ms: 1000 }).code, "caught");
+  assert.equal(readClientMessage({ type: "goldfish", caught: { gold: 2 }, ms: 1000 }).code, "caught");
   assert.equal(readClientMessage({ type: "goldfish", caught: {}, ms: GOLDFISH.roundMs + GOLDFISH.slackMs + 1 }).code, "ms");
   assert.equal(readClientMessage({ type: "goldfish", caught: {}, ms: -1 }).code, "ms");
   assert.equal(readClientMessage({ type: "goldfish", caught: {}, ms: 1.5 }).code, "ms");
@@ -93,13 +97,12 @@ test("반 순위: 반마다 오늘의 최고 점수, 모든 판의 합, 판 수�
   assert.deepEqual(readTally({ x: { campus: "서울", cls: 3, best: 9, total: 4, plays: 1 }, y: { campus: "서울", cls: 4, best: 1, total: 1, plays: 0 } }), {}, "말이 안 되는 줄은 버린다");
 });
 
-test("포이: 물속에 오래 두면 30초 안쪽에 찢어지고, 휘저으면 금방 찢어지며, 찢어지면 판이 끝난다", () => {
+test("포이: 물속에 담가 두면 한 판 동안 절반쯤 젖고, 휘저으면 금방 찢어지며, 찢어지면 판이 끝난다", () => {
   const still = createRound(7);
   let ended = null;
-  for (let n = 0; n < 60 * 40 && !ended; n += 1) ended = step(still, 1 / 60, { u: 0.5, v: 0.24, down: true }).find((what) => what.type === "end");
-  assert.equal(ended?.why, "torn");
-  const soaked = still.ms / second;
-  assert.ok(soaked > 20 && soaked < 32, `가만히 담가 두면 ${soaked}초`);
+  for (let n = 0; n < 60 * 70 && !ended; n += 1) ended = step(still, 1 / 60, { u: 0.5, v: 0.24, down: true }).find((what) => what.type === "end");
+  assert.equal(ended?.why, "time", "담가 두기만 해서는 찢어지지 않는다");
+  assert.ok(still.poi.paper > 0.3 && still.poi.paper < 0.5, `60초를 담가 두면 종이가 ${still.poi.paper.toFixed(2)} 남는다`);
   const stirred = createRound(7);
   for (let n = 0; n < 60 * 40 && !stirred.over; n += 1) step(stirred, 1 / 60, { u: 0.5 + 0.3 * Math.sin(stirred.ms / 150), v: 0.24, down: true });
   assert.equal(stirred.over, "torn");
@@ -107,7 +110,7 @@ test("포이: 물속에 오래 두면 30초 안쪽에 찢어지고, 휘저으면
   assert.deepEqual(step(stirred, 1 / 60, { u: 0.5, v: 0.24, down: true }), [], "끝난 판은 움직이지 않는다");
 });
 
-test("포이: 금붕어는 물속에 잠깐 둔 종이 위에서 들어 올려야 뜨이고, 무거울수록 종이가 더 상하며, 60초면 판이 끝난다", () => {
+test("포이: 금붕어는 물속에 잠깐 둔 종이 위에서 들어 올려야 뜨이고, 무거울수록 종이가 더 상하며, 수조가 비면 주인이 채우고, 60초면 판이 끝난다", () => {
   const round = createRound(3);
   for (const one of round.fish) one.gone = true;
   const [red, black] = [round.fish.find((one) => one.kind === "red"), round.fish.find((one) => one.kind === "black")];
@@ -124,18 +127,18 @@ test("포이: 금붕어는 물속에 잠깐 둔 종이 위에서 들어 올려�
     Object.assign(one, at);
     // A finger that comes off the screen takes the pointer out of the water: the lift is where the scoop was.
     happened.push(...step(round, 1 / 60, { u: at.u, v: -1, down: false }));
-    return happened.filter((what) => what.type !== "dip").map((what) => what.type);
+    return happened.filter((what) => what.type !== "dip" && what.type !== "refill").map((what) => what.type);
   };
   assert.deepEqual(hold(red, 0.3), ["lift"], "바로 들면 빠져나간다");
   let before = round.poi.paper;
   assert.deepEqual(hold(red, GOLDFISH.catchMs / 1000 + 0.05), ["catch"]);
   const light = before - round.poi.paper;
   before = round.poi.paper;
-  assert.deepEqual(hold(black, GOLDFISH.catchMs / 1000 + 0.05), ["catch", "end"], "물에 남은 마지막 한 마리를 뜨면 판이 끝난다");
-  assert.equal(round.over, "empty");
+  assert.deepEqual(hold(black, GOLDFISH.catchMs / 1000 + 0.05), ["catch"]);
+  assert.equal(round.over, null, "물이 비어도 판은 이어진다: 주인이 금붕어를 채워 넣었다");
+  assert.ok(round.fish.filter((one) => !one.gone).length > REFILL.at);
   assert.ok(before - round.poi.paper > light + 0.1, "데메킨은 더 무겁다");
   assert.deepEqual(round.caught, { red: 1, black: 1, gold: 0 });
-  assert.equal(fishOver(round), null);
   const timed = createRound(5);
   let why = null;
   for (let n = 0; n < 61 * 10 && !why; n += 1) why = step(timed, 0.1, { u: 0, v: -1, down: false }).find((what) => what.type === "end")?.why ?? null;
@@ -148,14 +151,66 @@ test("수조: 금붕어는 10마리에서 14마리, 그 가운데 데메킨 둘�
   for (let seed = 1; seed < 60; seed += 1) {
     const round = createRound(seed);
     counts.add(round.fish.length);
-    assert.equal(round.fish.filter((one) => one.kind === "black").length, FISH.black.most);
-    assert.equal(round.fish.filter((one) => one.kind === "gold").length, FISH.gold.most);
+    assert.equal(round.fish.filter((one) => one.kind === "black").length, GOLDFISH.tub.black);
+    assert.equal(round.fish.filter((one) => one.kind === "gold").length, GOLDFISH.tub.gold);
   }
   assert.deepEqual([...counts].sort((a, b) => a - b), [10, 11, 12, 13, 14]);
   const round = createRound(11);
   for (let n = 0; n < 60 * 20; n += 1) step(round, 1 / 60, { u: 0, v: -1, down: false });
   for (const one of round.fish) assert.ok(one.u > 0 && one.u < WATER.long && one.v > 0 && one.v < WATER.across, "물 안에");
   assert.ok(Math.abs(WATER.long - 0.98) < 1e-9 && Math.abs(WATER.across - 0.48) < 1e-9, "계약의 수조 크기");
+});
+
+test("수조 채우기: 몇 마리만 남으면 주인이 빨강을 한 줌, 가끔 데메킨도 벽에서 들여보내고, 황금은 더 넣지 않는다", () => {
+  let blacks = 0;
+  for (let seed = 1; seed < 40; seed += 1) {
+    const round = createRound(seed);
+    const keep = REFILL.at + 1;
+    round.fish.forEach((one, n) => (one.gone = n >= keep));
+    assert.equal(step(round, 1 / 60, { u: 0, v: -1, down: false }).some((what) => what.type === "refill"), false, "아직 넉넉하면 그대로");
+    round.fish[0].gone = true;
+    const before = round.fish.length;
+    const refill = step(round, 1 / 60, { u: 0, v: -1, down: false }).find((what) => what.type === "refill");
+    assert.ok(refill, "한 마리 더 뜨이면 채운다");
+    const fresh = refill.fish.map((id) => round.fish[id]);
+    assert.deepEqual(refill.fish, fresh.map((_, n) => before + n), "새 물고기의 번호는 이어 붙는다");
+    assert.ok(fresh.length >= REFILL.least && fresh.length <= REFILL.most);
+    assert.ok(fresh.every((one) => one.kind === "red" || one.kind === "black"), "황금은 한 판에 하나뿐");
+    assert.ok(fresh.filter((one) => one.kind === "black").length <= 1);
+    assert.ok(fresh.every((one) => one.v > 0.1 || one.u < 0.05 || one.u > WATER.long - 0.05), "손님 쪽이 아닌 벽에서 들어온다");
+    blacks += fresh.filter((one) => one.kind === "black").length;
+  }
+  assert.ok(blacks > 5 && blacks < 35, `데메킨은 가끔 (${blacks}/39)`);
+});
+
+test("포이의 테두리: 금붕어를 테두리 가까이에 올려 들면 그 무게가 종이에 덜 실린다", () => {
+  const poi = { u: 0.5, v: 0.2 };
+  const edge = POI.radius * POI.hold;
+  const at = (gap, kind = "red") => liftCost(poi, { kind, u: poi.u + gap, v: poi.v });
+  assert.equal(liftCost(poi, null), PAPER.lift, "빈 포이는 들어 올리는 값만");
+  for (const kind of ["red", "black", "gold"]) {
+    assert.ok(Math.abs(at(0, kind) - (PAPER.lift + PAPER.weight[kind])) < 1e-9, kind + ": 한가운데면 무게가 다 실린다");
+    assert.ok(Math.abs(at(edge, kind) - (PAPER.lift + PAPER.weight[kind] * POI.rim)) < 1e-9, kind + ": 테두리면 rim만큼");
+  }
+  assert.ok(at(edge / 2) < at(0) && at(edge) < at(edge / 2), "테두리로 갈수록 덜 상한다");
+  assert.equal(POI.rim, 0.35);
+
+  // The same black on the paper's middle and by its rim, in a round of its own.
+  const lift = (gap) => {
+    const round = createRound(9);
+    const black = round.fish.find((one) => one.kind === "black");
+    for (const one of round.fish) one.gone = one !== black;
+    const spot = { u: 0.5, v: 0.24 };
+    for (let t = 0; t < GOLDFISH.catchMs / 1000 + 0.05; t += 1 / 60) {
+      Object.assign(black, { u: spot.u + gap, v: spot.v, speed: 0 });
+      step(round, 1 / 60, { ...spot, down: true });
+    }
+    const before = round.poi.paper;
+    step(round, 1 / 60, { u: spot.u, v: -1, down: false });
+    assert.equal(round.caught.black, 1);
+    return before - round.poi.paper;
+  };
+  assert.ok(lift(edge * 0.95) < lift(0) * 0.45, "가장자리에 올린 데메킨은 절반도 안 상한다");
 });
 
 function clockAt(text) {

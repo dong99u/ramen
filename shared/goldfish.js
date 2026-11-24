@@ -2,22 +2,27 @@
 // judgement of the catch a page sends. Nothing here keeps state or reads a
 // clock of its own.
 
+const ROUND_MS = 60000;
+const CATCH_MS = 600;
+/** No round catches more fish than one at once and then one each `catchMs` of a whole round. */
+const MOST_FISH = 1 + Math.floor(ROUND_MS / CATCH_MS);
+
 /**
- * The fish of the tub by kind: how many points each is worth and how many of
- * it swim in one tub. A tub holds `tub.least` to `tub.most` fish, the black
- * and the golden ones always among them, so no round catches more of a kind
- * than `most`.
+ * The fish of the tub by kind: how many points each is worth and the most of
+ * it one round can catch. The keeper tops the tub up with reds and now and
+ * then a black (src/festival/goldfish-sim.js `REFILL`), so only time bounds
+ * those; the golden one swims in once a round.
  */
 export const FISH = Object.freeze({
-  red: Object.freeze({ points: 1, most: 11, name: "금붕어" }),
-  black: Object.freeze({ points: 3, most: 2, name: "데메킨" }),
+  red: Object.freeze({ points: 1, most: MOST_FISH, name: "금붕어" }),
+  black: Object.freeze({ points: 3, most: MOST_FISH, name: "데메킨" }),
   gold: Object.freeze({ points: 10, most: 1, name: "황금 금붕어" }),
 });
 export const fishKinds = Object.freeze(Object.keys(FISH));
 
 export const GOLDFISH = Object.freeze({
   /** A round ends when the paper tears, or after this long. */
-  roundMs: 60000,
+  roundMs: ROUND_MS,
   /**
    * The page starts counting when the room's answer to the start comes back,
    * so a round the room saw begin never lasts longer than the room has seen;
@@ -29,8 +34,9 @@ export const GOLDFISH = Object.freeze({
    * its dip (src/festival/goldfish-sim.js), so no round catches more than one
    * in this long.
    */
-  catchMs: 600,
-  tub: Object.freeze({ least: 10, most: 14 }),
+  catchMs: CATCH_MS,
+  /** A fresh tub holds `least` to `most` fish: `black` black ones and `gold` golden ones among them, the rest red. */
+  tub: Object.freeze({ least: 10, most: 14, black: 2, gold: 1 }),
 });
 
 /** A catch by kind, { red, black, gold }, from what a page sent: whole numbers up to each kind's `most`, absent as 0. Null for anything else. */

@@ -1,5 +1,5 @@
 /* 사격: the marks over the view while a round is on. No panel: a crosshair, the
-   corks left, the score, and the result for a few seconds after. */
+   corks left, the time, the score, and the result for a few seconds after. */
 .shoot-hud {
   position: fixed;
   inset: 0;
@@ -41,7 +41,8 @@ canvas.shoot-aiming {
 }
 
 .shoot-hud[data-phase="over"] .shoot-score,
-.shoot-hud[data-phase="over"] .shoot-corks {
+.shoot-hud[data-phase="over"] .shoot-corks,
+.shoot-hud[data-phase="over"] .shoot-back {
   opacity: 0;
 }
 
@@ -68,6 +69,61 @@ canvas.shoot-aiming {
   transform: translateY(3px) scale(0.85);
 }
 
+/* A cork on its way to knock a prize down: it comes back when the prize falls. */
+.shoot-corks i.out {
+  opacity: 0.55;
+  transform: translateY(-4px);
+}
+
+/* The "+1" by the corks when one comes back. */
+.shoot-back {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 34px);
+  left: calc(50% + 6px + 3 * 17px);
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffd98a;
+  opacity: 0;
+}
+
+.shoot-back.pop {
+  animation: shoot-back 0.9s ease-out;
+}
+
+@keyframes shoot-back {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+.shoot-time {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 58px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.shoot-time.hurry {
+  color: #ffb36b;
+  opacity: 1;
+}
+
 .shoot-tip {
   position: absolute;
   left: 50%;
@@ -76,7 +132,8 @@ canvas.shoot-aiming {
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  white-space: nowrap;
+  white-space: pre;
+  text-align: center;
 }
 
 .shoot-tip:empty {
@@ -147,5 +204,9 @@ canvas.shoot-aiming {
 @media (prefers-reduced-motion: reduce) {
   .shoot-result {
     animation: none;
+  }
+
+  .shoot-back.pop {
+    animation-duration: 0.01s;
   }
 }

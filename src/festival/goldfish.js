@@ -109,7 +109,7 @@ export function createGoldfish({ scene, hud, me, client, play, serverNow, sound 
   function intro(note = null) {
     const card = el("div", "gf-card gf-intro");
     card.append(el("h3", "", "금붕어 뜨기"));
-    card.append(el("p", "gf-how", "포이를 물에 넣고 금붕어 밑에서 잠깐 기다렸다가 들어 올리세요. 종이는 물속에 오래 있을수록, 빨리 휘저을수록, 무거운 금붕어를 들수록 약해져요."));
+    card.append(el("p", "gf-how", "포이를 물에 넣고 금붕어 밑에서 잠깐 기다렸다가 들어 올리세요. 종이는 물속에 오래 있을수록, 빨리 휘저을수록, 무거운 금붕어를 들수록 약해져요. 테두리 가까이로 건지면 종이가 덜 젖어요."));
     card.append(legend());
     const best = store.get();
     if (best) card.append(el("p", "gf-best", `내 최고 기록 ${best.score}점 · ${best.fish}마리`));

@@ -189,6 +189,11 @@ export function createScoopGame({ sound = () => {}, onEnd = () => {} } = {}) {
         sound("noren", { volume: 0.9, rate: 1.7 });
         sound("dripB", { volume: 0.6, rate: 0.6 });
       }
+      if (what.type === "refill") {
+        // The keeper's handful lands by the wall it swims in from.
+        for (const id of what.fish) ring(round.fish[id].u, round.fish[id].v, 0.035, 1.1);
+        sound("dripA", { volume: 0.35, rate: 0.85 });
+      }
       if (what.type === "end") finish(what.why);
     }
   }

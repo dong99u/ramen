@@ -31,19 +31,29 @@ export const PRIZES = Object.freeze(
 );
 export const prizeById = Object.freeze(Object.fromEntries(PRIZES.map((prize) => [prize.id, prize])));
 
+const ROUND_MS = 45000;
+const SLACK_MS = 3000;
+const RELOAD_MS = 700;
+
 export const SHOOTING = Object.freeze({
-  /** Corks in one round. */
+  /**
+   * Corks a round may lose. A cork that fells a prize is given back; one
+   * that misses or only rocks a prize is spent, and the round ends when
+   * this many are.
+   */
   corks: 6,
   /** A round ends when its corks are spent, or after this long. */
-  roundMs: 45000,
+  roundMs: ROUND_MS,
   /**
    * The page counts from the room's answer to the start, so a round the room
    * saw begin never lasts longer than the room has seen; this much is
    * allowed for the link and a frame or two.
    */
-  slackMs: 3000,
+  slackMs: SLACK_MS,
   /** The gun takes this long to load the next cork: no two shots of a round are closer. */
-  reloadMs: 700,
+  reloadMs: RELOAD_MS,
+  /** The most corks one round can fire: one at once, then one each reload for as long as a round can last. */
+  shots: 1 + Math.floor((ROUND_MS + SLACK_MS) / RELOAD_MS),
   /**
    * The room's own pause between the corks it shows the cart. Shorter than
    * `reloadMs` by what the link may bunch up, so a page that keeps to the
@@ -77,15 +87,18 @@ export function readCorkPick(pick) {
 }
 
 /**
- * The shots of a round from what a page sent: at most `corks` of { ms,
+ * The shots of a round from what a page sent: at most `shots` of { ms,
  * prize }, `ms` whole milliseconds since the round began in the order they
  * were fired, `prize` the id of the prize that cork knocked off its shelf or
- * null. No prize falls twice. Null for anything else.
+ * null, and no more than `corks` of them null. The shelves are stocked
+ * again once every prize is down: no prize falls twice before that.
+ * Null for anything else.
  */
 export function readShots(value) {
-  if (!Array.isArray(value) || value.length > SHOOTING.corks) return null;
+  if (!Array.isArray(value) || value.length > SHOOTING.shots) return null;
   const shots = [];
   const felled = new Set();
+  let misses = 0;
   for (const shot of value) {
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) return null;
     if (Object.keys(shot).some((key) => key !== "ms" && key !== "prize")) return null;
@@ -93,32 +106,37 @@ export function readShots(value) {
     if (!Number.isInteger(ms) || ms < 0 || ms > SHOOTING.roundMs + SHOOTING.slackMs) return null;
     if (shots.length && ms < shots.at(-1).ms) return null;
     if (prize !== null && (typeof prize !== "string" || !Object.hasOwn(prizeById, prize) || felled.has(prize))) return null;
+    if (prize === null && ++misses > SHOOTING.corks) return null;
     if (prize !== null) felled.add(prize);
+    if (felled.size === PRIZES.length) felled.clear();
     shots.push({ ms, prize });
   }
   return shots;
 }
 
 export const hitsOf = (shots) => shots.filter((shot) => shot.prize !== null).length;
+/** How many times a round's corks cleared the shelves. */
+export const clearedOf = (shots) => Math.floor(hitsOf(shots) / PRIZES.length);
 export const scoreOf = (shots) => shots.reduce((sum, shot) => sum + (shot.prize ? prizeById[shot.prize].points : 0), 0);
 
 /**
  * Whether a round could be: `shots` (readShots) for a round the room saw
- * begin at `startedAt` (0 for none), in which it showed the cart `fired`
- * corks, judged at `now`. Answers { shots, hits, score }, or { reason }:
+ * begin at `startedAt` (0 for none), in which it showed the cart `felled`
+ * corks that knocked a prize down, judged at `now`. Answers { shots, hits,
+ * score }, or { reason }:
  *   noRound  the guest began no round, or this one's result is already in
  *   late     the round began longer ago than a round lasts
  *   clock    a shot later than the room has seen of the round
  *   fast     two shots closer than the gun reloads
- *   unseen   more prizes down than corks the room saw fly
+ *   unseen   more prizes down than corks the room saw knock one down
  */
-export function judge({ shots, startedAt, fired = 0, now }) {
+export function judge({ shots, startedAt, felled = 0, now }) {
   if (!startedAt) return { reason: "noRound" };
   const since = now - startedAt;
   if (since > SHOOTING.roundMs + SHOOTING.slackMs) return { reason: "late" };
   if (shots.length && shots.at(-1).ms > since + SHOOTING.slackMs) return { reason: "clock" };
   if (shots.some((shot, n) => n > 0 && shot.ms - shots[n - 1].ms < SHOOTING.reloadMs)) return { reason: "fast" };
   const hits = hitsOf(shots);
-  if (hits > fired) return { reason: "unseen" };
+  if (hits > felled) return { reason: "unseen" };
   return { shots: shots.length, hits, score: scoreOf(shots) };
 }
