@@ -2477,3 +2477,32 @@ test("혼자 놀다 돌아온 손님의 캔: 서버가 내보냈다 다시 들�
   await other.until(() => !("hold" in other.seen(guest.id)), "식은 캔은 손에 없음");
   assert.deepEqual([other.errors, back.errors], [[], []]);
 });
+
+test("굴러다니는 캔: 찬 손님의 말을 같은 포장마차의 모두가 상태로 받고, 늦게 온 손님은 인사에서 멈춘 자리를 읽는다", async (t) => {
+  const cart = await openCart(t);
+  const kicker = await cart.enter({ room: "loose-cans", name: "차는 손님" });
+  const watcher = await cart.enter({ room: "loose-cans", name: "보는 손님" });
+  const other = await cart.enter({ room: "other-cans", name: "옆 포장마차" });
+  assert.deepEqual(kicker.welcome.loose, ["can_0", "can_1", "can_2", "can_3", "can_4"], "방이 아는 것들은 인사에 실린다");
+  assert.equal("loose" in kicker.welcome.state, false, "아무도 차지 않았으면 상태에는 없다");
+
+  const rot = [0.707, 0, 0, 0.707];
+  kicker.walk(-1.9, 12);
+  watcher.walk(1, 4);
+  kicker.send({ type: "loose", id: "can_0", at: [-2.3, 0.033, 11.8], rot });
+  await watcher.until(() => watcher.state.loose?.can_0?.owner === kicker.id, "굴러가는 캔이 보는 손님에게 보임");
+  // The watcher stands 8 m away and another guest is moving it: both are refused, silently.
+  watcher.send({ type: "loose", id: "can_0", at: [-2, 0.033, 11], rot });
+  watcher.send({ type: "loose", id: "can_1", at: [-2, 0.033, 12], rot });
+  kicker.send({ type: "loose", id: "can_0", at: [-2.25, 0.033, 11.5], rot, rest: true });
+  await watcher.until(() => watcher.state.loose?.can_0 && !("owner" in watcher.state.loose.can_0), "멈춘 캔");
+  await cart.settle(kicker, watcher);
+  assert.deepEqual(Object.keys(watcher.state.loose), ["can_0"], "보는 손님이 멀리서 찼다는 캔은 그대로다");
+  assert.deepEqual(watcher.state.loose.can_0.at, [-2.25, 0.033, 11.5]);
+  assert.deepEqual(kicker.state.loose, watcher.state.loose, "두 손님이 같은 것을 받는다");
+
+  const late = await cart.enter({ room: "loose-cans", name: "늦게 온 손님" });
+  assert.deepEqual(late.welcome.state.loose.can_0.at, [-2.25, 0.033, 11.5], "늦게 온 손님도 그 자리에서 본다");
+  assert.equal("loose" in other.state, false, "다른 포장마차의 캔은 따로다");
+  assert.deepEqual([kicker.errors, watcher.errors, late.errors], [[], [], []]);
+});

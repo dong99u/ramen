@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { world as W } from "../config.js";
+import { STREET, onStreet } from "../../shared/street.js";
+
+export { onStreet };
 
 const corner = new THREE.Vector3();
 const axis = new THREE.Vector3();
@@ -52,17 +54,10 @@ export function collectColliders(root) {
 }
 
 /**
- * The walkable outline when a GLB leaves a gap: the pocket, the alley run
- * (which runs on into the pocket, so the two overlap at the mouth) and the
- * bay of the 사격 stall off the run's right side (whose floor reaches into
- * the run). Each is shrunk by `radius`; a point outside all of them goes to
- * the nearest point of the nearest one.
+ * Holds a guest to the walkable outline (shared/street.js) when a GLB leaves
+ * a gap. Each part of it is shrunk by `radius`; a point outside all of them
+ * goes to the nearest point of the nearest one.
  */
-const STREET = [W.pocket, { ...W.alleyRun, minZ: W.pocket.minZ }, W.festival.shooting.walk];
-
-/** Whether (x, z) is on that outline at all. */
-export const onStreet = (x, z) => STREET.some((rect) => x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ);
-
 export function clampToStreet(position, radius) {
   let bestX = position.x;
   let bestZ = position.z;

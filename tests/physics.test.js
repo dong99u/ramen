@@ -247,6 +247,60 @@ test("골목 밖으로 나가거나 세상 아래로 떨어진 것은 처음 자
   });
 });
 
+test("다른 손님이 굴리는 것은 이끄는 대로 가고, 발에도 다른 캔에도 걸리지 않다가, 놓이면 다시 채인다", () => {
+  withPhysics(STREET, (physics) => {
+    const object = thing(0.6, 0.033, 0);
+    const led = physics.addProp(object, { ...CAN, inside: inStreet });
+    const bystander = physics.addProp(thing(0.6, 0.033, 1), CAN);
+    const pose = { x: -1, z: 0 };
+    settle(physics, pose, bystander);
+    const lay = bystander.at;
+    const flat = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    const turned = [0.5, 0.5, -0.5, 0.5];
+
+    // The guest walks through where it is.
+    for (let i = 0; i < 80; i++) {
+      physics.slide(pose, WALK, 0, RADIUS, 0);
+      led.follow([0.6, 0.033, 0], flat);
+      physics.step(1 / 60);
+    }
+    assert.ok(pose.x > 1.4, "손님은 지나갔다");
+    near(led.at[0], 0.6, 1e-6, "발에 채이지 않는다");
+    near(led.at[2], 0, 1e-6, "발에 채이지 않는다");
+    // It is carried through the other can, through the far wall and out of the street.
+    for (let i = 0; i <= 120; i++) {
+      physics.slide(pose, 0, 0, RADIUS, 0);
+      led.follow([0.6, 0.033, i * 0.04], turned);
+      physics.step(1 / 60);
+    }
+    near(led.at[2], 4.8, 1e-3, "이끄는 자리를 따라간다");
+    assert.ok(!inStreet(led.at[0], led.at[2]), "골목 밖이어도 제자리로 돌려놓지 않는다");
+    near(led.rot[1], 0.5, 1e-3, "도는 것도 따라간다");
+    near(object.position.z, led.at[2], 1e-6, "그려지는 물건도 같이 간다");
+    assert.deepEqual(bystander.at, lay, "지나간 자리의 다른 캔을 건드리지 않는다");
+    assert.ok(bystander.resting);
+
+    led.lay([0.2, 0.033, 0.01], flat);
+    assert.ok(led.resting, "놓인 것은 가만히 있다");
+    near(object.position.x, 0.2, 1e-6, "그려지는 물건이 놓인 자리에 있다");
+    near(object.position.z, 0.01, 1e-6, "그려지는 물건이 놓인 자리에 있다");
+    for (let i = 0; i < 30; i++) {
+      physics.slide(pose, 0, 0, RADIUS, 0);
+      physics.step(1 / 60);
+      assert.ok(led.resting, "누가 건드릴 때까지 가만히 있다");
+    }
+    assert.ok(Math.hypot(led.at[0] - 0.2, led.at[2] - 0.01) < 0.005, `그 자리에서 (${led.at})`);
+    near(led.at[1], 0.033, 0.002, "땅 위에");
+    for (let i = 0; i < 50; i++) {
+      physics.slide(pose, -WALK, 0, RADIUS, 0);
+      physics.step(1 / 60);
+    }
+    assert.ok(!led.resting && led.at[0] < 0.15, `놓인 뒤에는 다시 발에 채인다 (${led.at})`);
+    assert.ok(settle(physics, pose, led), "그리고 다시 멈춘다");
+    near(led.at[1], 0.033, 0.003, "땅 위에 누워 있다");
+  });
+});
+
 test("긴 멈춤은 한 걸음씩 따라잡지 않고, 치운 뒤에 새로 지을 수 있다", () => {
   const first = createPhysics(RAPIER, STREET);
   const object = thing(0, 1, 0);

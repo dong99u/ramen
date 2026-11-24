@@ -451,6 +451,7 @@ export function attachRoom(server, options = {}) {
         room: seat.hall.code,
         rules: seat.hall.core.rules,
         plays: sendable(seat.hall.core.plays),
+        loose: Object.keys(seat.hall.core.loose),
         state: snapshot(seat.hall.core),
         alley: seat.hall.alley,
         ...detail,
@@ -750,6 +751,7 @@ export function attachRoom(server, options = {}) {
       feed(conn.seat.hall, inputFor.move(msg, conn.seat.id, at));
     },
     gaze: relay,
+    loose: relay,
     act: relay,
     say: relay,
     play: relay,

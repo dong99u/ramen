@@ -2,6 +2,7 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
+import { laid, lapsed, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { advance, can, freshVisit } from "./visit.js";
 
@@ -283,6 +284,8 @@ export function createRoom({
     choreUntil: -Infinity,
     quietAt: -Infinity,
     voices: new Map(),
+    // 굴러다니는 것: where each loose thing lies, and the guest who is moving it (shared/loose.js).
+    loose: Object.fromEntries(Object.keys(things).map((id) => [id, laid(id)])),
     alley: null,
     now: 0,
     rev: 0,
@@ -1076,6 +1079,26 @@ const handlers = {
     greetOnApproach(room, guest, events);
   },
 
+  /**
+   * 굴러다니는 것: a guest's page says where the thing it is moving is now. The
+   * first word a guest has of a thing is their claim to it, and it is theirs
+   * until it lies still (`rest`). What could not be is not taken and nobody is
+   * told: the page sees in the next snapshot that the room has it otherwise.
+   */
+  loose(room, input) {
+    const guest = room.guests.get(input.id);
+    const thing = Object.hasOwn(room.loose, input.thing) ? room.loose[input.thing] : null;
+    if (!guest || !thing) return;
+    if (whyNotMove(input.thing, thing, { by: guest.id, pose: guest, at: input.at, now: room.now })) return;
+    Object.assign(thing, {
+      at: [...input.at],
+      rot: [...input.rot],
+      owner: input.rest ? null : guest.id,
+      t: room.now,
+    });
+    touch(room);
+  },
+
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */
   gaze(room, input) {
     const guest = room.guests.get(input.id);
@@ -1363,6 +1386,16 @@ function lapse(room, events) {
   });
 }
 
+/** A loose thing whose mover left the cart, or has said nothing for too long, is nobody's and stays where it lies. */
+function letGo(room) {
+  for (const thing of Object.values(room.loose)) {
+    if (thing.owner === null) continue;
+    if (room.guests.has(thing.owner) && !lapsed(thing, room.now)) continue;
+    thing.owner = null;
+    touch(room);
+  }
+}
+
 /** How long a seated guest may stay as they are while someone waits, by what they are doing. Never while a bowl is on its way or in front of them. */
 function stay({ rules }, { phase }) {
   if (phase === "menu")
@@ -1492,6 +1525,7 @@ export function reduce(room, input, now) {
   handlers[input.type]?.(room, input, events);
   settle(room, events);
   lapse(room, events);
+  letGo(room);
   lapseAsks(room, events);
   // Stools that are open already go to the line before anyone is stood up for it.
   call(room, events);
@@ -1508,8 +1542,25 @@ export function reduce(room, input, now) {
 
 const round = (value) => Math.round(value * 1000) / 1000;
 
+/**
+ * The loose things that are not lying where they were laid, nobody's: for
+ * each { at, rot, t }, and `owner` while a guest is moving it. A page reads
+ * one that is not here from the table (shared/loose.js `looseIn`), and with
+ * none moved the snapshot says nothing of them.
+ */
+const looseSeen = (room) =>
+  Object.fromEntries(
+    Object.entries(room.loose)
+      .filter(([, thing]) => thing.owner !== null || thing.t !== 0)
+      .map(([id, { at, rot, owner, t }]) => [
+        id,
+        { at: at.map(round), rot: rot.map(round), t: round(t), ...(owner ? { owner } : null) },
+      ]),
+  );
+
 export function snapshot(room) {
   const weather = roomWeather(room);
+  const loose = looseSeen(room);
   return {
     room: room.code,
     guests: [...room.guests.values()].map((guest) => ({
@@ -1551,6 +1602,8 @@ export function snapshot(room) {
       })),
     stack: room.stack,
     ...keptOn(room, room, ofRoom, true),
+    // Until a guest kicks one, the loose things are sent as nothing at all.
+    ...(Object.keys(loose).length > 0 ? { loose } : null),
     ...(weather === "rain" ? null : { weather }),
     serverTime: room.now,
   };

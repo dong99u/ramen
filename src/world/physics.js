@@ -23,6 +23,8 @@ const TELEPORT = 0.5;
 const KICK = { below: 0.3, above: 0.5 };
 /** How a loose thing slides, bounces and comes to rest. */
 const LOOSE = { friction: 0.6, restitution: 0.25, linearDamping: 0.4, angularDamping: 1.2 };
+/** A thing that was laid down has been moved once it is this far from there, in metres, or this fast, in metres and radians a second. */
+const STIR = { far: 0.01, linear: 0.1, angular: 2 };
 /** A loose thing under this height has fallen out of the world. */
 const PIT = -1;
 
@@ -36,6 +38,9 @@ const groups = (is, touches) => (is << 16) | touches;
 const WALLS_ONLY = groups(0xffff, WALL);
 
 const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
+const still = { x: 0, y: 0, z: 0 };
+const vector = ([x, y, z]) => ({ x, y, z });
+const quaternion = ([x, y, z, w]) => ({ x, y, z, w });
 
 /**
  * The alley's collision on Rapier. It owns the static boxes and the loose
@@ -142,7 +147,12 @@ export function createPhysics(RAPIER, colliders) {
 
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
-  /** The loose things: { object, body, home, inside }. */
+  /**
+   * The loose things: { object, body, collider, home, inside, led, laid }.
+   * `led` is one another page moves. `laid` is where one was laid down that
+   * nothing has moved since: Rapier keeps a body it was handed awake for a
+   * second or so, and it rests from the moment it was laid.
+   */
   const props = [];
   let spare = 0;
 
@@ -151,6 +161,33 @@ export function createPhysics(RAPIER, colliders) {
     prop.body.setRotation(prop.home.rotation, true);
     prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+
+  /** Draws a loose thing where its body is. */
+  function show(prop) {
+    const t = prop.body.translation();
+    const r = prop.body.rotation();
+    prop.object.position.set(t.x, t.y, t.z);
+    prop.object.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+
+  /** Whether something has moved a thing since it was laid: lying on the ground it only trembles. */
+  const stirred = ({ body, laid }) => {
+    const t = body.translation();
+    const v = body.linvel();
+    const w = body.angvel();
+    return (
+      Math.hypot(t.x - laid[0], t.y - laid[1], t.z - laid[2]) > STIR.far ||
+      Math.hypot(v.x, v.y, v.z) > STIR.linear ||
+      Math.hypot(w.x, w.y, w.z) > STIR.angular
+    );
+  };
+
+  /** Puts a loose thing somewhere without a push. */
+  function place(prop, at, rot) {
+    prop.body.setTranslation(vector(at), true);
+    prop.body.setRotation(quaternion(rot), true);
+    show(prop);
   }
 
   // What is asked of the world before its first step is answered from the boxes as they were added.
@@ -238,7 +275,13 @@ export function createPhysics(RAPIER, colliders) {
      * cylinder never comes to rest on its side at this size. Its place is written back to
      * the object after every step. One that falls out of the world, or that
      * `inside(x, z)` says has left where it may be, goes back to where it was
-     * added. Answers { resting, at }: whether it lies still, and where it is.
+     * added. Answers { resting, at, rot }: whether it lies still, and where and
+     * how it lies, [x, y, z] and a quaternion [x, y, z, w].
+     *
+     * A thing another page moves is led instead: `follow(at, rot)` takes it
+     * out of the simulation (it touches nothing, nothing moves it, and it is
+     * not put back) and carries it to that place over the next step.
+     * `lay(at, rot)` gives it back, lying still there.
      */
     addProp(object, { shape, mass, inside = null }) {
       const position = { x: object.position.x, y: object.position.y, z: object.position.z };
@@ -254,7 +297,7 @@ export function createPhysics(RAPIER, colliders) {
       const form = shape.capsule
         ? RAPIER.ColliderDesc.capsule(shape.capsule[1] - shape.capsule[0], shape.capsule[0])
         : RAPIER.ColliderDesc.cuboid(...shape.box);
-      world.createCollider(
+      const collider = world.createCollider(
         form
           .setMass(mass)
           .setFriction(LOOSE.friction)
@@ -262,14 +305,42 @@ export function createPhysics(RAPIER, colliders) {
           .setCollisionGroups(groups(PROP, WALL | GROUND | PROP | FEET)),
         body,
       );
-      props.push({ object, body, home: { position, rotation }, inside });
+      const prop = { object, body, collider, home: { position, rotation }, inside, led: false, laid: null };
+      props.push(prop);
       return {
         get resting() {
-          return body.isSleeping();
+          return prop.laid !== null || body.isSleeping();
         },
         get at() {
           const t = body.translation();
           return [t.x, t.y, t.z];
+        },
+        get rot() {
+          const r = body.rotation();
+          return [r.x, r.y, r.z, r.w];
+        },
+        follow(at, rot) {
+          prop.laid = null;
+          if (prop.led) {
+            body.setNextKinematicTranslation(vector(at));
+            body.setNextKinematicRotation(quaternion(rot));
+            return;
+          }
+          prop.led = true;
+          body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+          collider.setCollisionGroups(groups(PROP, 0));
+          place(prop, at, rot);
+        },
+        lay(at, rot) {
+          if (prop.led) {
+            prop.led = false;
+            body.setBodyType(RAPIER.RigidBodyType.Dynamic, false);
+            collider.setCollisionGroups(groups(PROP, WALL | GROUND | PROP | FEET));
+          }
+          place(prop, at, rot);
+          body.setLinvel(still, true);
+          body.setAngvel(still, true);
+          prop.laid = [...at];
         },
       };
     },
@@ -283,14 +354,11 @@ export function createPhysics(RAPIER, colliders) {
       }
       if (!stepped) return;
       for (const prop of props) {
-        let t = prop.body.translation();
-        if (!(t.y > PIT) || (prop.inside && !prop.inside(t.x, t.z))) {
-          putBack(prop);
-          t = prop.body.translation();
-        } else if (prop.body.isSleeping()) continue;
-        const r = prop.body.rotation();
-        prop.object.position.set(t.x, t.y, t.z);
-        prop.object.quaternion.set(r.x, r.y, r.z, r.w);
+        if (prop.laid && (prop.body.isSleeping() || stirred(prop))) prop.laid = null;
+        const t = prop.body.translation();
+        if (!prop.led && (!(t.y > PIT) || (prop.inside && !prop.inside(t.x, t.z)))) putBack(prop);
+        else if (!prop.led && prop.body.isSleeping()) continue;
+        show(prop);
       }
     },
     dispose() {

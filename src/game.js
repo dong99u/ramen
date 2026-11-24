@@ -1836,7 +1836,6 @@ export function createGame({
       keepPlace(myLine());
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, holdStill(intent), director.heading, { ...leap, may: mayJump() });
-      litter.update(loco.pose);
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1848,6 +1847,8 @@ export function createGame({
           floor: loco.pose.floor,
         });
     }
+    // 빈 캔: the cans another guest kicks keep rolling while this one sits.
+    litter.update(mine && !seated ? loco.pose : null, client);
 
     if (local.peek && (performance.now() > local.peek.until || !seated)) local.peek = null;
     const glance = local.glance ?? local.peek?.side ?? null;

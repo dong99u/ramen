@@ -111,6 +111,10 @@ export function connectRoom(options = {}) {
     board: new Set(),
   };
   const tracks = new Map();
+  /** 굴러다니는 것: where the room had each loose thing lately, as `tracks` has the guests. */
+  const looseTracks = new Map();
+  /** The loose things the room keeps: it names them in its welcome. A server of the build before them names none. */
+  let looseKept = new Set();
 
   let wantedRoom = roomCodeFor(options.room);
   let status = "connecting";
@@ -201,6 +205,18 @@ export function connectRoom(options = {}) {
         track.shift();
     }
     for (const id of tracks.keys()) if (!present.has(id)) tracks.delete(id);
+    const moved = next.loose ?? {};
+    for (const [id, { at, rot, t }] of Object.entries(moved)) {
+      const track = looseTracks.get(id) ?? [];
+      looseTracks.set(id, track);
+      const last = track.at(-1);
+      if (last && t <= last.t) continue;
+      // It lay still until just before this: it does not creep there over all the time it lay.
+      if (last && t - last.t > tuning.holdMs) track.push({ ...last, t: t - tuning.moveMs });
+      track.push({ at, rot, t });
+      while (track.length > 2 && track[1].t < t - tuning.keepMs) track.shift();
+    }
+    for (const id of looseTracks.keys()) if (!Object.hasOwn(moved, id)) looseTracks.delete(id);
   }
 
   function applyState(next) {
@@ -306,10 +322,12 @@ export function connectRoom(options = {}) {
 
     ownId ??= profile.id;
     rules = rulesOf(publicRules(room.rules), sendable(room.plays));
+    looseKept = new Set(Object.keys(room.loose));
     serverSkew = wallClock() - clock();
     stampGap = createClockGap();
     stampOffset = playOffset = null;
     tracks.clear();
+    looseTracks.clear();
     seatedAt = undefined;
     local = mine;
     applyAlley(null);
@@ -428,10 +446,12 @@ export function connectRoom(options = {}) {
       if (message.went) pose = null;
       wantedRoom = message.room;
       rules = rulesOf(message.rules, message.plays);
+      looseKept = new Set(Array.isArray(message.loose) ? message.loose : []);
       serverSkew = message.serverTime - clock();
       stampGap = createClockGap();
       stampOffset = playOffset = null;
       tracks.clear();
+      looseTracks.clear();
       sentPose = null;
       seatedAt = undefined;
       setStatus("online");
@@ -588,6 +608,24 @@ export function connectRoom(options = {}) {
       running: from.running && late < tuning.holdMs,
       ...(from.floor ? { floor: from.floor } : null),
     };
+  }
+
+  /** 굴러다니는 것: where and how a loose thing another guest moves is drawn now, { at, rot }, a moment behind the room as the guests are. Null for one the room has not moved. */
+  function sampleLoose(id, renderTime = clock()) {
+    const track = looseTracks.get(id);
+    if (!track?.length) return null;
+    const at = playhead(renderTime);
+    let index = track.length - 1;
+    while (index > 0 && track[index].t > at) index -= 1;
+    const from = track[index];
+    const to = track[index + 1];
+    if (!to || at <= from.t) return { at: from.at, rot: from.rot };
+    const k = (at - from.t) / (to.t - from.t);
+    // The short way round: a quaternion and its negative are the same turn.
+    const side = from.rot.reduce((sum, part, n) => sum + part * to.rot[n], 0) < 0 ? -1 : 1;
+    const rot = from.rot.map((part, n) => mix(part, side * to.rot[n], k));
+    const length = Math.hypot(...rot) || 1;
+    return { at: from.at.map((part, n) => mix(part, to.at[n], k)), rot: rot.map((part) => part / length) };
   }
 
   const refused = (action, reason, detail) =>
@@ -749,6 +787,18 @@ export function connectRoom(options = {}) {
       return post(toServer.say(said));
     },
     sample,
+    /** 굴러다니는 것: whether the room keeps loose thing `id`. One it does not keep is the page's own, and the room is told nothing of it. */
+    keepsLoose: (id) => looseKept.has(id),
+    /**
+     * Where this page has loose thing `id`, which it is moving: `{ at, rot }`,
+     * and `rest: true` once it lies still. The room says nothing back; what it
+     * took shows in `state.loose` (shared/loose.js `looseIn`). False when it
+     * could not be sent.
+     */
+    loose(id, place) {
+      return looseKept.has(id) && post(toServer.loose(id, place));
+    },
+    sampleLoose,
     close() {
       if (closed) return;
       sayGoodbye();
