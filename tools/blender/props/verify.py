@@ -401,7 +401,7 @@ class Street:
                 pts = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
                 lo = (min(p.x for p in pts), min(p.z for p in pts), min(-p.y for p in pts))
                 hi = (max(p.x for p in pts), max(p.z for p in pts), max(-p.y for p in pts))
-                # resolveCircle skips boxes that do not reach walking height.
+                # A walk (src/world/physics.js slide) passes boxes that do not reach walking height.
                 if lo[1] <= 1.7 and hi[1] >= 0.12:
                     self.boxes.append((obj.name, lo, hi))
             elif obj.name not in ("backdrop", "wires", "dress_overhead"):

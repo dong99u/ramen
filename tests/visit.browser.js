@@ -52,6 +52,7 @@ import { calledSpot, lineSlot } from "../shared/line.js";
 import { heckleLines, plays } from "../shared/play.js";
 import { firstModels } from "../src/assets/lazy.js";
 import { kinds } from "../src/play/index.js";
+import { onStreet } from "../src/world/colliders.js";
 import { ROCK } from "../src/play/shake.js";
 import { FOOT_SPLASH, NEW_CART, OWNER_LINE, WARM_SEAT } from "../src/present/tables.js";
 
@@ -4071,8 +4072,33 @@ try {
     await stand(d, -1.5, 6.5);
     pass("고양이는 한 번에 한 손님만: 곁의 손님은 까닭을 듣고 기다렸다 쓰다듬고, 쓰다듬는 손님의 카메라는 옆으로 돌아 고양이와 하트가 보임");
 
-    // The vending machine: the bar offers it at the machine, the can drops and is in the hand in every browser.
+    // 빈 캔 (src/world/litter.js): the empty cans by the vending machine lie still until a guest walks
+    // through them. Then they are knocked about, lie still again, and are still on the street.
     const machine = vending.stand.at;
+    await teleport(a, machine[0] + 0.25, machine[2] + 1.05);
+    const lying = await until(a, () => {
+      const cans = window.__game.state.litter;
+      return cans.length > 0 && cans.every((can) => can.resting) && cans;
+    }, null, { what: "자판기 옆 빈 캔이 가만히 놓여 있음" });
+    assert.equal(lying.length, 5, "빈 캔 다섯 개");
+    await game(a, ([x, z]) => window.__game.walkTo(x, z), [-2.33, 12.1]);
+    await until(a, () => !window.__game.state.walking, null, { what: "캔이 있는 구석까지 걸어감" });
+    const walked = (await state(a)).pose;
+    assert.ok(Math.hypot(walked.x + 2.33, walked.z - 12.1) < 0.15, `캔은 손님의 길을 막지 않는다 (${walked.x.toFixed(2)}, ${walked.z.toFixed(2)})`);
+    const kicked = await until(a, (before) => {
+      const cans = window.__game.state.litter;
+      const moved = cans.some((can, i) => Math.hypot(can.at[0] - before[i].at[0], can.at[2] - before[i].at[2]) > 0.05);
+      return moved && cans.every((can) => can.resting) && cans;
+    }, lying, { what: "걸어가 부딪힌 캔이 밀려났다가 다시 멈춤" });
+    for (const can of kicked) {
+      assert.ok(onStreet(can.at[0], can.at[2]), `캔은 골목 안에 있다 (${can.at})`);
+      assert.ok(can.at[1] > 0 && can.at[1] < 0.2, `캔은 땅 위에 있다 (${can.at})`);
+      assert.ok(Math.hypot(can.at[0] - walked.x, can.at[2] - walked.z) > 0.27, `캔은 손님 발 밖에 있다 (${can.at})`);
+    }
+    await shot(a, "20-litter-kicked");
+    pass("자판기 옆 빈 캔: 걸어가 부딪히면 밀려나고, 다시 멈추고, 골목 안에 남음");
+
+    // The vending machine: the bar offers it at the machine, the can drops and is in the hand in every browser.
     const began = await a.evaluate(() => window.__game.game.serverNow());
     await teleport(a, machine[0], machine[2]);
     await barStatus(a, "자판기 앞이에요.");

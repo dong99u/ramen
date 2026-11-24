@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { world as W } from "../config.js";
 import { CLOSE_GRADE, EXPOSURE_KEY, EXPOSURE_RANGE } from "../present/look.js";
-import { castRay } from "../world/colliders.js";
 
 /** Seconds to blend between camera modes. "*" is any mode. */
 const BLEND = {
@@ -216,7 +215,7 @@ export function createDirector({ engine, world }) {
       Math.sin(pitch),
       Math.cos(orbitYaw) * Math.cos(pitch),
     );
-    const clear = castRay(pivot, direction, reach + 0.3, world.colliders) - 0.3;
+    const clear = world.physics.castRay(pivot, direction, reach + 0.3) - 0.3;
     const wanted = THREE.MathUtils.clamp(clear, 0.7, reach);
     distance += (wanted - distance) * Math.min(1, dt * (wanted < distance ? 18 : 3.5));
     shot.position.copy(pivot).addScaledVector(direction, distance);
