@@ -4,6 +4,7 @@ import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
 import { spawnSpots } from "../shared/room-core.js";
+import { placeAt } from "../shared/street.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
 import { AVATAR, bodies, contract, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
 import { createGuestActor } from "./actors/guest.js";
@@ -67,6 +68,8 @@ import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./rec
 import { receiptEvent } from "./analytics.js";
 import { WAYS, handOff, pasteKeys, wayFor } from "./handoff.js";
 import { createFootSplash } from "./vfx/footsplash.js";
+import { sceneLights } from "./vfx/lights.js";
+import { createDistricts } from "./world/districts.js";
 import { createLitter } from "./world/litter.js";
 import { assembleWorld } from "./world/world.js";
 
@@ -196,6 +199,18 @@ export function createGame({
     gain: VFX.rain,
   });
   const splashes = createFootSplash({ scene, quality });
+  /** 구역: the park and what comes after it, in while this guest is near (world/districts.js). */
+  const districts = createDistricts({
+    world,
+    loadModel,
+    // The rain and the steam are lit by the lamps that stand now, and drip where the eaves now are.
+    onChange() {
+      const lighting = sceneLights(scene);
+      lighting.setLights(world.lights.descriptors);
+      lighting.release();
+      weather.setDripPoints(world.dripPoints);
+    },
+  });
   const props = createProps({ load: loadProps, materials });
   const litter = createLitter({ scene, physics: world.physics, props });
   const fx = createFx({ scene, props });
@@ -214,6 +229,8 @@ export function createGame({
   const names = new Map();
   /** Guests this viewer chose not to hear. Kept for the visit and nowhere else. */
   const hidden = new Set();
+  /** The guests who stand in a district this page has not read, by id: they are not drawn. */
+  const offMap = new Set();
   const events = [];
   const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
   /**
@@ -1777,7 +1794,7 @@ export function createGame({
     materials.renderReflection(scene, camera, { scale: rule.scale });
     if (rule.lean) {
       owner.rig.object.visible = true;
-      for (const actor of actors.values()) actor.rig.object.visible = true;
+      for (const [id, actor] of actors) actor.rig.object.visible = !offMap.has(id);
     }
     for (let i = 0; i < skip.length; i++) skip[i].layers.enable(0);
     bowls.setLayer(true);
@@ -1867,6 +1884,7 @@ export function createGame({
       ? !(moving && headGap > OWN_BODY.hideWithin)
       : moving && headGap < OWN_BODY.showBeyond;
 
+    districts.follow(mine ? loco.pose : null);
     const list = guestsNow();
     const now = performance.now();
     // The room's clock as the other guests are drawn: their poses play this far behind it.
@@ -1889,10 +1907,15 @@ export function createGame({
         camera,
         lookTarget,
         // Over the shoulder at the shooting gallery the guest's own tag would hang beside the shelves.
-        hideTag: Boolean(guest.preview) || Boolean(own && aim),
+        hideTag: Boolean(guest.preview) || Boolean(own && aim) || offMap.has(guest.id),
         hideLift: own && mode !== "bowl",
         badge: nameBadge(snapshot, guest),
       });
+      // A guest in a district this page has not read is not drawn at all: there is no ground under them here.
+      const unread = !own && districts.unread(position.x, position.z);
+      if (unread) offMap.add(guest.id);
+      else offMap.delete(guest.id);
+      actor.rig.object.visible = !unread;
     }
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
     scene.updateMatrixWorld();
@@ -2125,6 +2148,7 @@ export function createGame({
             seconds: Math.ceil((local.asked.until - serverNow()) / 1000),
           },
           cartDistance: Math.hypot(loco.pose.x - world.entry.position.x, loco.pose.z - world.entry.position.z),
+          place: placeAt(loco.pose.x, loco.pose.z),
           autoWalking: loco.routing,
           touch,
           eating: chewing(mine),
@@ -2282,6 +2306,7 @@ export function createGame({
     fireworks,
     splashes,
     props,
+    districts,
     litter,
     fx,
     world,
@@ -2349,6 +2374,7 @@ export function createGame({
       steam.dispose();
       materials.dispose();
       litter.dispose();
+      districts.dispose();
       world.dispose();
       environment.dispose();
     },

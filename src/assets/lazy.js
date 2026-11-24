@@ -1,8 +1,11 @@
+import { DISTRICTS } from "../../shared/street.js";
+
 /**
- * Models that nothing shows at the first frame. They are left out while the
- * loading bar is up and read when something first asks for them.
+ * Models that nothing shows at the first frame: the props of the play round
+ * and every district of the wider map. They are left out while the loading
+ * bar is up and read when something first asks for them.
  */
-export const LAZY_MODELS = ["props"];
+export const LAZY_MODELS = ["props", ...DISTRICTS.map((district) => district.model)];
 
 /** The bodies a guest can wear, as model names. */
 const isBody = (name) => name.startsWith("guest_");

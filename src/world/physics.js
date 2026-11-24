@@ -64,9 +64,10 @@ export function createPhysics(RAPIER, colliders) {
 
   /** The box of each static collider, by Rapier handle. */
   const boxes = new Map();
-  for (const box of colliders) {
+  /** Stands one col_ box in the static world and answers its Rapier collider, or null for a box with no size. */
+  function stand(box) {
     const hy = (box.maxY - box.minY) / 2;
-    if (!(box.hx > 0 && hy > 0 && box.hz > 0)) continue;
+    if (!(box.hx > 0 && hy > 0 && box.hz > 0)) return null;
     const half = Math.atan2(-box.ax[1], box.ax[0]) / 2;
     const collider = world.createCollider(
       RAPIER.ColliderDesc.cuboid(box.hx, hy, box.hz)
@@ -76,7 +77,9 @@ export function createPhysics(RAPIER, colliders) {
         .setCollisionGroups(groups(WALL, PROP)),
     );
     boxes.set(collider.handle, box);
+    return collider;
   }
+  colliders.forEach(stand);
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0).setFriction(0.8).setCollisionGroups(groups(GROUND, PROP)),
   );
@@ -394,6 +397,23 @@ export function createPhysics(RAPIER, colliders) {
           hold(prop, at, rot);
         },
       };
+    },
+    /**
+     * Stands a set of col_ boxes in the static world: a district's, as its
+     * model comes in. Walks, floors and rays meet them from the next step on;
+     * a guest who is inside one by then is put outside it by their next
+     * step, as `slide` does for any wall. Answers the set, for `removeBoxes`.
+     */
+    addBoxes(list) {
+      return list.map(stand).filter(Boolean);
+    },
+    /** Takes a set `addBoxes` answered out of the world again, at once. A loose thing that leaned on one of them is woken. */
+    removeBoxes(set) {
+      for (const collider of set) {
+        boxes.delete(collider.handle);
+        world.removeCollider(collider, true);
+      }
+      set.length = 0;
     },
     /** Moves the loose things on by `dt` seconds, in whole steps of a sixtieth, and writes them to their objects. */
     step(dt) {

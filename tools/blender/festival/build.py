@@ -8,13 +8,11 @@ the result against alley.glb and yatai.glb and renders it.
 The places are authored in world coordinates (three.js axes, metres) with the alley's mesh kit, so
 they share its look: flat materials tinted per vertex, the practical lights baked into vertex colour.
 The script also writes shared/contract.json world.festival from the same numbers it builds with."""
-import glob
 import json
 import math
 import os
 import random
 import sys
-import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "alley"))
@@ -39,15 +37,7 @@ def linear(hex_colour):
     return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
 
 
-def font(name):
-    """A system font by its file name, matched whatever Unicode form the file system stores it in."""
-    for path in glob.glob("/System/Library/Fonts/*.tt[cf]"):
-        if unicodedata.normalize("NFC", os.path.basename(path)) == name:
-            return path
-    raise SystemExit("missing font " + name)
-
-
-kit.FONTS["jp"] = font("ヒラギノ角ゴシック W7.ttc")
+kit.FONTS["jp"] = kit.system_font("ヒラギノ角ゴシック W7.ttc")
 
 # ---------------------------------------------------------------- layout (world metres, +Z toward the alley)
 
@@ -116,36 +106,6 @@ def make_materials():
 
 
 # ---------------------------------------------------------------- the light the alley already has
-
-def glb_lights(path):
-    """(position, colour, intensity, range) of every light_ node of a GLB, in world space."""
-    doc, _ = kit.read_glb(path)
-    nodes = doc["nodes"]
-    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
-
-    def local(n):
-        if "matrix" in n:
-            return np.array(n["matrix"]).reshape(4, 4).T
-        x, y, z, w = n.get("rotation", (0, 0, 0, 1))
-        m = np.eye(4)
-        m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                              [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                              [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(n.get("scale", (1, 1, 1)))
-        m[:3, 3] = n.get("translation", (0, 0, 0))
-        return m
-
-    out = []
-    for i, n in enumerate(nodes):
-        if not n.get("name", "").startswith("light_") or "color" not in n.get("extras", {}):
-            continue
-        m, at = local(n), i
-        while at in parent:
-            at = parent[at]
-            m = local(nodes[at]) @ m
-        e = n["extras"]
-        out.append((tuple(m[:3, 3]), tuple(e["color"]), float(e["intensity"]), float(e["range"])))
-    return out
-
 
 BASE_TINT = np.array([0.6, 0.63, 0.7])
 BAKE = []
@@ -906,7 +866,7 @@ def main():
     review_board(coll)
     shooting(coll)
     for name in ("alley.glb", "yatai.glb"):
-        BAKE.extend(glb_lights(os.path.join(ROOT, "public", "models", name)))
+        BAKE.extend(kit.glb_lights(os.path.join(ROOT, "public", "models", name)))
     BAKE.extend((pos, colour, intensity, reach) for (_, pos, colour, intensity, reach, _, _) in P.LIGHTS)
     BAKE.extend(SHOOT_FILL)
     made = kit.flush()

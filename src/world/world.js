@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { dishIds, sanitize, world as W } from "../config.js";
+import { districtAt } from "../../shared/street.js";
 import { collectColliders } from "./colliders.js";
 import { createPhysics } from "./physics.js";
 import { SURFACE_TONE } from "../present/look.js";
@@ -157,6 +158,10 @@ function takeColliders(model) {
  * models become its static world (physics.js). `dispose` leaves the models
  * as they were loaded, so the world can be assembled again for another
  * quality tier.
+ *
+ * A district (shared/contract.json world.districts) is not part of that: its
+ * model is read later and comes in and goes out through `districts`, drawn,
+ * collided with and lit only while it is in.
  */
 export function assembleWorld({ engine, models, materials, rapier }) {
   const root = new THREE.Group();
@@ -244,8 +249,83 @@ export function assembleWorld({ engine, models, materials, rapier }) {
   const small = lean.filter((item) => item.radius < MIRROR_SKIP.all);
   const mirrorSkip = small.map((item) => item.node);
   const mirrorSkipLow = lean.map((item) => item.node);
+
+  /** The districts that are in, by name: what each brought, so that exactly that is taken out again. */
+  const inNow = new Map();
+  /** Takes the entries of `gone` out of a list that others hold. */
+  const drop = (list, gone) => {
+    const out = new Set(gone);
+    for (let i = list.length - 1; i >= 0; i--) if (out.has(list[i])) list.splice(i, 1);
+  };
+  const districts = {
+    /**
+     * Dresses a district's model and links its shaders, off the scene, so
+     * that putting it in does not stall a frame. Resolves when it can go in.
+     */
+    ready(model) {
+      if (model.linkedFor === materials) return Promise.resolve();
+      model.linkedFor = materials;
+      takeColliders(model);
+      const unknownNames = materials.upgrade(model.scene) ?? [];
+      if (unknownNames.length) console.warn("계약에 없는 재질 이름:", unknownNames.join(", "));
+      prepare(model.scene);
+      return engine.compile(model.scene);
+    },
+    /** Puts a district that is `ready` in: its meshes, its col_ boxes, its lamps and its drips. */
+    add(name, model) {
+      if (inNow.has(name)) return;
+      const scene = model.scene;
+      root.add(scene);
+      scene.updateWorldMatrix(true, true);
+      const anchors = readLightAnchors(scene);
+      matchFlickerChannels(anchors, scene);
+      lights.add(anchors);
+      const drips = [];
+      scene.traverse((node) => {
+        if (node.name.startsWith("drip_")) drips.push(node.getWorldPosition(new THREE.Vector3()));
+      });
+      dripPoints.push(...drips);
+      const items = propsUnder(scene, MIRROR_SKIP.low, []);
+      const smallItems = items.filter((item) => item.radius < MIRROR_SKIP.all);
+      small.push(...smallItems);
+      mirrorSkip.push(...smallItems.map((item) => item.node));
+      mirrorSkipLow.push(...items.map((item) => item.node));
+      inNow.set(name, { scene, boxes: physics.addBoxes(takeColliders(model)), anchors, drips, items, smallItems });
+    },
+    /** Takes a district out again and frees what it held on the GPU. The model itself is kept, to go in again. */
+    remove(name) {
+      const held = inNow.get(name);
+      if (!held) return;
+      inNow.delete(name);
+      physics.removeBoxes(held.boxes);
+      lights.remove(held.anchors);
+      drop(dripPoints, held.drips);
+      drop(small, held.smallItems);
+      drop(mirrorSkip, held.smallItems.map((item) => item.node));
+      drop(mirrorSkipLow, held.items.map((item) => item.node));
+      for (const item of held.smallItems) item.node.visible = true;
+      root.remove(held.scene);
+      held.scene.traverse((node) => node.geometry?.dispose());
+    },
+  };
   let cullTimer = 0;
   let culling = false;
+
+  /**
+   * From a district's ground the cart and the festival stalls are out of sight
+   * behind the houses the side lane runs between, as tools/blender/park/verify.py
+   * holds for the park, so while the camera stands on such ground they are not
+   * drawn at all. Their lights and colliders stay.
+   */
+  let hidden = false;
+  function hideOutOfSight() {
+    const eye = engine.camera.position;
+    const away = districtAt(eye.x, eye.z) !== null;
+    if (away === hidden) return;
+    hidden = away;
+    yatai.visible = !away;
+    festival.visible = !away;
+  }
 
   /**
    * Below the high tier a small prop is not drawn while it would cover less
@@ -349,6 +429,7 @@ export function assembleWorld({ engine, models, materials, rapier }) {
     plaques,
     /** What a walk, the feet, the camera and the loose things ask about the walls (physics.js). */
     physics,
+    districts,
     dripPoints,
     lights,
     mirrorSkip,
@@ -378,13 +459,17 @@ export function assembleWorld({ engine, models, materials, rapier }) {
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
       physics.step(dt);
       cullSmallProps(dt);
+      hideOutOfSight();
       adScreen.update(Date.now());
     },
     dispose() {
+      for (const name of [...inNow.keys()]) districts.remove(name);
       adScreen.dispose();
       lights.dispose();
       physics.dispose();
       for (const item of small) item.node.visible = true;
+      yatai.visible = true;
+      festival.visible = true;
       for (const mesh of merged) mesh.visible = true;
       // The parts share their vertices with the merged meshes, so their geometries are left for the collector.
       for (const pivot of stools?.pivots ?? []) pivot.removeFromParent();

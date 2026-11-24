@@ -752,6 +752,17 @@ const WALK_HINT = {
   touch: "화면을 눌러 이동 · 스틱을 끝까지 밀면 달려요",
 };
 
+/**
+ * What the help box says to a guest with nothing to do who is past the
+ * alley's far end, by `view.place` (shared/street.js placeAt): the cart's
+ * lights are out of sight from there, so the box says where they are and
+ * which way the cart is.
+ */
+const AWAY = {
+  lane: { status: "이 길 끝이 어린이공원이에요.", detail: "라멘 포장마차는 골목으로 돌아가면 있어요." },
+  park: { status: "밤비 어린이공원이에요.", detail: "라멘 포장마차는 문을 나가 골목 끝에 있어요." },
+};
+
 const NO_LINE = { call: null, place: 0, mayWait: false, count: 0, waiting: 0, full: false };
 /** Metres from the cart beyond which a guest is still out in the alley. */
 const FAR = 7;
@@ -759,8 +770,9 @@ const FAR = 7;
 /**
  * The help box: what the guest is doing and the keys that do the next thing,
  * in the corner like a game's help text. Returns { status, detail, actions[], call? }.
- * view: { me, dish, nearStool, cartDistance, autoWalking, eating, glance, neighbours, queueAhead,
+ * view: { me, dish, nearStool, cartDistance, place, autoWalking, eating, glance, neighbours, queueAhead,
  *         ownerStage, line, callSeconds, asked, touch, reviewed }
+ * `place` is where the guest stands past the alley's far end ("lane", "park"), unset in the alley.
  * `touch` is true where the guest walks with the on-screen stick.
  * ownerStage is set only while the owner works on this guest's order. `line` is
  * the guest's lineOf(), `callSeconds` what is left of their call. `asked` is
@@ -853,6 +865,8 @@ export function actionBar(view) {
         detail: view.touch ? `${view.nearStool + 1}번 자리 · 의자 위의 앉기를 누르세요` : `${view.nearStool + 1}번 자리 · E를 누르면 앉아요`,
         actions: [],
       };
+    const away = AWAY[view.place];
+    if (away) return { ...away, actions: [{ ...walk, primary: true }], idle: true };
     return {
       status: view.cartDistance > FAR ? "저 앞 불빛이 라멘 포장마차예요." : "포장마차 앞이에요. 빈 자리로 가 보세요.",
       detail: view.touch ? WALK_HINT.touch : WALK_HINT.keys,

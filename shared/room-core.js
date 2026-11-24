@@ -4,6 +4,7 @@ import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
 import { laid, lapsed, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
+import { STREET } from "./street.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
@@ -76,9 +77,9 @@ export const stoolSpots = Object.freeze(
 export const seatYaw = Math.PI;
 export const standOff = 0.55;
 export const cartSpot = Object.freeze({ x: 0, z: 0 });
+/** Where a guest may say they stand: on the one outline (shared/street.js), and not inside the cart. */
 export const walkable = Object.freeze({
-  // 사격: the bay of the cork-gun stall opens off the right of the alley run.
-  allow: [world.pocket, world.alleyRun, world.festival.shooting.walk],
+  allow: STREET,
   block: [world.cartBody],
 });
 

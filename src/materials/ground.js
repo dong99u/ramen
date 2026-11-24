@@ -1,5 +1,5 @@
 import { Box3, Vector4 } from "three";
-import { defineSurface, geometryBox, makeSurface } from "./core.js";
+import { SNOW_OPEN, defineSurface, geometryBox, makeSurface } from "./core.js";
 
 const WET_PARS = /* glsl */ `
 uniform sampler2D bmRipple;
@@ -58,7 +58,11 @@ const GROUND = defineSurface("wet-ground", {
     /* glsl */ `
 uniform vec4 uGround;
 uniform vec4 uGroundB;
-struct BmGround { float h; float water; float damp; vec3 tone; vec2 tilt; float sheen; float low; float snow; };
+uniform vec4 uGroundC;
+uniform vec4 uGroundD;
+uniform vec4 uGroundE;
+struct BmGround { float h; float water; float damp; vec3 tone; vec2 tilt; float sheen; float low; float snow; float rim; };
+float bmLow = 0.0;
 BmGround bmGround( vec2 p ) {
   BmGround g;
   float px = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -97,8 +101,10 @@ BmGround bmGround( vec2 p ) {
     g.tone *= 1.0 - joint * uGround.w;
   }
   h += ( ( fine.r - 0.5 ) * 0.0026 * fineFade + ( grit.g - 0.5 ) * 0.0011 * gritFade ) * uGround.y;
-  float level = mix( 0.16, 0.50, wet ) + uGround.z;
-  float pool = smoothstep( level + 0.035, level - 0.02, broad.g + ( mid.r - 0.5 ) * 0.12 + ( fine.r - 0.5 ) * 0.02 * fineFade );
+  float level = mix( 0.16, 0.50, wet ) + uGround.z + bmLow * uGroundD.y * smoothstep( 0.02, 0.4, wet );
+  float lie0 = broad.g + ( mid.r - 0.5 ) * 0.12 + ( fine.r - 0.5 ) * 0.02 * fineFade;
+  float pool = smoothstep( level + 0.035 * uGroundD.x, level - 0.02 * uGroundD.x, lie0 );
+  g.rim = uGroundD.z > 0.0 ? smoothstep( level + 0.035 * uGroundD.x + uGroundD.z, level, lie0 ) * smoothstep( 0.02, 0.2, wet ) : 0.0;
   g.water = max( pool, joint * smoothstep( 0.25, 0.7, wet ) * 0.85 ) * smoothstep( 0.02, 0.2, wet );
   g.damp = wet;
   g.h = mix( h, - 0.004, g.water );
@@ -113,14 +119,21 @@ BmGround bmGround( vec2 p ) {
 }
 `,
   albedo: /* glsl */ `
+vec3 bmSnowTone = vec3( 0.66, 0.7, 0.78 );
+#ifdef USE_COLOR_ALPHA
+  bmLow = 1.0 - vColor.a;
+#endif
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+  bmSnowTone *= mix( vec3( 1.0 ), clamp( vColor.rgb * uGroundE.rgb, 0.0, 1.7 ), uGroundE.a );
+#endif
 BmGround bmG = bmGround( vBmWPos.xz );
-diffuseColor.rgb *= bmG.tone;
+diffuseColor.rgb *= bmG.tone * ( 1.0 - bmG.rim * ( 1.0 - bmG.water ) * uGroundD.w );
 diffuseColor.rgb = bmSat( diffuseColor.rgb, 1.0 + bmG.damp * 0.25 )
-                 * mix( 1.0, uGroundB.w, bmG.damp * ( 0.7 + 0.3 * bmG.sheen ) ) * mix( 1.0, 0.5, bmG.water );
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.7, 0.78 ) * ( 0.8 + 0.4 * bmG.sheen ), bmG.snow * 0.8 );
+                 * mix( 1.0, uGroundB.w, bmG.damp * ( 0.7 + 0.3 * bmG.sheen ) ) * mix( 1.0, uGroundC.w, bmG.water );
+diffuseColor.rgb = mix( diffuseColor.rgb, bmSnowTone * ( 0.8 + 0.4 * bmG.sheen ), bmG.snow * 0.8 );
 `,
   surface: /* glsl */ `
-roughnessFactor = mix( mix( roughnessFactor, 0.2 + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
+roughnessFactor = mix( mix( roughnessFactor, uGroundC.x + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
 roughnessFactor = mix( roughnessFactor, 0.92, bmG.snow );
 metalnessFactor = 0.0;
 `,
@@ -132,7 +145,7 @@ normal = normalize( normal + ( viewMatrix * vec4( bmTilt.x, 0.0, bmTilt.y, 0.0 )
 `,
   final:
     /* glsl */ `
-float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp ) * ( 1.0 - bmG.snow * 0.9 );
+float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp ) * ( 1.0 - bmG.snow * 0.9 ) * mix( uGroundC.y, uGroundC.z, bmG.water );
 ` + MIRROR,
 });
 
@@ -198,10 +211,16 @@ float bmDampW = clamp( bmWetW * mix( 0.85, bmStreakW * uWall.z + bmSplash * 0.6 
 diffuseColor.rgb *= mix( 0.8, 1.0, smoothstep( 0.0, 0.6, vBmWPos.y ) * 0.5 + 0.5 * bmMidW.b ) * ( 1.0 + ( bmMidW.g - 0.5 ) * uWall.x * 0.9 );
 diffuseColor.rgb *= 1.0 + ( bmBroad.r - 0.5 ) * uWall.x + ( bmFineW.g - 0.5 ) * uWall.x * 0.5 * bmFineFade + ( bmGritW.g - 0.5 ) * uWall.x * 0.5 * bmGritFade;
 diffuseColor.rgb = bmSat( diffuseColor.rgb, 1.0 + bmDampW * 0.2 ) * mix( 1.0, 0.72, bmDampW );
-`,
+` + SNOW_OPEN,
   surface: /* glsl */ `
 roughnessFactor = clamp( roughnessFactor + ( bmFineW.r - 0.5 ) * 0.2 * bmFineFade, 0.1, 1.0 );
 roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.55, bmDampW * 0.9 );
+roughnessFactor = mix( roughnessFactor, 0.92, bmSnowW );
+`,
+  material: /* glsl */ `
+#ifdef USE_CLEARCOAT
+  material.clearcoat *= 1.0 - bmSnowW;
+#endif
 `,
   normal: /* glsl */ `
 #if BM_Q > 0
@@ -213,17 +232,44 @@ roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.55, bmDampW * 0.9 );
 const PAVING = ["paving", "stone", "cobble", "sett", "flag"];
 const box = new Box3();
 
+/**
+ * Packed earth (the park's field, suffix _earth) is wet ground of another
+ * kind than stone: it stands less water, darkens less when damp, and the damp
+ * of it is dull. Only its puddles mirror, and a muddy puddle mirrors less
+ * than one on stone. Its water lies where the model says the earth is low
+ * (vertex alpha, tools/blender/park/build.py HOLLOWS): `hollow` is how much
+ * higher the water stands at the bottom of one. A puddle in earth has no
+ * edge: `shore` widens the shallows and `rim` is the band of darker mud
+ * round them, `mud` how dark; and its water is brown, not black: `murk` is
+ * how much of the earth's colour shows through it. Under snow the earth keeps the lamplight the
+ * model baked into its vertex colour: `tint` is the colour the model gives
+ * unlit earth (build.py EARTH times its mean tone and the bake's floor).
+ */
+const EARTH = {
+  water: -0.2, damp: 0.52, gloss: 0.55, mirror: [0.25, 0.42], murk: 0.68,
+  hollow: 0.46, shore: 3.4, rim: 0.16, mud: 0.2,
+  tint: [0.62 * 0.66 * 0.6, 0.51 * 0.66 * 0.63, 0.39 * 0.66 * 0.7],
+};
+
 const ground = {
   variant({ source, suffix, ctx }) {
-    return String(usePaving(ctx, source, suffix));
+    return usePaving(ctx, source, suffix) + (suffix.includes("earth") ? "|earth" : "");
   },
   make({ ctx, source, suffix }) {
     const paving = usePaving(ctx, source, suffix);
+    const earth = suffix.includes("earth");
     const material = makeSurface(ctx, source, GROUND, {
-      uGround: { value: new Vector4(paving ? 1 : 0, paving ? 0.5 : 1.5, 0, 0.5) },
+      // x: pavers, y: how much fine grain stands up, z: how much higher or lower the water stands, w: how dark the joints are
+      uGround: { value: new Vector4(paving ? 1 : 0, paving ? 0.5 : 1.5, earth ? EARTH.water : 0, 0.5) },
       uGroundB: {
-        value: new Vector4(0.44, 0.27, paving ? 1.25 : 1.2, 0.4),
+        value: new Vector4(0.44, 0.27, paving ? 1.25 : 1.2, earth ? EARTH.damp : 0.4),
       },
+      // x: roughness of the ground where it is damp, y and z: how much of the mirror damp ground and standing water take, w: how much of the ground's colour shows through standing water
+      uGroundC: { value: earth ? new Vector4(EARTH.gloss, ...EARTH.mirror, EARTH.murk) : new Vector4(0.2, 1, 1, 0.5) },
+      // x: how wide the shallows of a pool are, y: how much higher water stands in a hollow of the model, z and w: the width and the dark of the mud round a pool
+      uGroundD: { value: earth ? new Vector4(EARTH.shore, EARTH.hollow, EARTH.rim, EARTH.mud) : new Vector4(1, 0, 0, 0) },
+      // rgb: what turns the model's vertex colour into the light on lying snow, a: whether it does
+      uGroundE: { value: earth ? new Vector4(...EARTH.tint.map((unlit) => 0.85 / unlit), 1) : new Vector4(1, 1, 1, 0) },
     });
     material.metalness = 0;
     material.roughness = Math.max(material.roughness, 0.82);

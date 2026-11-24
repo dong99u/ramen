@@ -614,10 +614,10 @@ test("걷기는 골목과 포장마차 앞마당 안으로 제한되고 앉아 �
   const c = cart();
   c.join("ha");
   c.move("ha", 99, 99);
-  assert.deepEqual(
-    [c.guest("ha").x, c.guest("ha").z],
-    [world.alleyRun.maxX, world.alleyRun.maxZ],
-  );
+  const [park] = world.districts[0].walk;
+  assert.deepEqual([c.guest("ha").x, c.guest("ha").z], [park.maxX, park.maxZ], "가장 가까운 걸을 수 있는 곳의 가장자리로 온다");
+  c.move("ha", 9, 12);
+  assert.deepEqual([c.guest("ha").x, c.guest("ha").z], [world.alleyRun.maxX, 12]);
   c.move("ha", -3.5, 10);
   assert.equal(c.guest("ha").x, world.alleyRun.minX);
   c.move("ha", -99, 3);

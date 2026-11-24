@@ -1,0 +1,30 @@
+{
+  "task_id": "ad8e9f77-0945-43fc-b926-90d15471928a",
+  "type": "text_to_model",
+  "status": "success",
+  "input": {
+    "pbr": true,
+    "prompt": "a vintage 1970s Japanese playground spring rider shaped like a round sitting panda, chunky moulded body with chipped faded black and white paint showing primer, two short steel handle pegs at the sides of the head, a flat seat on its back, mounted on one thick rusty steel coil spring standing on a small round concrete footing, weathered municipal park equipment, side view, single object, full object, plain background",
+    "delight": false,
+    "texture": true,
+    "export_uv": true,
+    "face_limit": 12000,
+    "model_version": "P1-20260311",
+    "texture_version": "v3.5-20260815",
+    "texture_alignment": "geometry"
+  },
+  "output_fields": [
+    "model_url",
+    "rendered_image_url",
+    "generated_image_url"
+  ],
+  "credits_consumed": 40,
+  "created_at": "2026-11-24T12:51:56.654573Z",
+  "completed_at": "2026-11-24T12:53:12.085457Z",
+  "files": [
+    "model.glb",
+    "rendered_image.webp",
+    "generated_image.jpeg",
+    "preview.png"
+  ]
+}

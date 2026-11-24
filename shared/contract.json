@@ -10,7 +10,8 @@
     "guest_c": "/models/guest_c.glb",
     "guest_d": "/models/guest_d.glb",
     "props": "/models/props.glb",
-    "festival": "/models/festival.glb"
+    "festival": "/models/festival.glb",
+    "park": "/models/park.glb"
   },
   "modelsLow": {
     "alley": "/models/alley_low.glb",
@@ -20,7 +21,8 @@
     "guest_a": "/models/guest_a_low.glb",
     "guest_b": "/models/guest_b_low.glb",
     "guest_c": "/models/guest_c_low.glb",
-    "guest_d": "/models/guest_d_low.glb"
+    "guest_d": "/models/guest_d_low.glb",
+    "park": "/models/park_low.glb"
   },
   "world": {
     "stoolCount": 6,
@@ -80,9 +82,54 @@
       23
     ],
     "greetRadius": 5.5,
+    "sideLane": {
+      "walk": [
+        {
+          "minX": -2.6,
+          "maxX": 2.6,
+          "minZ": 25.0,
+          "maxZ": 29.4
+        },
+        {
+          "minX": -2.6,
+          "maxX": 10.1,
+          "minZ": 26.4,
+          "maxZ": 29.4
+        },
+        {
+          "minX": 7.5,
+          "maxX": 10.1,
+          "minZ": 28.0,
+          "maxZ": 36.6
+        }
+      ],
+      "note": "Where the alley goes on past its far end, all of it in alley.glb: the run opens onto a side lane 3 m wide that turns toward +X along the back of the last house, and a passage 2.6 m wide leaves the lane's far side between two houses and comes out at the park's edge (z 35). The three rects overlap each other, the run and the park's walk. The two houses stand whole between the lane and the park, so nothing of a district shows from the alley run."
+    },
+    "districts": [
+      {
+        "name": "park",
+        "model": "park",
+        "bounds": {
+          "minX": -6.6,
+          "maxX": 24.4,
+          "minZ": 26.5,
+          "maxZ": 66.0
+        },
+        "walk": [
+          {
+            "minX": -5.8,
+            "maxX": 23.6,
+            "minZ": 35.8,
+            "maxZ": 65.2
+          }
+        ],
+        "near": 3
+      }
+    ],
     "notes": {
       "cartBody": "A walk collider only. The real cart front panel is at z of about 0.47 and the counter overhangs it by 0.28 m, so seated guests' knees go under the counter. Do not model a solid front at maxZ.",
-      "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js."
+      "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js.",
+      "districts": "The places of the wider map that are read only when a guest comes near, one entry each. `model` names the entry of `models` the place is drawn from. `bounds` is the ground the place is seen from: its own, and any lane that leads only to it. The page reads the model when its own guest's body is within `near` metres of `bounds` and takes it out again some metres further off (shared/street.js). `walk` is the place's part of the walkable outline, which holds whether the model is in or out: the page and the room build one outline from the pocket, the alley run, the 사격 bay, the side lane and every district's `walk`."
     },
     "play": {
       "note": "Where the play round puts things, in world coordinates (metres). `yaw` is the rotation about +Y the game gives a root: 0 faces +Z and positive turns toward +X, the same yaw as the walking pose. Every stand, approach, pet and build point clears the col_ boxes by the avatar radius (0.27 m) and can be walked to from the spawn; tools/blender/props/verify.py checks that, and that each surface is where this says, against alley.glb, yatai.glb and festival.glb.",
@@ -879,6 +926,720 @@
         ],
         "note": "A cork-gun stall (射的) in the bay of the tin workshop on the right of the alley run, its shutter rolled up, facing -X. `walk` is the floor a guest may stand on, from inside the alley run to the counter: the page and the room add it to the pocket and the run. `use` is where the shooter stands at the counter facing the shelves. Each shelf's top is at `y`, between `minX` and `maxX` deep; `curtain` is the x of the red and white cloth behind them, where a cork that misses lands. `roof` is the bay's ceiling, which keeps the rain off. Each prize stands on a shelf with the middle of its base at `at` and its back 0.01 m short of the shelf's back edge; `size` is [depth along x, height, width along z]. Its node is an empty at `at` that parents its mesh."
       }
+    },
+    "park": {
+      "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park`s entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley`s height. `rect` is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge`s inner face, 0.8 m in, which is where the district`s `walk` ends. The way in is the gap in the south hedge between x `gate.minX` and `gate.maxX`, where the alley`s passage ends, with one car stop in its middle. `field` is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. `boxes` are the walk colliders, each an upright box from `minY` to `maxY`: a top at or under 0.53 m (the benches` seats, the mound`s first step, the row of tyres) can be stood on, anything taller is a wall. `large` names the things a guest can walk all the way round, by their colliders. Every spot of `spots` and `hides` clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of `hides` is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.",
+      "name": "ばんび児童公園",
+      "rect": {
+        "minX": -6.6,
+        "maxX": 24.4,
+        "minZ": 35.0,
+        "maxZ": 66.0
+      },
+      "gate": {
+        "minX": 7.5,
+        "maxX": 10.1,
+        "z": 35.0
+      },
+      "field": {
+        "minX": 1.4,
+        "maxX": 16.4,
+        "minZ": 42.0,
+        "maxZ": 57.0
+      },
+      "lights": [
+        "light_park_gate",
+        "light_park_south",
+        "light_park_west",
+        "light_park_east",
+        "light_park_north",
+        "light_park_vending",
+        "light_park_toilet"
+      ],
+      "boxes": {
+        "col_park_hedge_west": {
+          "minX": -6.6,
+          "maxX": -5.8,
+          "minZ": 35.0,
+          "maxZ": 66.0,
+          "minY": 0.0,
+          "maxY": 2.2
+        },
+        "col_park_hedge_east": {
+          "minX": 23.6,
+          "maxX": 24.4,
+          "minZ": 35.0,
+          "maxZ": 66.0,
+          "minY": 0.0,
+          "maxY": 2.2
+        },
+        "col_park_hedge_north": {
+          "minX": -6.6,
+          "maxX": 24.4,
+          "minZ": 65.2,
+          "maxZ": 66.0,
+          "minY": 0.0,
+          "maxY": 2.2
+        },
+        "col_park_hedge_south_w": {
+          "minX": -6.6,
+          "maxX": 7.5,
+          "minZ": 35.0,
+          "maxZ": 35.8,
+          "minY": 0.0,
+          "maxY": 2.2
+        },
+        "col_park_hedge_south_e": {
+          "minX": 10.1,
+          "maxX": 24.4,
+          "minZ": 35.0,
+          "maxZ": 35.8,
+          "minY": 0.0,
+          "maxY": 2.2
+        },
+        "col_park_car_stop": {
+          "minX": 8.47,
+          "maxX": 9.13,
+          "minZ": 35.44,
+          "maxZ": 35.56,
+          "minY": 0.0,
+          "maxY": 0.75
+        },
+        "col_park_shrubs_south": {
+          "minX": 17.92,
+          "maxX": 21.85,
+          "minZ": 38.65,
+          "maxZ": 40.4,
+          "minY": 0.0,
+          "maxY": 1.9
+        },
+        "col_park_shrubs_west": {
+          "minX": -4.1,
+          "maxX": -1.52,
+          "minZ": 54.9,
+          "maxZ": 56.58,
+          "minY": 0.0,
+          "maxY": 1.95
+        },
+        "col_park_shrubs_north": {
+          "minX": 20.3,
+          "maxX": 22.32,
+          "minZ": 57.6,
+          "maxZ": 60.02,
+          "minY": 0.0,
+          "maxY": 2.0
+        },
+        "col_park_tree_0": {
+          "minX": -4.82,
+          "maxX": -4.38,
+          "minZ": 36.98,
+          "maxZ": 37.42,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_1": {
+          "minX": 0.78,
+          "maxX": 1.22,
+          "minZ": 36.68,
+          "maxZ": 37.12,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_2": {
+          "minX": 17.28,
+          "maxX": 17.72,
+          "minZ": 36.78,
+          "maxZ": 37.22,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_3": {
+          "minX": 22.08,
+          "maxX": 22.52,
+          "minZ": 37.18,
+          "maxZ": 37.62,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_4": {
+          "minX": -5.12,
+          "maxX": -4.68,
+          "minZ": 42.28,
+          "maxZ": 42.72,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_5": {
+          "minX": -5.02,
+          "maxX": -4.58,
+          "minZ": 51.28,
+          "maxZ": 51.72,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_6": {
+          "minX": -4.92,
+          "maxX": -4.48,
+          "minZ": 58.18,
+          "maxZ": 58.62,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_7": {
+          "minX": 1.98,
+          "maxX": 2.42,
+          "minZ": 64.08,
+          "maxZ": 64.52,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_8": {
+          "minX": 10.28,
+          "maxX": 10.72,
+          "minZ": 64.18,
+          "maxZ": 64.62,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_9": {
+          "minX": 16.38,
+          "maxX": 16.82,
+          "minZ": 63.98,
+          "maxZ": 64.42,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_10": {
+          "minX": 22.38,
+          "maxX": 22.82,
+          "minZ": 63.58,
+          "maxZ": 64.02,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_11": {
+          "minX": 22.18,
+          "maxX": 22.62,
+          "minZ": 41.78,
+          "maxZ": 42.22,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_12": {
+          "minX": 22.38,
+          "maxX": 22.82,
+          "minZ": 48.38,
+          "maxZ": 48.82,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_tree_13": {
+          "minX": 22.38,
+          "maxX": 22.82,
+          "minZ": 55.98,
+          "maxZ": 56.42,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_lamp_gate": {
+          "minX": 11.28,
+          "maxX": 11.52,
+          "minZ": 38.48,
+          "maxZ": 38.72,
+          "minY": 0.0,
+          "maxY": 3.4
+        },
+        "col_park_lamp_south": {
+          "minX": 3.08,
+          "maxX": 3.32,
+          "minZ": 41.28,
+          "maxZ": 41.52,
+          "minY": 0.0,
+          "maxY": 3.4
+        },
+        "col_park_lamp_west": {
+          "minX": 0.78,
+          "maxX": 1.02,
+          "minZ": 49.38,
+          "maxZ": 49.62,
+          "minY": 0.0,
+          "maxY": 3.4
+        },
+        "col_park_lamp_east": {
+          "minX": 16.78,
+          "maxX": 17.02,
+          "minZ": 49.38,
+          "maxZ": 49.62,
+          "minY": 0.0,
+          "maxY": 3.4
+        },
+        "col_park_lamp_north": {
+          "minX": 8.78,
+          "maxX": 9.02,
+          "minZ": 57.48,
+          "maxZ": 57.72,
+          "minY": 0.0,
+          "maxY": 3.4
+        },
+        "col_park_bench_south_w": {
+          "minX": 0.45,
+          "maxX": 1.95,
+          "minZ": 40.69,
+          "maxZ": 41.11,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_bench_south_w_back": {
+          "minX": 0.45,
+          "maxX": 1.95,
+          "minZ": 40.64,
+          "maxZ": 40.71,
+          "minY": 0.0,
+          "maxY": 0.84
+        },
+        "col_park_bench_south_e": {
+          "minX": 14.85,
+          "maxX": 16.35,
+          "minZ": 40.69,
+          "maxZ": 41.11,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_bench_south_e_back": {
+          "minX": 14.85,
+          "maxX": 16.35,
+          "minZ": 40.64,
+          "maxZ": 40.71,
+          "minY": 0.0,
+          "maxY": 0.84
+        },
+        "col_park_bench_west": {
+          "minX": 0.54,
+          "maxX": 0.96,
+          "minZ": 43.75,
+          "maxZ": 45.25,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_bench_east": {
+          "minX": 16.79,
+          "maxX": 17.21,
+          "minZ": 43.75,
+          "maxZ": 45.25,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_bench_north": {
+          "minX": 11.05,
+          "maxX": 12.55,
+          "minZ": 57.54,
+          "maxZ": 57.96,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_bench_north_back": {
+          "minX": 11.05,
+          "maxX": 12.55,
+          "minZ": 57.94,
+          "maxZ": 58.01,
+          "minY": 0.0,
+          "maxY": 0.84
+        },
+        "col_park_vending_a": {
+          "minX": 12.2,
+          "maxX": 13.2,
+          "minZ": 36.76,
+          "maxZ": 37.48,
+          "minY": 0.0,
+          "maxY": 1.83
+        },
+        "col_park_vending_b": {
+          "minX": 13.3,
+          "maxX": 14.3,
+          "minZ": 36.76,
+          "maxZ": 37.48,
+          "minY": 0.0,
+          "maxY": 1.83
+        },
+        "col_park_bin": {
+          "minX": 15.27,
+          "maxX": 15.73,
+          "minZ": 36.87,
+          "maxZ": 37.33,
+          "minY": 0.0,
+          "maxY": 0.72
+        },
+        "col_park_pillar": {
+          "minX": 10.57,
+          "maxX": 10.93,
+          "minZ": 36.32,
+          "maxZ": 36.68,
+          "minY": 0.0,
+          "maxY": 1.3
+        },
+        "col_park_notice": {
+          "minX": 5.84,
+          "maxX": 5.96,
+          "minZ": 36.58,
+          "maxZ": 38.22,
+          "minY": 0.0,
+          "maxY": 2.1
+        },
+        "col_park_clock": {
+          "minX": 4.49,
+          "maxX": 4.71,
+          "minZ": 40.29,
+          "maxZ": 40.51,
+          "minY": 0.0,
+          "maxY": 3.3
+        },
+        "col_park_fountain": {
+          "minX": -1.6,
+          "maxX": -1.2,
+          "minZ": 39.4,
+          "maxZ": 39.8,
+          "minY": 0.0,
+          "maxY": 0.86
+        },
+        "col_park_sign": {
+          "minX": 0.14,
+          "maxX": 0.26,
+          "minZ": 53.14,
+          "maxZ": 53.26,
+          "minY": 0.0,
+          "maxY": 1.95
+        },
+        "col_park_toilet": {
+          "minX": -4.0,
+          "maxX": -0.4,
+          "minZ": 60.6,
+          "maxZ": 63.6,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_toilet_screen": {
+          "minX": -3.5,
+          "maxX": -0.9,
+          "minZ": 59.3,
+          "maxZ": 59.45,
+          "minY": 0.0,
+          "maxY": 1.96
+        },
+        "col_park_swings": {
+          "minX": -3.5,
+          "maxX": -1.7,
+          "minZ": 45.14,
+          "maxZ": 48.86,
+          "minY": 0.0,
+          "maxY": 2.3
+        },
+        "col_park_bars": {
+          "minX": -3.55,
+          "maxX": -3.45,
+          "minZ": 40.65,
+          "maxZ": 43.55,
+          "minY": 0.0,
+          "maxY": 1.4
+        },
+        "col_park_slide_ladder": {
+          "minX": 4.05,
+          "maxX": 5.85,
+          "minZ": 60.53,
+          "maxZ": 61.47,
+          "minY": 0.0,
+          "maxY": 2.3
+        },
+        "col_park_slide_chute": {
+          "minX": 5.85,
+          "maxX": 7.95,
+          "minZ": 60.64,
+          "maxZ": 61.36,
+          "minY": 0.0,
+          "maxY": 1.66
+        },
+        "col_park_slide_foot": {
+          "minX": 7.95,
+          "maxX": 9.45,
+          "minZ": 60.64,
+          "maxZ": 61.36,
+          "minY": 0.0,
+          "maxY": 0.86
+        },
+        "col_park_pergola_0": {
+          "minX": 10.91,
+          "maxX": 11.09,
+          "minZ": 61.21,
+          "maxZ": 61.39,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_1": {
+          "minX": 14.91,
+          "maxX": 15.09,
+          "minZ": 61.21,
+          "maxZ": 61.39,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_2": {
+          "minX": 10.91,
+          "maxX": 11.09,
+          "minZ": 63.31,
+          "maxZ": 63.49,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_3": {
+          "minX": 14.91,
+          "maxX": 15.09,
+          "minZ": 63.31,
+          "maxZ": 63.49,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_jungle_gym": {
+          "minX": 16.57,
+          "maxX": 19.03,
+          "minZ": 60.17,
+          "maxZ": 62.63,
+          "minY": 0.0,
+          "maxY": 2.23
+        },
+        "col_park_pipes": {
+          "minX": 19.2,
+          "maxX": 21.24,
+          "minZ": 44.1,
+          "maxZ": 46.3,
+          "minY": 0.0,
+          "maxY": 1.85
+        },
+        "col_park_mound_0": {
+          "minX": 18.7,
+          "maxX": 21.7,
+          "minZ": 51.1,
+          "maxZ": 54.1,
+          "minY": 0.0,
+          "maxY": 0.5
+        },
+        "col_park_mound_1": {
+          "minX": 19.2,
+          "maxX": 21.2,
+          "minZ": 51.6,
+          "maxZ": 53.6,
+          "minY": 0.5,
+          "maxY": 1.1
+        },
+        "col_park_mound_2": {
+          "minX": 19.7,
+          "maxX": 20.7,
+          "minZ": 52.1,
+          "maxZ": 53.1,
+          "minY": 1.1,
+          "maxY": 1.8
+        },
+        "col_park_tyres": {
+          "minX": 17.96,
+          "maxX": 21.36,
+          "minZ": 42.16,
+          "maxZ": 42.34,
+          "minY": 0.0,
+          "maxY": 0.42
+        },
+        "col_park_panda": {
+          "minX": 1.549,
+          "maxX": 2.221,
+          "minZ": 60.222,
+          "maxZ": 60.887,
+          "minY": 0.0,
+          "maxY": 0.84
+        },
+        "col_park_elephant": {
+          "minX": 19.702,
+          "maxX": 20.775,
+          "minZ": 48.011,
+          "maxZ": 49.433,
+          "minY": 0.0,
+          "maxY": 0.97
+        }
+      },
+      "large": {
+        "swings": [
+          "col_park_swings"
+        ],
+        "slide": [
+          "col_park_slide_ladder",
+          "col_park_slide_chute",
+          "col_park_slide_foot"
+        ],
+        "jungleGym": [
+          "col_park_jungle_gym"
+        ],
+        "pipes": [
+          "col_park_pipes"
+        ],
+        "mound": [
+          "col_park_mound_0"
+        ],
+        "toilet": [
+          "col_park_toilet"
+        ],
+        "vending": [
+          "col_park_vending_a",
+          "col_park_vending_b"
+        ],
+        "notice": [
+          "col_park_notice"
+        ],
+        "shrubsSouth": [
+          "col_park_shrubs_south"
+        ],
+        "shrubsWest": [
+          "col_park_shrubs_west"
+        ],
+        "shrubsNorth": [
+          "col_park_shrubs_north"
+        ],
+        "elephant": [
+          "col_park_elephant"
+        ],
+        "panda": [
+          "col_park_panda"
+        ]
+      },
+      "spots": {
+        "gate": [
+          8.8,
+          0,
+          36.9
+        ],
+        "field": [
+          8.9,
+          0,
+          49.5
+        ],
+        "swings": [
+          -0.7,
+          0,
+          47.0
+        ],
+        "slide": [
+          10.05,
+          0,
+          61.0
+        ],
+        "sandbox": [
+          13.0,
+          0,
+          61.0
+        ],
+        "jungleGym": [
+          17.8,
+          0,
+          59.5
+        ],
+        "pipes": [
+          18.52,
+          0,
+          45.2
+        ],
+        "mound": [
+          20.2,
+          0,
+          50.5
+        ],
+        "toilet": [
+          -2.2,
+          0,
+          60.03
+        ],
+        "fountain": [
+          -1.4,
+          0,
+          40.3
+        ],
+        "clock": [
+          5.3,
+          0,
+          40.4
+        ],
+        "vending": [
+          13.25,
+          0,
+          38.22
+        ],
+        "notice": [
+          6.8,
+          0,
+          37.4
+        ],
+        "pillar": [
+          10.75,
+          0,
+          37.3
+        ],
+        "bars": [
+          -2.7,
+          0,
+          42.1
+        ],
+        "panda": [
+          2.1,
+          0,
+          59.5
+        ],
+        "elephant": [
+          18.9,
+          0,
+          48.7
+        ],
+        "tyres": [
+          19.66,
+          0,
+          43.0
+        ]
+      },
+      "hides": {
+        "behindToilet": [
+          -2.2,
+          0,
+          64.4
+        ],
+        "toiletScreen": [
+          -2.2,
+          0,
+          60.03
+        ],
+        "behindPipes": [
+          21.97,
+          0,
+          45.2
+        ],
+        "behindVending": [
+          13.25,
+          0,
+          36.28
+        ],
+        "behindMound": [
+          22.28,
+          0,
+          53.17
+        ],
+        "behindShrubsSouth": [
+          21.26,
+          0,
+          38.28
+        ],
+        "behindShrubsWest": [
+          -4.59,
+          0,
+          56.69
+        ],
+        "behindShrubsNorth": [
+          22.76,
+          0,
+          59.9
+        ]
+      }
     }
   },
   "nodes": {
@@ -1158,6 +1919,97 @@
         "col_": "Same as alley.",
         "light_": "Same as alley: the takoyaki stall's red lantern and counter light, the goldfish booth's bulb, the shrine's white lantern, the 射的 stall's bulbs and one of its red lanterns.",
         "drip_": "Same as alley, along the awnings, the banner, the rack and the shrine roof."
+      }
+    },
+    "park": {
+      "required": [
+        "park_ground",
+        "park_yard",
+        "park_trees",
+        "park_furniture",
+        "park_town",
+        "park_panda",
+        "park_elephant",
+        "col_park_bars",
+        "col_park_bench_east",
+        "col_park_bench_north",
+        "col_park_bench_north_back",
+        "col_park_bench_south_e",
+        "col_park_bench_south_e_back",
+        "col_park_bench_south_w",
+        "col_park_bench_south_w_back",
+        "col_park_bench_west",
+        "col_park_bin",
+        "col_park_car_stop",
+        "col_park_clock",
+        "col_park_elephant",
+        "col_park_fountain",
+        "col_park_hedge_east",
+        "col_park_hedge_north",
+        "col_park_hedge_south_e",
+        "col_park_hedge_south_w",
+        "col_park_hedge_west",
+        "col_park_jungle_gym",
+        "col_park_lamp_east",
+        "col_park_lamp_gate",
+        "col_park_lamp_north",
+        "col_park_lamp_south",
+        "col_park_lamp_west",
+        "col_park_mound_0",
+        "col_park_mound_1",
+        "col_park_mound_2",
+        "col_park_notice",
+        "col_park_panda",
+        "col_park_pergola_0",
+        "col_park_pergola_1",
+        "col_park_pergola_2",
+        "col_park_pergola_3",
+        "col_park_pillar",
+        "col_park_pipes",
+        "col_park_shrubs_north",
+        "col_park_shrubs_south",
+        "col_park_shrubs_west",
+        "col_park_sign",
+        "col_park_slide_chute",
+        "col_park_slide_foot",
+        "col_park_slide_ladder",
+        "col_park_swings",
+        "col_park_toilet",
+        "col_park_toilet_screen",
+        "col_park_tree_0",
+        "col_park_tree_1",
+        "col_park_tree_10",
+        "col_park_tree_11",
+        "col_park_tree_12",
+        "col_park_tree_13",
+        "col_park_tree_2",
+        "col_park_tree_3",
+        "col_park_tree_4",
+        "col_park_tree_5",
+        "col_park_tree_6",
+        "col_park_tree_7",
+        "col_park_tree_8",
+        "col_park_tree_9",
+        "col_park_tyres",
+        "col_park_vending_a",
+        "col_park_vending_b",
+        "light_park_gate",
+        "light_park_south",
+        "light_park_west",
+        "light_park_east",
+        "light_park_north",
+        "light_park_vending",
+        "light_park_toilet"
+      ],
+      "notes": {
+        "meshes": "One mesh per part of the park and material: park_ground (earth with its lime lines, paving, sand, and the tar of the lane past the hedge), park_yard (hedge, fence, kerbs, shrubs, fallen leaves, lamps, every play thing), park_trees, park_furniture (benches, vending machines, name pillar, notice board, clock, fountain, the toilet block, and every piece of lettering), park_town (the houses, the flats, the walls, poles and wires past the hedge) and the two image-to-3D play things park_panda and park_elephant, with wood split by grain as in the alley. Nothing in the file is nested or animated.",
+        "materials": "The alley's palette: M_wet_asphalt__tar_earth (wet packed earth, tinted earth, sand and lime per vertex), M_wet_asphalt__paving, M_wet_asphalt__tar (the lane), M_concrete (the hedge, the shrubs and the whole town too, tinted), M_tile, M_wood_dark, M_metal_dark, M_paper_sign, M_plant (loose leaves) and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. The only pictures are the alley's window atlas on M_emit_window and the textures of the panda and the elephant. The lettering (ばんび児童公園, おしらせ, おやくそく, たばこ) is geometry.",
+        "vertexAlpha": "COLOR_0 alpha is read by the page (src/materials/ground.js). On M_wet_asphalt* it is how high the earth lies, 1 level and 0 the bottom of a hollow: water stands where it is low. On M_concrete and M_tile anything under 1 says the surface is under the open sky: snow settles on what of it faces up."
+      },
+      "prefixes": {
+        "col_": "Same as alley: every box of world.park.boxes, each an axis-aligned upright box. They stand in the page's physics only while the district is in.",
+        "light_": "Same as alley: the five park lamps (light_park_gate, _south, _west, _east, _north), the glow of the vending machines and the tube over the toilet doors. They join the light rig with the district and leave with it. The street lamps and lit windows of the town are in the bake only.",
+        "drip_": "Same as alley, under the lamps' shades, the clock, the notice board's roof and the toilet's eaves."
       }
     }
   },
@@ -1536,9 +2388,9 @@
       "M_porcelain_*": "Bowls, spoons, cups, and glossy hard plastic such as the TV bezel. Suffix names the glaze. Suffix words black, dark, celadon, green, blue, red tune the glaze; anything else is white.",
       "M_glass": "Bottles, jars, bulbs, windows.",
       "M_emit_*": "Emissive surfaces: bulbs, neon, lit windows, vending machine panel. Emission colour carries the colour. Suffix words pick the glow preset: bulb or lamp, neon or tube, stove or fire or flame, window or panel or screen or vending or sign.",
-      "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt.",
+      "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt, and _earth makes it packed earth: it stands less water, its damp is dull and only its puddles mirror, and COLOR_0 alpha says how high the earth lies (1 level, 0 the bottom of a hollow), so that water stands where it is low.",
       "M_puddle": "Puddle surfaces.",
-      "M_concrete": "Walls, kerbs, steps.",
+      "M_concrete": "Walls, kerbs, steps. COLOR_0 alpha under 1 on this, M_plaster, M_tile, M_wood_* and M_metal_dark says the surface is under the open sky: snow settles on what of it faces up.",
       "M_plaster": "Painted shopfront walls.",
       "M_tile": "Roof tiles, wall tiles.",
       "M_plant": "Leaves and petals.",

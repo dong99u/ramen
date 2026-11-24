@@ -16,9 +16,10 @@ import clutter  # noqa: E402
 import kit  # noqa: E402
 import parts as P  # noqa: E402
 import tex  # noqa: E402
-from kit import MB, ROOT, Tint, collider, empty, frame, material, text, to_blender  # noqa: E402
+from kit import MB, ROOT, Tint, collider, empty, frame, material, place, text, to_blender  # noqa: E402
 from parts import M  # noqa: E402
 
+kit.FONTS["jp"] = kit.system_font("ヒラギノ角ゴシック W7.ttc")
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.join(ROOT, "public", "models", "alley.glb")
 SRC = os.path.join(ROOT, "assets-src", "higgsfield", "textures")
@@ -26,7 +27,12 @@ H1, H2 = 2.85, 2.55
 PUDDLES = [(-1.25, 22.7, 1.0, 0.7, 0.3), (0.95, 19.5, 0.8, 1.2, -0.2), (-0.35, 17.1, 0.6, 0.5, 0.0),
            (1.3, 13.2, 0.7, 1.0, 0.4), (-1.5, 9.4, 0.9, 0.6, 0.1), (0.5, 7.9, 1.1, 0.7, -0.5),
            (-0.9, 5.6, 0.7, 0.9, 0.2), (-4.0, 3.1, 0.7, 0.55, 0.5), (3.4, 3.2, 0.7, 0.5, -0.3),
-           (-1.1, 3.7, 1.0, 0.5, 0.0), (4.15, -0.6, 0.5, 0.8, 0.1), (-4.1, -1.2, 0.55, 0.8, -0.2)]
+           (-1.1, 3.7, 1.0, 0.5, 0.0), (4.15, -0.6, 0.5, 0.8, 0.1), (-4.1, -1.2, 0.55, 0.8, -0.2),
+           (5.3, 28.3, 1.1, 0.6, 0.15)]
+# Past the alley's far end the way turns right into a side lane, then left through a passage between
+# two houses to the park (tools/blender/park/build.py). `z` is the lane's width, `x` its length; the
+# passage leaves its north side between `passage` and runs to `park`, the park's south edge.
+LANE = {"x": (-2.95, 10.1), "z": (26.4, 29.4), "passage": (7.5, 10.1), "park": 35.0}
 
 
 def make_materials():
@@ -192,6 +198,13 @@ def ground_colour(p, n):
     edge = np.where(alley, np.clip((np.abs(p[:, 0]) - 1.7) / 1.0, 0, 1), np.clip((np.maximum(np.abs(p[:, 0]) - 4.0, -p[:, 2] - 2.2)) / 1.0, 0, 1))
     stain = np.clip((noise3(p * 0.31 + 4.0) - 0.62) / 0.2, 0, 1)
     tread = np.where(alley, np.exp(-(p[:, 0] / 0.9) ** 2), np.exp(-((p[:, 0] / 1.6) ** 2 + ((p[:, 2] - 2.6) / 1.5) ** 2)))
+    # The side lane is trodden along its middle and the passage along its own.
+    (z0, z1), (a0, a1) = LANE["z"], LANE["passage"]
+    lane = (p[:, 2] > z0 + 0.25) | ((p[:, 2] > z0 - 0.01) & (p[:, 0] > 3.0))
+    off = np.where(p[:, 2] > z1, np.abs(p[:, 0] - (a0 + a1) / 2), np.abs(p[:, 2] - (z0 + z1) / 2))
+    half = np.where(p[:, 2] > z1, (a1 - a0) / 2, (z1 - z0) / 2)
+    edge = np.where(lane, np.clip((off - half + 0.9) / 0.9, 0, 1), edge)
+    tread = np.where(lane, np.exp(-(off / 0.7) ** 2), tread)
     c = 0.93 - 0.24 * edge - 0.22 * dip_weight(p) + 0.06 * (noise3(p * 0.6) - 0.5) - 0.13 * stain + 0.06 * tread
     warm = 0.03 * (noise3(p * 0.17 + 9.0) - 0.5)
     return np.stack([c + warm, c, c - warm], 1) * baked(p, n)
@@ -247,6 +260,10 @@ def build_ground(coll):
     for (za, zb, key) in BANDS:
         mb.grid((-3.0, 0, za), (6.0, 0, 0), (0, 0, zb - za), M[key], cell=0.22, tile=4.0 if key == "ground" else 1.6)
     mb.grid((-5.15, 0, 4.5), (10.3, 0, 0), (0, 0, -7.9), M["ground"], cell=0.22, tile=5.2, off=(1.3, 0.7), grain=True)
+    (x0, x1), (z0, z1), (a0, a1), park = LANE["x"], LANE["z"], LANE["passage"], LANE["park"]
+    mb.grid((-3.0, 0, z1), (6.0, 0, 0), (0, 0, 26.6 - z1), M["ground"], cell=0.3, tile=4.0, off=(0.9, 0.4))
+    mb.grid((3.0, 0, z1), (x1 - 3.0, 0, 0), (0, 0, z0 - z1), M["ground"], cell=0.3, tile=4.0, off=(0.9, 0.4))
+    mb.grid((a0, 0, park), (a1 - a0, 0, 0), (0, 0, z1 - park), M["ground"], cell=0.3, tile=4.0, off=(2.1, 1.7))
     pts = np.asarray(mb.v)
     w = dip_weight(pts)
     mb.v = [(p[0], p[1] - 0.008 * (wi * wi * (3 - 2 * wi)), p[2]) for p, wi in zip(mb.v, np.clip(w, 0, 1))]
@@ -657,18 +674,24 @@ def build_pocket(coll):
 
 # ---------------------------------------------------------------- far end and skyline
 
-def far_house(mb, cx, cz, w, d, h, base, yaw, rnd, lit=0.5, near=False):
+def far_house(mb, cx, cz, w, d, h, base, yaw, rnd, lit=0.5, near=False, wall=None, ghost=False, matte=False):
+    """A house seen from outside only. `ghost` takes its random draws and builds nothing: a house that
+    made way for the lane or the park, whose draws the houses after it were laid out with. `matte` is
+    for a roof the park looks up at: the glazed tile catches the cart's lanterns from there and glows red."""
+    if ghost:
+        mb = MB("unbuilt")
     mb.push(kit.yaw_frame((cx, 0, cz), yaw))
     if near:
-        mb.box((-w / 2, -0.5, -d / 2), (w / 2, base + h, d / 2), M["plaster_d"], skip="yY", tile=2.5, off=(cx, cz))
+        mb.box((-w / 2, -0.5, -d / 2), (w / 2, base + h, d / 2), wall or M["plaster_d"], skip="yY", tile=2.5, off=(cx, cz))
     else:
         mb.box((-w / 2, -0.5, -d / 2), (w / 2, base + h, d / 2), M["far"], skip="yY")
     rh = w * 0.3
     y = base + h
     ov = 0.3
     a, b = -w / 2 - ov, w / 2 + ov
-    mb.quad((a, y - 0.1, d / 2 + ov), (0, y + rh, d / 2 + ov), (0, y + rh, -d / 2 - ov), (a, y - 0.1, -d / 2 - ov), M["far_roof"])
-    mb.quad((0, y + rh, d / 2 + ov), (b, y - 0.1, d / 2 + ov), (b, y - 0.1, -d / 2 - ov), (0, y + rh, -d / 2 - ov), M["far_roof"])
+    roof = M["roof_matte" if matte else "far_roof"]
+    mb.quad((a, y - 0.1, d / 2 + ov), (0, y + rh, d / 2 + ov), (0, y + rh, -d / 2 - ov), (a, y - 0.1, -d / 2 - ov), roof)
+    mb.quad((0, y + rh, d / 2 + ov), (b, y - 0.1, d / 2 + ov), (b, y - 0.1, -d / 2 - ov), (0, y + rh, -d / 2 - ov), roof)
     mb.poly([(-w / 2, y, d / 2), (w / 2, y, d / 2), (0, y + rh, d / 2)], M["far"])
     mb.poly([(w / 2, y, -d / 2), (-w / 2, y, -d / 2), (0, y + rh, -d / 2)], M["far"])
     for face in range(4):
@@ -683,7 +706,10 @@ def far_house(mb, cx, cz, w, d, h, base, yaw, rnd, lit=0.5, near=False):
                     yy = base + 1.0 + row * 2.6
                     mat = M["far_win"] if rnd.random() < 0.8 else M["far_win_b"]
                     if near:
-                        P.pane(mb, u - 0.42, u + 0.42, yy, yy + 1.0, fd / 2 + 0.012, rnd.choice([0, 1, 2, 3, 3, 5]))
+                        cell = rnd.choice([0, 1, 2, 3, 3, 5])
+                        if ghost:
+                            continue
+                        P.pane(mb, u - 0.42, u + 0.42, yy, yy + 1.0, fd / 2 + 0.012, cell)
                         for (a, b, c, e) in ((u - 0.48, u - 0.42, yy - 0.06, yy + 1.06), (u + 0.42, u + 0.48, yy - 0.06, yy + 1.06),
                                              (u - 0.48, u + 0.48, yy + 1.0, yy + 1.06), (u - 0.54, u + 0.54, yy - 0.07, yy)):
                             mb.box((a, c, fd / 2), (b, e, fd / 2 + 0.06), M["concrete"], tile=3.0, skip="z")
@@ -693,55 +719,58 @@ def far_house(mb, cx, cz, w, d, h, base, yaw, rnd, lit=0.5, near=False):
     mb.pop()
 
 
+# The park's outer edge (tools/blender/park/build.py PARK): no house of the town stands on it, and none
+# within PARK_TOWN metres of it on the park's side, where the park builds its own neighbours.
+PARK = (-6.6, 24.4, 35.0, 66.0)
+PARK_TOWN = 30.0
+
+
+def outside(x, z, rect):
+    """How far (x, z) is outside a rect (minX, maxX, minZ, maxZ); negative inside it."""
+    return max(rect[0] - x, x - rect[1], rect[2] - z, z - rect[3])
+
+
 def build_far(coll):
-    mb = MB("far_end")
-    n, rise, tread = 24, 0.16, 0.32
-    z0 = 26.62
-    for i in range(n):
-        mb.box((-2.6, max(0.0, i * rise - 0.1), z0 + i * tread), (2.6, (i + 1) * rise, z0 + (i + 1) * tread + 0.03), M["stone"], tile=3.0, bevel=0.012, skip="y", off=(i * 0.7, 0))
-    top = n * rise
-    zt = z0 + n * tread
-    mb.box((-2.6, top - 0.4, zt), (2.6, top, zt + 3.6), M["stone"], tile=3.0, skip="y")
-    for s in (-1, 1):
-        for k in range(5):
-            za, zb = 26.4 + k * 2.3, 26.4 + (k + 1) * 2.3 + (1.0 if k == 4 else 0)
-            hh = min(top, max(0.0, (zb - z0) / tread * rise)) + 1.25
-            mb.box((s * 2.6, 0, za), (s * 3.05, hh, zb), M["blocks"], tile=3.2, off=(k, 0))
-            mb.box((s * 2.55, hh, za - 0.02), (s * 3.1, hh + 0.1, zb + 0.02), M["concrete"], tile=3.0, bevel=0.012)
-    pts = [(0, i * rise + 0.95, z0 + (i + 0.5) * tread) for i in range(0, n, 1)]
-    mb.tube([pts[0], pts[-1]], 0.022, M["iron"], seg=6)
-    mb.tube([(0, pts[0][1] - 0.4, pts[0][2]), (0, pts[-1][1] - 0.4, pts[-1][2])], 0.014, M["iron"], seg=5)
-    for i in range(0, n, 4):
-        mb.tube([(0, i * rise + 0.1, z0 + (i + 0.5) * tread), (0, i * rise + 0.95, z0 + (i + 0.5) * tread)], 0.02, M["iron"], seg=6)
-    mb.build(coll, wall_colour)
-    for (x, i, name) in ((-2.25, 2, "stair_0"), (2.25, 13, "stair_1")):
-        lamp = MB("lamp_" + name)
-        y, z = (i + 1) * rise, z0 + (i + 0.5) * tread
-        lamp.tube([(x, y, z), (x, y + 2.5, z)], [0.05, 0.035], M["iron"], seg=8)
-        lamp.lathe([(0.04, 2.5), (0.11, 2.56), (0.09, 2.6)], M["iron"], seg=8, origin=(x, y, z))
-        lamp.lathe([(0.09, 2.6), (0.12, 2.75), (0.1, 2.9)], M["lantern_w"], seg=8, origin=(x, y, z))
-        lamp.lathe([(0.16, 2.9), (0.06, 2.98), (0.0, 3.06)], M["iron"], seg=8, origin=(x, y, z))
-        P.light(lamp, name, (x * 0.9, y + 2.75, z), P.WARM, 2.6, 7.0, 0.12)
-        lamp.build(coll, wall_colour)
-
-    L, D = 7.0, 6.0
-    mb = begin("bldg_top", (3.5, top, zt + 3.6), (0, 0, -1))
-    g = [(0.8, 2.6, 0.95, 2.05), (3.6, 5.0, 0.12, 2.1)]
-    u = upper((0.9, 2.3), (4.2, 5.6), y=3.75)
-    ye = P.shell(mb, L, D, [(H1, M["wood"], g), (H2, M["plaster_a"], u)], M["wood"], off=(3, 3), belt=M["wood_trim"], posts=M["wood_trim"])
-    P.window(mb, 0.8, 2.6, 0.95, 2.05, [0, 2], bars=True)
-    P.sliding_door(mb, 3.6, 5.0, 2.1, cell=0)
-    P.window(mb, 0.9, 2.3, 3.75, 4.85, 1)
-    P.window(mb, 4.2, 5.6, 3.75, 4.85, 0)
-    P.pent_roof(mb, 0.0, L, 2.97, 0.8, 0.3, "tile", drips=False)
-    P.lantern(mb, 3.3, 2.7, 0.5, "lantern_top", "red", hang=0.14)
-    P.gable_roof(mb, L, D, ye, "tile", gable=M["plaster_a"], gutter=False, top=M["roof_matte"])
+    (x0, x1), (z0, z1), (a0, a1), park = LANE["x"], LANE["z"], LANE["passage"], LANE["park"]
+    # The two houses the lane runs along and the passage runs between. They stand whole from the lane to
+    # the park's edge, so nothing of the park shows from the alley, over them or between them.
+    mb = MB("far_lane")
+    own = random.Random(31)
+    far_house(mb, (a0 - 3.9) / 2, (z1 + park) / 2, park - z1, a0 + 3.9, 5.4, 0.0, math.pi / 2, own, lit=0.7, near=True, wall=M["plaster_a"], matte=True)
+    far_house(mb, a1 + 2.9, (z0 - 0.2 + park) / 2, 5.8, park - z0 + 0.2, 5.9, 0.0, 0.0, own, lit=0.6, near=True, wall=M["plaster_b"], matte=True)
+    # The lane's blind west end and the gap behind the flats, closed like the gaps between the houses.
+    for lo, hi in (((x0 - 0.2, 0, z0), (x0, 3.3, z1)), ((9.0, 0, z0 - 0.2), (a1, 3.3, z0))):
+        mb.box(lo, hi, M["blocks"], tile=3.2)
+        mb.box((lo[0] - 0.03, 3.3, lo[2] - 0.03), (hi[0] + 0.03, 3.42, hi[2] + 0.03), M["concrete"], tile=3.0, bevel=0.01)
+    mb.box((8.6, 0, z0 - 1.8), (a1 + 0.4, 8.0, z0 - 1.4), M["far"])
     mb.build(coll, wall_colour)
 
+    mb = begin("dress_lane", (a0, 0, z1), (0, 0, -1))
+    P.sign_board(mb, 6.0, 9.0, 2.42, 2.96, "← 児童公園", face="sign_lit", ink="ink", font="jp")
+    P.wall_lamp(mb, 7.5, 3.12, "lane", intensity=2.6, reach=7.0)
+    P.ac_unit(mb, 2.2, 2.75, pipe_to=4.6)
+    P.conduit(mb, [(4.9, 0.1, 0.04), (4.9, 5.2, 0.04)], 0.024)
+    P.meter_box(mb, 9.9, 1.25)
+    for i, (u, r, h, plant) in enumerate(((0.5, 0.13, 0.24, "bush"), (0.86, 0.1, 0.18, "blade"), (5.5, 0.12, 0.22, "bush"), (10.3, 0.14, 0.26, "blade"))):
+        clutter.pot(mb, (u, 0.0, 0.17), r, h, plant=plant, seed=40 + i)
+    P.bucket(mb, (5.95, 0.0, 0.2))
+    mb.pop()
+    mb.push(frame((a1, 0, z0), (-1, 0, 0)))
+    P.wall_lamp(mb, 5.3, 2.3, "passage", intensity=2.2, reach=6.5)
+    P.conduit(mb, [(3.3, 0.1, 0.04), (3.3, 5.6, 0.04)], 0.022)
+    mb.pop()
+    mb.push(frame((3.0, 0, z0), (0, 0, 1)))
+    P.poster(mb, 2.3, 1.5, 0.5, 2, tilt=0.03)
+    P.poster(mb, 2.95, 1.42, 0.46, 0, tilt=-0.04)
+    P.conduit(mb, [(4.6, 0.1, 0.04), (4.6, 5.2, 0.04)], 0.024)
+    mb.build(coll, wall_colour)
+
+    # The houses that flanked the stairs this lane replaced: one still stands, past the lane's west end,
+    # wall to wall with the house across the lane so that no gap between them looks through to the park.
     rnd = random.Random(12)
     mb = MB("far_flank")
-    for (cx, cz, w, d, h, base) in ((-6.6, 29.6, 6.2, 5.2, 5.0, 1.6), (-6.8, 35.6, 6.5, 5.5, 5.2, 3.9), (6.6, 29.8, 6.0, 5.4, 5.4, 1.9), (6.9, 35.4, 6.4, 5.6, 5.0, 4.1), (-7.5, 41.5, 8, 5, 5, 4.4), (8.0, 41.8, 7, 5, 5.5, 4.6)):
-        far_house(mb, cx, cz, w, d, h, base, rnd.uniform(-0.05, 0.05), rnd, lit=0.6, near=True)
+    for i, (cx, cz, w, d, h, base) in enumerate(((-6.95, 29.6, 6.2, 5.2, 5.0, 1.6), (-6.8, 35.6, 6.5, 5.5, 5.2, 3.9), (6.6, 29.8, 6.0, 5.4, 5.4, 1.9), (6.9, 35.4, 6.4, 5.6, 5.0, 4.1), (-7.5, 41.5, 8, 5, 5, 4.4), (8.0, 41.8, 7, 5, 5.5, 4.6))):
+        far_house(mb, cx, cz, w, d, h, base, rnd.uniform(-0.05, 0.05), rnd, lit=0.6, near=True, ghost=i > 0)
     mb.build(coll, wall_colour)
     mb = MB("backdrop")
     box = (-12.0, 12.0, -11.0, 46.0)
@@ -752,8 +781,14 @@ def build_far(coll):
             dist = max(box[0] - cx, cx - box[1], box[2] - cz, cz - box[3])
             if dist < 1.0 or dist > 40:
                 continue
-            base = dist * 0.46 + rnd.uniform(-0.6, 1.2)
-            far_house(mb, cx, cz, rnd.uniform(5, 8.5), rnd.uniform(4.5, 7), rnd.uniform(4.5, 8.5), base, rnd.choice([0, math.pi / 2]) + rnd.uniform(-0.25, 0.25), rnd, lit=0.34)
+            lift = rnd.uniform(-0.6, 1.2)
+            w, d, h = rnd.uniform(5, 8.5), rnd.uniform(4.5, 7), rnd.uniform(4.5, 8.5)
+            yaw = rnd.choice([0, math.pi / 2]) + rnd.uniform(-0.25, 0.25)
+            gap = outside(cx, cz, PARK) - math.hypot(w, d) / 2
+            # A house nearer the park than the alley, or west of the park, is the park's to build (park/build.py
+            # build_town): from the field these far houses are lost in the haze and only their windows show,
+            # loose in the sky.
+            far_house(mb, cx, cz, w, d, h, min(dist, max(gap, 0.0) + 3.0) * 0.46 + lift, yaw, rnd, lit=0.34, ghost=gap < 1.0 or gap < min(dist, PARK_TOWN) or (cz > PARK[2] - 2.0 and cx < PARK[0]), matte=gap < dist)
     mb.build(coll)
 
 
@@ -803,7 +838,7 @@ def build_wires(coll):
     mb = MB("wires")
     ta, la = pole(mb, 2.42, 15.8, arm_dir=-1, name="streetlamp")
     tb, lb = pole(mb, 4.68, -2.8, h=8.9)
-    tc, lc = pole(mb, 2.3, 34.9, base=3.84, h=7.6)
+    tc, lc = pole(mb, -4.1, 27.9)
     for i in range(3):
         wire(mb, ta[i], tb[i], 0.55)
         wire(mb, ta[i], tc[i], 0.5)
@@ -834,49 +869,7 @@ def build_wires(coll):
 # ---------------------------------------------------------------- Tripo props
 
 def tripo(name, height, tris, mat_name, squash=(1, 1)):
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "src", "tripo", name, "model.glb"))
-    new = [o for o in bpy.data.objects if o not in before]
-    ob = next(o for o in new if o.type == "MESH")
-    me = ob.data
-    bpy.context.view_layer.update()
-    me.transform(ob.matrix_world)
-    me.transform(Matrix.Rotation(-math.pi / 2, 4, "Z"))
-    co = np.empty(len(me.vertices) * 3)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    lo, hi = co.min(0), co.max(0)
-    s = height / (hi[2] - lo[2])
-    me.transform(Matrix.Diagonal((s * squash[0], s * squash[1], s, 1)) @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
-    ob.parent = None
-    ob.matrix_world = Matrix.Identity(4)
-    count = sum(len(p.vertices) - 2 for p in me.polygons)
-    if count > tris:
-        mod = ob.modifiers.new("d", "DECIMATE")
-        mod.ratio = tris / count
-        bpy.context.view_layer.update()
-        me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    me.name = "prop_" + name
-    mat = me.materials[0]
-    mat.name = mat_name
-    for node in mat.node_tree.nodes:
-        if node.type == "TEX_IMAGE" and node.image:
-            size = 1024 if node.image.colorspace_settings.name == "sRGB" else 512
-            if node.image.size[0] > size:
-                node.image.scale(size, size)
-                node.image.pack()
-    for o in new:
-        bpy.data.objects.remove(o)
-    return me
-
-
-def place(coll, me, name, pos, yaw=0.0, scale=1.0):
-    ob = bpy.data.objects.new(name, me)
-    ob.location = to_blender(pos)
-    ob.rotation_euler = (0, 0, yaw)
-    ob.scale = (scale, scale, scale)
-    coll.objects.link(ob)
-    return ob
+    return kit.tripo(os.path.join(HERE, "src", "tripo", name, "model.glb"), "prop_" + name, height, tris, mat_name, squash)
 
 
 def build_props(coll):
@@ -947,7 +940,11 @@ def build_nodes(coll):
         ("wall_left", (-2.95, 0, 4.5), (-2.6, 3.4, 26.4)),
         ("wall_right", (2.6, 0, 4.5), (2.95, 3.4, P.SHOOTING_BAY["z"][0])),
         ("wall_right_far", (2.6, 0, P.SHOOTING_BAY["z"][1]), (2.95, 3.4, 26.4)),
-        ("wall_end", (-2.95, 0, 26.1), (2.95, 3.4, 26.45)),
+        ("lane_west", (LANE["x"][0] - 0.35, 0, LANE["z"][0]), (LANE["x"][0], 3.4, LANE["z"][1])),
+        ("lane_north", (LANE["x"][0] - 0.35, 0, LANE["z"][1]), (LANE["passage"][0], 3.4, LANE["z"][1] + 0.35)),
+        ("lane_south", (2.6, 0, LANE["z"][0] - 0.35), (LANE["x"][1], 3.4, LANE["z"][0])),
+        ("lane_east", (LANE["x"][1], 0, LANE["z"][0] - 0.35), (LANE["x"][1] + 0.35, 3.4, LANE["park"])),
+        ("passage_west", (LANE["passage"][0] - 0.35, 0, LANE["z"][1]), (LANE["passage"][0], 3.4, LANE["park"])),
         ("pocket_left", (-5.35, 0, -3.55), (-5.0, 3.4, 4.85)),
         ("pocket_right", (5.0, 0, -3.55), (5.35, 3.4, 4.85)),
         ("pocket_back", (-5.35, 0, -3.55), (5.35, 3.4, -3.2)),

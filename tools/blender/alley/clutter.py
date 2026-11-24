@@ -420,24 +420,6 @@ def arch(mb, z=4.36, half=2.86, y0=3.5, y1=4.24):
         P.drip(mb, (t * half, y0 - 0.04, z))
 
 
-def barricade(mb, name):
-    for u in (-1.05, 1.05):
-        for s in (-1, 1):
-            mb.tube([(u, 1.0, 0), (u, 0, s * 0.32)], 0.02, M["yellow"], seg=6)
-        mb.tube([(u, 0.3, -0.22), (u, 0.3, 0.22)], 0.012, M["yellow"], seg=5)
-    n = 10
-    for row, y in enumerate((0.78, 0.44)):
-        for i in range(n):
-            ua, ub = -1.3 + i * 2.6 / n, -1.3 + (i + 1) * 2.6 / n
-            mb.box((ua, y, 0.02), (ub, y + 0.2, 0.05), M["yellow" if (i + row) % 2 == 0 else "dark"], bevel=0.003, skip="xX" if 0 < i < n - 1 else "")
-    mb.box((-0.42, 1.02, 0.0), (0.42, 1.44, 0.03), M["p_white"], bevel=0.006)
-    text(mb, "계단 보수공사", M["ink"], (0, 1.32, 0.032), 0.1, font="bold", maxw=0.74)
-    text(mb, "통행금지", M["red_ink"], (0, 1.15, 0.032), 0.15, font="bold", maxw=0.74)
-    mb.lathe([(0.045, 0.0), (0.05, 0.03), (0.035, 0.08), (0.0, 0.09)], M["amber"], seg=10, origin=(1.05, 1.02, 0))
-    mb.box((1.0, 0.96, -0.05), (1.1, 1.02, 0.05), M["dark"], bevel=0.006)
-    P.light(mb, name, (1.05, 1.07, 0.0), (1.0, 0.5, 0.08), 1.1, 4.0, 0.9)
-
-
 def noren(mb, u0, u1, y, drop=0.44, body="선술집"):
     mb.tube([(u0 - 0.08, y + 0.02, 0.1), (u1 + 0.08, y + 0.02, 0.1)], 0.012, M["wood_mid"], seg=6)
     n = len(body)
@@ -599,11 +581,6 @@ def build(coll, colour):
     mb = MB("dress_overhead")
     banner(mb, 11.6, "뜨끈한 라멘 한 그릇 · 밤비 라멘")
     arch(mb)
-    at(mb, 0.0, 26.28, math.pi)
-    barricade(mb, "barricade")
-    mb.pop()
-    cone(mb, (-1.75, 0.0, 26.15))
-    cone(mb, (1.8, 0.0, 26.2))
     mb.build(coll, colour)
 
     # ---- the pocket around the cart

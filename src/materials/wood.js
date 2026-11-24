@@ -1,5 +1,7 @@
 import { Color, Vector4 } from "three";
 import {
+  SNOW_OPEN,
+  SNOW_PARS,
   defineSurface,
   geometryBox,
   hashString,
@@ -7,7 +9,7 @@ import {
   specVariant,
 } from "./core.js";
 
-const PARS = /* glsl */ `
+const PARS = SNOW_PARS + /* glsl */ `
 uniform vec3 uPale;
 uniform vec3 uDark;
 uniform vec4 uWoodA;
@@ -136,10 +138,11 @@ diffuseColor.rgb *= mix( vec3( 1.0 ), bmW.col, uWoodC.y );
   vec4 bmFilm = bmCounterFilm( vBmOPos, vBmONrm );
   diffuseColor.rgb *= 1.0 - bmFilm.w * 0.12;
 #endif
-`;
+` + SNOW_OPEN;
 
 const SURFACE = /* glsl */ `
 roughnessFactor = clamp( roughnessFactor * bmW.rough * uWoodC.w, 0.2, 1.0 );
+roughnessFactor = mix( roughnessFactor, 0.92, bmSnowW );
 `;
 
 const NORMAL = /* glsl */ `

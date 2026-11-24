@@ -61,12 +61,16 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           settled: actor.settledIn,
           badge: actor.badge,
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
+          /** Whether the body is drawn: not while it stands in a district this page has not read. */
+          shown: actor.rig.object.visible,
           airborne: actor.airborne,
         })),
         adScreen: game.world.adScreen.state,
         festival: game.festival.describe(),
         fireworks: game.fireworks.describe(),
         bubbles: game.labels.bubbleCount,
+        /** 구역: each district of the wider map as this page has it, "out", "reading" or "in" (world/districts.js). */
+        districts: game.districts.describe(),
         /** 빈 캔: the loose cans by the vending machine as this page has them, and whose each is (world/litter.js). */
         litter: game.litter.describe(),
         focus: game.focus,

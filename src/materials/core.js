@@ -87,6 +87,30 @@ mat3 bmFrame( vec3 eye, vec3 n, vec2 st ) {
 }
 `;
 
+/**
+ * Snow on what a model says stands under the open sky: vertex alpha below 1
+ * (tools/blender/park/build.py OPEN). It settles on what of that faces up,
+ * as much as `bmSnow` says, and not under the cart's canopy. Goes at the end
+ * of a surface's albedo; leaves `bmSnowW`, 0..1, for its roughness. A mesh
+ * with no vertex alpha, or alpha 1 as all of the alley has, takes none.
+ */
+export const SNOW_PARS = /* glsl */ `
+uniform float bmSnow;
+`;
+export const SNOW_OPEN = /* glsl */ `
+float bmSnowW = 0.0;
+#ifdef USE_COLOR_ALPHA
+  {
+    vec3 bmSnowN = bmF( vBmWPos.xz * 1.9 + vBmWPos.y * 1.3 + 4.0 );
+    float bmSnowLine = mix( 0.1, 0.9, bmSnow );
+    bmSnowW = smoothstep( bmSnowLine + 0.1, bmSnowLine - 0.16, bmSnowN.b * 0.6 + bmSnowN.g * 0.4 )
+            * smoothstep( 0.0, 0.12, bmSnow ) * smoothstep( 0.25, 0.6, normalize( cross( dFdx( vBmWPos ), dFdy( vBmWPos ) ) ).y )
+            * smoothstep( 0.97, 0.7, vColor.a ) * ( 1.0 - bmCover( vBmWPos.xz ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.7, 0.78 ) * ( 0.82 + 0.3 * bmSnowN.r ), bmSnowW * 0.9 );
+  }
+#endif
+`;
+
 const LIT_COMMON = /* glsl */ `
 reflectedLight.indirectSpecular *= bmEnv.x;
 reflectedLight.directSpecular *= min( 1.0, bmGlint / max( max3( reflectedLight.directSpecular ), 1e-4 ) );

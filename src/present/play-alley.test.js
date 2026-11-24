@@ -241,6 +241,9 @@ test("도움말 상자: 골목의 자리는 제 프롬프트로 하고, 상자�
   const read = (bar) => [bar.status, bar.actions.map((action) => [action.id, action.hint, Boolean(action.primary)])];
   const table = [
     [street(), {}, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true]]], "아무것도 없으면 그대로"],
+    [street({ place: "park", cartDistance: 50 }), {}, ["밤비 어린이공원이에요.", [["walk", "F", true]]], "공원에서는 포장마차의 불빛이 보이지 않는다: 어디인지를 말한다"],
+    [street({ place: "lane", cartDistance: 30 }), {}, ["이 길 끝이 어린이공원이에요.", [["walk", "F", true]]], "옆길과 샛길에서도"],
+    [street({ place: "park", cartDistance: 50 }), { text: { status: vend.status, detail: vend.detail } }, ["자판기 앞이에요.", [["walk", "F", true]]], "공원에서도 초점이 간 자리가 먼저다"],
     [street(), { text: { status: vend.status, detail: vend.detail } }, ["자판기 앞이에요.", [["walk", "F", true]]], "초점이 간 자리는 상자의 말이 되고, 단추는 자리 위의 프롬프트다"],
     [street(), { offers: [sip] }, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true], ["play:drink", "R", false]]], "손에 든 캔은 R: E는 프롬프트의 것이다"],
     [street(), { offers: [sip, tray] }, ["저 앞 불빛이 라멘 포장마차예요.", [["walk", "F", true], ["play:drink", "R", false], ["play:takoyaki_eat", "G", false]]], "둘이면 R과 G"],
