@@ -336,7 +336,7 @@ test("online.mjs: 터널 없이도 뜨고, 잘못된 옵션과 없는 cloudflare
 
 function projectCopy(t, buildScript) {
   const directory = mkdtempSync(join(tmpdir(), "ramen-project-"));
-  for (const entry of ["server.js", "room.js", "alley.js", "regulars.js", "shared", "scripts"])
+  for (const entry of ["server.js", "room.js", "alley.js", "regulars.js", "seoul-weather.js", "shared", "scripts"])
     cpSync(join(root, entry), join(directory, entry), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(directory, "node_modules"));
   writeFileSync(join(directory, "build.mjs"), buildScript);
