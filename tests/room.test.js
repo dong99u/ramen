@@ -2289,7 +2289,7 @@ test("국자와 장난: 재촉하고, 흔들고, 뺏고, 이르고, 맞고, 꾸�
   assert.deepEqual([heckler.room, shaker.room, next.room, other.room], ["ladle", "ladle", "ladle-2", "else"]);
   assert.deepEqual(
     next.welcome.plays,
-    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump"],
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step"],
     "인사에 손님이 보낼 수 있는 종류가 실린다",
   );
   assert.deepEqual(pick(next.welcome.rules, "rapLeadMs", "tellMs"), { rapLeadMs: 30, tellMs: 10000 });
@@ -2493,7 +2493,7 @@ test("굴러다니는 캔: 찬 손님의 말을 같은 포장마차의 모두가
   const kicker = await cart.enter({ room: "loose-cans", name: "차는 손님" });
   const watcher = await cart.enter({ room: "loose-cans", name: "보는 손님" });
   const other = await cart.enter({ room: "other-cans", name: "옆 포장마차" });
-  assert.deepEqual(kicker.welcome.loose, ["can_0", "can_1", "can_2", "can_3", "can_4"], "방이 아는 것들은 인사에 실린다");
+  assert.deepEqual(kicker.welcome.loose, ["can_0", "can_1", "can_2", "can_3", "can_4", "kick_can"], "방이 아는 것들은 인사에 실린다");
   assert.equal("loose" in kicker.welcome.state, false, "아무도 차지 않았으면 상태에는 없다");
 
   const rot = [0.707, 0, 0, 0.707];

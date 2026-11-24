@@ -3,6 +3,7 @@ import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
+import { KANKERI } from "../shared/kankeri.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { placeAt } from "../shared/street.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
@@ -34,6 +35,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
+import { banner as gameBanner, gameBadge, heldBy, hidesFrom, inPen, newsOf } from "./play/kankeri.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -138,6 +140,10 @@ const SPOT_FIELDS = fieldsOf(plays)
 const onSpot = (guest) => SPOT_FIELDS.some((name) => guest?.[name] != null);
 /** Metres from the camera within which a thing of the alley can be tapped, and from the tap's line when its spot names no reach. */
 const PLACE_TAP = { far: 14, reach: 0.3 };
+/** 깡통차기: how high the eyes a sight line starts at are, and the chest it ends at. Low things (a bench, the tyres) hide nobody who stands. */
+const SIGHT = { eye: 1.45, chest: 1.15 };
+/** 놀이터 놀이: a guest the game keeps where they are asks for no step. */
+const NO_STEP = { x: 0, z: 0, run: false };
 /** A second tap this soon after "줄 서기" is the same press: "줄에서 나가기" takes that button's place under the finger. */
 const SAME_PRESS_MS = 700;
 /** Milliseconds between two reminders that a guest in the line stays in their place. */
@@ -149,6 +155,9 @@ const hit = new THREE.Vector3();
 const scratch = new THREE.Vector3();
 const feet = new THREE.Vector3();
 const crown = new THREE.Vector3();
+/** A sight line's own two: it is asked from inside loops that use the others. */
+const sightFrom = new THREE.Vector3();
+const sightAlong = new THREE.Vector3();
 const onLine = new THREE.Vector3();
 
 /**
@@ -767,7 +776,23 @@ export function createGame({
       cart: snapshot,
       kinds: client?.rules?.kinds ?? firstPlayKinds,
       staged: play.staged,
+      touch: matchMedia("(pointer: coarse)").matches,
+      // 깡통차기: whether nothing stands between this guest and another (play/kankeri.js `find`).
+      sees: inSight,
     };
+  }
+
+  /**
+   * Whether this guest, from where they stand, has a clear line to another
+   * guest: from the eyes to the chest, past every wall of the world. The
+   * room has no walls, so this is the page's to check (shared/kankeri.js).
+   */
+  function inSight(guest) {
+    const at = actors.get(guest.id)?.rig.object.position ?? guest;
+    sightFrom.set(loco.pose.x, SIGHT.eye, loco.pose.z);
+    sightAlong.set(at.x - sightFrom.x, SIGHT.chest - SIGHT.eye, at.z - sightFrom.z);
+    const length = sightAlong.length();
+    return length < 0.05 || world.physics.castRay(sightFrom, sightAlong.normalize(), length) >= length - 0.01;
   }
 
   /**
@@ -1048,6 +1073,10 @@ export function createGame({
     const spotted = Boolean(mine && onSpot(mine));
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
+    // 놀이터 놀이: the game put this guest somewhere (the 술래 at the can to count, a caught guest in the pen).
+    const kept = mine ? heldBy(state.game ?? null, mine.id) : null;
+    if (kept && kept !== local.gameHold) loco.place(kept === "post" ? KANKERI.post : mine);
+    local.gameHold = kept;
     reconcile();
     hud.setGuests(peopleIn(state.guests), status);
     hud.setLine(lineOf(state, client?.id).count);
@@ -1513,6 +1542,21 @@ export function createGame({
     return true;
   }
 
+  /**
+   * 놀이터 놀이: something happened in the game on the field. Its sentence
+   * is read out and shown, and the guest it is about calls it out over their head.
+   */
+  function onGameEvent(event) {
+    const news = newsOf(event, { myId: client.id, names, game: snapshot?.game ?? null, touch: matchMedia("(pointer: coarse)").matches });
+    if (!news) return;
+    if (news.toast) hud.toast(news.line);
+    if (news.line) hud.announce(news.line);
+    const caller = news.shout && !hidden.has(news.shout.id) && !document.hidden ? actors.get(news.shout.id) : null;
+    if (caller) labels.bubble(caller.headTop, news.shout.text, { seconds: 2.6, tone: "shout" });
+    if (event.what === "kicked") soundAt("canClink", [KANKERI.circle.x, 0.2, KANKERI.circle.z], { by: event.id, volume: 0.9, rate: 0.7 });
+    if (event.what === "start" && event.players.includes(client.id)) audio.chime();
+  }
+
   function onEvent(event) {
     const mine = event.id === client.id;
     if (event.kind === "stood") event = { ...event, fed: fedBeforeStanding(event.id) };
@@ -1537,6 +1581,7 @@ export function createGame({
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
+    if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
     const guest = snapshot?.guests.find((item) => item.id === event.id);
     const stool = event.stool ?? guest?.stool;
@@ -1850,8 +1895,12 @@ export function createGame({
     if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       keepPlace(myLine());
+      // 놀이터 놀이: a 술래 who counts stands still, and a caught guest stays in the pen.
+      const counting = local.gameHold === "post";
+      if (counting) loco.stop();
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
-      loco.update(dt, holdStill(intent), director.heading, { ...leap, may: mayJump() });
+      loco.update(dt, counting ? NO_STEP : holdStill(intent), director.heading, { ...leap, may: mayJump() && !counting });
+      if (local.gameHold === "pen") Object.assign(loco.pose, inPen(loco.pose));
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1907,9 +1956,14 @@ export function createGame({
         camera,
         lookTarget,
         // Over the shoulder at the shooting gallery the guest's own tag would hang beside the shelves.
-        hideTag: Boolean(guest.preview) || Boolean(own && aim) || offMap.has(guest.id),
+        // 깡통차기: the 술래 reads no name over a hider they cannot see.
+        hideTag:
+          Boolean(guest.preview) ||
+          Boolean(own && aim) ||
+          offMap.has(guest.id) ||
+          Boolean(mine && !own && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest)),
         hideLift: own && mode !== "bowl",
-        badge: nameBadge(snapshot, guest),
+        badge: gameBadge(snapshot?.game, guest.id) ?? nameBadge(snapshot, guest),
       });
       // A guest in a district this page has not read is not drawn at all: there is no ground under them here.
       const unread = !own && districts.unread(position.x, position.z);
@@ -2123,6 +2177,9 @@ export function createGame({
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
       hud.setTools(offers("tool", view));
+      hud.setGame(
+        gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, near: !seated && placeAt(loco.pose.x, loco.pose.z) === "park" }),
+      );
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
       if (mine && snapshot) {

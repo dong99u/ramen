@@ -86,6 +86,9 @@ PERGOLA = (11.0, 15.0, 61.3, 63.4)           # its four posts, over the sandbox'
 BIN = (15.5, 37.1)
 SIGN = (0.2, 53.2)
 COURT = (5.4, 12.4, 43.6, 55.4)              # the lime lines of the dodgeball court
+# 깡통차기 (shared/kankeri.js): the chalk circle the can stands in, at the middle of the field, and the pen beside it.
+CIRCLE = {"x": round((FIELD["minX"] + FIELD["maxX"]) / 2, 2), "z": round((FIELD["minZ"] + FIELD["maxZ"]) / 2, 2), "radius": 1.5}
+PEN = {"minX": 7.7, "maxX": 10.1, "minZ": 51.4, "maxZ": 53.4}
 
 # Where the earth lies low and water stands: (x, z, radius along x, along z, turn, how low 0..1).
 HOLLOWS = [
@@ -138,6 +141,7 @@ def linear(hex_colour):
 EARTH = (0.62, 0.51, 0.39)
 SAND = (0.82, 0.74, 0.58)
 LIME = (0.88, 0.86, 0.8)
+CHALK = (0.97, 0.96, 0.9)                    # drawn for tonight's game: fresh, where the court's lime is a season old
 TAR = (0.2, 0.2, 0.22)
 LOT = (0.11, 0.115, 0.12)
 
@@ -176,6 +180,7 @@ def make_materials():
         earth=Tint(earth, EARTH, "earth"),
         sand=Tint(earth, SAND, "sand"),
         lime=Tint(earth, LIME, "lime"),
+        chalk=Tint(earth, CHALK, "chalk"),
         paving=material("M_wet_asphalt__paving", (0.62, 0.62, 0.66), rough=0.85),
         tar=Tint(road, TAR, "tar"),
         lot=Tint(road, LOT, "lot"),
@@ -458,8 +463,12 @@ def ground_colour(p, n, tint):
     keep = np.clip((vnoise(p, 0.9, 24) * 0.6 + vnoise(p, 3.1, 25) * 0.4 - 0.36) / 0.2, 0, 1) * (1 - 0.6 * low)
     ground = np.asarray(EARTH)[None, :] * c[:, None] * hue
     limed = ground * (1 - 0.34 * keep[:, None]) + np.asarray(LIME)[None, :] * 0.6 * 0.34 * keep[:, None]
-    rgb = np.where(earth[:, None], body, np.where(lime[:, None], limed, tint * (0.86 + 0.2 * mid[:, None])))
-    alpha = np.where(earth | lime, 1 - low, 1.0)
+    # Chalk: the circle and the pen of 깡통차기 are fresh, and read from across the field at night.
+    chalk = close(tint, CHALK)
+    fresh = 0.8 * (0.78 + 0.22 * vnoise(p, 3.1, 26))
+    chalked = ground * (1 - fresh[:, None]) + np.asarray(CHALK)[None, :] * fresh[:, None]
+    rgb = np.where(earth[:, None], body, np.where(lime[:, None], limed, np.where(chalk[:, None], chalked, tint * (0.86 + 0.2 * mid[:, None]))))
+    alpha = np.where(earth | lime | chalk, 1 - low, 1.0)
     return np.concatenate([rgb * baked(p, n), alpha[:, None]], 1)
 
 
@@ -588,7 +597,7 @@ def build_ground(coll):
     cx0, cx1, cz0, cz1 = COURT
     cz = (cz0 + cz1) / 2
 
-    def line(a, b, width=0.075):
+    def line(a, b, width=0.075, material="lime"):
         (ax, az), (bx, bz) = a, b
         length = math.hypot(bx - ax, bz - az)
         ux, uz = (bx - ax) / length, (bz - az) / length
@@ -599,7 +608,7 @@ def build_ground(coll):
             pts = []
             for s, side, w in ((s0, 1, wob[0]), (s1, 1, wob[1]), (s1, -1, wob[1]), (s0, -1, wob[0])):
                 pts.append((ax + ux * s - uz * (side * width / 2 + w), 0.005, az + uz * s + ux * (side * width / 2 + w)))
-            flat(mb, pts, M["lime"], (0, 1, 0))
+            flat(mb, pts, M[material], (0, 1, 0))
 
     for a, b in (((cx0, cz0), (cx1, cz0)), ((cx1, cz0), (cx1, cz1)), ((cx1, cz1), (cx0, cz1)), ((cx0, cz1), (cx0, cz0)), ((cx0, cz), (cx1, cz))):
         line(a, b)
@@ -609,6 +618,14 @@ def build_ground(coll):
         ring = [(hx + du + 0.27 * math.cos(2 * math.pi * i / 12), hz + dw + 0.27 * math.sin(2 * math.pi * i / 12)) for i in range(13)]
         for a, b in zip(ring[:-1], ring[1:]):
             line(a, b, 0.04)
+    # 깡통차기: a chalk circle at the middle of the field with a small ring where the can stands, and the pen north of it.
+    for radius, width, count in ((CIRCLE["radius"], 0.1, 40), (0.2, 0.05, 14)):
+        ring = [(CIRCLE["x"] + radius * math.cos(2 * math.pi * i / count), CIRCLE["z"] + radius * math.sin(2 * math.pi * i / count)) for i in range(count + 1)]
+        for a, b in zip(ring[:-1], ring[1:]):
+            line(a, b, width, "chalk")
+    px0, px1, pz0, pz1 = PEN["minX"], PEN["maxX"], PEN["minZ"], PEN["maxZ"]
+    for a, b in (((px0, pz0), (px1, pz0)), ((px1, pz0), (px1, pz1)), ((px1, pz1), (px0, pz1)), ((px0, pz1), (px0, pz0))):
+        line(a, b, 0.08, "chalk")
     # Past the hedge: the lane on the north and east sides, wet tar under the neighbours' lamps, and the
     # dark of yards and plots, for a camera that looks over the hedge.
     out = 26.0
@@ -1699,11 +1716,12 @@ def park_contract():
     mx, mz = MOUND
     fx, fz = (FIELD["minX"] + FIELD["maxX"]) / 2, (FIELD["minZ"] + FIELD["maxZ"]) / 2
     return {
-        "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park's entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley's height. 'rect' is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge's inner face, 0.8 m in, which is where the district's 'walk' ends. The way in is the gap in the south hedge between x 'gate.minX' and 'gate.maxX', where the alley's passage ends, with one car stop in its middle. 'field' is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. 'boxes' are the walk colliders, each an upright box from 'minY' to 'maxY': a top at or under 0.53 m (the benches' seats, the mound's first step, the row of tyres) can be stood on, anything taller is a wall. 'large' names the things a guest can walk all the way round, by their colliders. Every spot of 'spots' and 'hides' clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of 'hides' is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.".replace("'", chr(96)),
+        "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park's entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley's height. 'rect' is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge's inner face, 0.8 m in, which is where the district's 'walk' ends. The way in is the gap in the south hedge between x 'gate.minX' and 'gate.maxX', where the alley's passage ends, with one car stop in its middle. 'field' is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. 'kankeri' is what 깡통차기 is played on (shared/kankeri.js), drawn in chalk on the field: 'circle', its middle and radius, where the can stands, and 'pen', where the caught wait. 'boxes' are the walk colliders, each an upright box from 'minY' to 'maxY': a top at or under 0.53 m (the benches' seats, the mound's first step, the row of tyres) can be stood on, anything taller is a wall. 'large' names the things a guest can walk all the way round, by their colliders. Every spot of 'spots' and 'hides' clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of 'hides' is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.".replace("'", chr(96)),
         "name": NAME,
         "rect": PARK,
         "gate": {"minX": GATE[0], "maxX": GATE[1], "z": PARK["minZ"]},
         "field": FIELD,
+        "kankeri": {"circle": CIRCLE, "pen": PEN},
         "lights": ["light_park_" + name for name in LAMPS] + ["light_park_vending", "light_park_toilet"],
         "boxes": COLS,
         "large": {
@@ -1766,8 +1784,8 @@ def write_contract():
     doc["nodes"]["park"] = {
         "required": ["park_ground", "park_yard", "park_trees", "park_furniture", "park_town", "park_panda", "park_elephant"] + sorted(COLS) + park["lights"],
         "notes": {
-            "meshes": "One mesh per part of the park and material: park_ground (earth with its lime lines, paving, sand, and the tar of the lane past the hedge), park_yard (hedge, fence, kerbs, shrubs, fallen leaves, lamps, every play thing), park_trees, park_furniture (benches, vending machines, name pillar, notice board, clock, fountain, the toilet block, and every piece of lettering), park_town (the houses, the flats, the walls, poles and wires past the hedge) and the two image-to-3D play things park_panda and park_elephant, with wood split by grain as in the alley. Nothing in the file is nested or animated.",
-            "materials": "The alley's palette: M_wet_asphalt__tar_earth (wet packed earth, tinted earth, sand and lime per vertex), M_wet_asphalt__paving, M_wet_asphalt__tar (the lane), M_concrete (the hedge, the shrubs and the whole town too, tinted), M_tile, M_wood_dark, M_metal_dark, M_paper_sign, M_plant (loose leaves) and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. The only pictures are the alley's window atlas on M_emit_window and the textures of the panda and the elephant. The lettering (" + NAME + ", おしらせ, おやくそく, たばこ) is geometry.",
+            "meshes": "One mesh per part of the park and material: park_ground (earth with its lime lines and the chalk of 깡통차기, paving, sand, and the tar of the lane past the hedge), park_yard (hedge, fence, kerbs, shrubs, fallen leaves, lamps, every play thing), park_trees, park_furniture (benches, vending machines, name pillar, notice board, clock, fountain, the toilet block, and every piece of lettering), park_town (the houses, the flats, the walls, poles and wires past the hedge) and the two image-to-3D play things park_panda and park_elephant, with wood split by grain as in the alley. Nothing in the file is nested or animated.",
+            "materials": "The alley's palette: M_wet_asphalt__tar_earth (wet packed earth, tinted earth, sand, lime and chalk per vertex), M_wet_asphalt__paving, M_wet_asphalt__tar (the lane), M_concrete (the hedge, the shrubs and the whole town too, tinted), M_tile, M_wood_dark, M_metal_dark, M_paper_sign, M_plant (loose leaves) and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. The only pictures are the alley's window atlas on M_emit_window and the textures of the panda and the elephant. The lettering (" + NAME + ", おしらせ, おやくそく, たばこ) is geometry.",
             "vertexAlpha": "COLOR_0 alpha is read by the page (src/materials/ground.js). On M_wet_asphalt* it is how high the earth lies, 1 level and 0 the bottom of a hollow: water stands where it is low. On M_concrete and M_tile anything under 1 says the surface is under the open sky: snow settles on what of it faces up.",
         },
         "prefixes": {

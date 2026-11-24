@@ -71,6 +71,8 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         bubbles: game.labels.bubbleCount,
         /** 구역: each district of the wider map as this page has it, "out", "reading" or "in" (world/districts.js). */
         districts: game.districts.describe(),
+        /** 놀이터 놀이: the game on the field as the room has it, or null. */
+        game: snapshot?.game ?? null,
         /** 빈 캔: the loose cans by the vending machine as this page has them, and whose each is (world/litter.js). */
         litter: game.litter.describe(),
         focus: game.focus,

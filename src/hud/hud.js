@@ -899,6 +899,20 @@ export function createHud({
         count.classList.add("tick");
       }
     },
+    /**
+     * 놀이터 놀이: the banner of the game that is on, { title, detail, time,
+     * dark, result }, or null for none. `dark` { count, line } shuts the
+     * screen behind a count: the 술래's eyes.
+     */
+    setGame(model) {
+      // Behind shut eyes the count is the whole screen: the banner would say it twice.
+      $("playground").hidden = !model || Boolean(model.dark);
+      $("dark").hidden = !model?.dark;
+      if (!model) return;
+      $("playground").classList.toggle("result", Boolean(model.result));
+      const texts = { "playground-title": model.title, "playground-detail": model.detail, "playground-time": model.time ?? "", "dark-count": model.dark?.count ?? "", "dark-line": model.dark?.line ?? "" };
+      for (const [id, text] of Object.entries(texts)) if ($(id).textContent !== text) $(id).textContent = text;
+    },
     /** One white blink of the whole screen. A guest who asked for less motion gets none. */
     flash() {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;

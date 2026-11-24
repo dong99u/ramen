@@ -1,10 +1,12 @@
-import { KINDS, LOOSE, looseIn, things } from "../../shared/loose.js";
+import { KICK_CAN, KINDS, LOOSE, looseIn, things } from "../../shared/loose.js";
 import { world as W } from "../config.js";
 import { onStreet } from "./colliders.js";
 
 const { vending } = W.play;
 /** Metres from the machine at which the cans are read and laid out: a guest walking down the alley has them before they get there. */
 const NEAR = 8;
+/** Metres from the can of 깡통차기 at which it is: from the park's gate a guest sees it standing in its circle. */
+const NEAR_KICK = 26;
 /** Two places this near, in metres, are one: the room keeps a place to the millimetre. */
 const SAME = 0.002;
 
@@ -34,7 +36,9 @@ export function nextState(state, { theirs, awake, settled }) {
  * 빈 캔: the empty cans of shared/loose.js on the ground by the vending
  * machine that a guest knocks about by walking or running into them
  * (physics.js `addProp`). They do not hold a guest up. One that gets off the
- * street is put back where it was laid.
+ * street is put back where it was laid. The can of 깡통차기 (shared/kankeri.js)
+ * is one more of them, standing in its circle on the park's field: the room
+ * stands it back there whenever it comes to rest, and this page follows.
  *
  * Every guest of the cart sees them in the same place. The page whose guest
  * set a can moving simulates it and tells the room where it is; every other
@@ -45,30 +49,32 @@ export function nextState(state, { theirs, awake, settled }) {
 export function createLitter({ scene, physics, props, clock = () => performance.now() }) {
   /** { id, object, body, state, lies, sentAt, restAt }: the drawn can, what physics.js answers for it, and where it was last laid. */
   const cans = [];
-  let asked = false;
+  /** The kinds whose things were asked for: the cans come when the guest nears the machine, the can of 깡통차기 when they near the field. */
+  const asked = new Set();
   let gone = false;
   /** When this page last told the room of any can. */
   let toldAt = -Infinity;
 
-  function scatter() {
-    asked = true;
+  function scatter(kind) {
+    asked.add(kind);
+    const { model: name, radius, half, mass, scale = 1 } = KINDS[kind];
     props
-      .take(KINDS.can.model)
+      .take(name)
       .then((model) => {
         if (gone) return;
-        for (const [id, { kind, at, rot }] of Object.entries(things)) {
-          const { radius, half, mass } = KINDS[kind];
+        for (const [id, { at, rot }] of Object.entries(things).filter(([, thing]) => thing.kind === kind)) {
           const object = model.clone();
+          if (scale !== 1) object.scale.multiplyScalar(scale);
           object.position.set(...at);
           object.quaternion.set(...rot);
           scene.add(object);
           const body = physics.addProp(object, { shape: { capsule: [radius, half] }, mass, inside: onStreet });
-          const can = { id, object, body, state: "free", lies: null, sentAt: -Infinity, restAt: null };
+          const can = { id, object, body, state: "free", lies: null, sentAt: -Infinity, restAt: null, back: 0 };
           lay(can, { at, rot });
           cans.push(can);
         }
       })
-      // Without props.glb the alley has no cans on the ground, and nothing else is missing.
+      // Without props.glb there are no cans on the ground, and nothing else is missing.
       .catch(() => {});
   }
 
@@ -138,10 +144,17 @@ export function createLitter({ scene, physics, props, clock = () => performance.
      * null while they sit; `room` is the room client, null before there is one.
      */
     update(pose, room = null) {
-      if (!asked && pose && Math.hypot(pose.x - vending.stand.at[0], pose.z - vending.stand.at[2]) < NEAR) scatter();
+      if (!asked.has("can") && pose && Math.hypot(pose.x - vending.stand.at[0], pose.z - vending.stand.at[2]) < NEAR) scatter("can");
+      if (!asked.has("kick") && pose && Math.hypot(pose.x - things[KICK_CAN].at[0], pose.z - things[KICK_CAN].at[2]) < NEAR_KICK) scatter("kick");
       const now = clock();
       for (const can of cans) {
         const said = room?.keepsLoose(can.id) ? looseIn(room.state, can.id) : null;
+        // The room put it back where it is laid (shared/loose.js `putBack`): whatever this page was doing with it, it is there.
+        if (said && (said.back ?? 0) !== can.back) {
+          can.back = said.back ?? 0;
+          can.state = "free";
+          lay(can, said);
+        }
         const next = nextState(can.state, {
           theirs: Boolean(said?.owner) && said.owner !== room.id,
           awake: !can.body.resting,

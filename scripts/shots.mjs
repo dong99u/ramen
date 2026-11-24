@@ -25,6 +25,10 @@
 //                                      side lane, the passage, the gate, the field from its middle and from each corner, with draw calls and
 //                                      triangles beside the alley's own; park-desktop-high-rain, park-phone-low-snow, ... for one)
 //
+//   node scripts/shots.mjs kankeri    (깡통차기 on the park's field, desktop high and phone low: the can in its chalk circle, the key over it
+//                                      while a game gathers, the 술래's count behind shut eyes, 찾았다 over a hider, the pen and the result;
+//                                      rounds are played until each of the two has been 술래 once)
+//
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
 //   node scripts/shots.mjs around-rain around-snow   (one sky)
 //
@@ -1853,6 +1857,142 @@ async function park(device, options, tier, sky) {
 }
 
 /**
+ * 깡통차기 (shared/kankeri.js): rounds of three on the park's field, a desktop
+ * guest, a phone guest and a bot, on a server with short counts. The room
+ * picks the 술래, so rounds are played until the desktop and the phone have
+ * each been it once: a round the bot would hunt in is called off by the bot
+ * leaving. Shots, each on both screens: the can in its chalk circle with the
+ * key over it, the gathering (끼기 for the one who has not joined, the banner
+ * for the one who has), the count (dark for the 술래, the banner for a
+ * hider), 찾았다 over a hider in the open and what that hider reads, the pen
+ * from outside and from inside, and the result.
+ */
+async function kankeri() {
+  const rules = { gatherMs: 120000, kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
+  const field = serve(rules);
+  const base = await field.url;
+  const room = roomCode();
+  const contract = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
+  const { circle, pen } = contract.world.park.kankeri;
+  const at = (dx, dz) => [circle.x + dx, circle.z + dz];
+  const toward = ([x, z], [tx, tz]) => Math.atan2(tx - x, tz - z);
+  const desk = await open("kankeri-desktop", DESKTOP, `room=${room}&quality=high`, base);
+  await enter(desk, "동규", "a", 0);
+  await start(desk);
+  const phone = await open("kankeri-phone", PHONE, `room=${room}&quality=low`, base);
+  await enter(phone, "민지", "d", 2);
+  await start(phone);
+  const pages = [desk, phone];
+  /** Stands a guest on the field turned to `target`, their camera `aside` radians off that line so their own back does not hide it. */
+  const stand = async (page, spot, target = [circle.x, circle.z], aside = 0.5) => {
+    const yaw = toward(spot, target);
+    await place(page, spot[0], spot[1], yaw);
+    await page.evaluate((turn) => window.__game.game.director.faceAlong(turn), yaw + aside);
+    await settle(page);
+  };
+  const phaseIs = (name) => Promise.all(pages.map((page) => until(page, (wanted) => window.__game.state.game?.phase === wanted, name, { what: `놀이의 ${name}` })));
+  const press = async (page, label) => {
+    const button = page.locator("#prompt").getByRole("button", { name: label });
+    await button.waitFor();
+    if (page === phone) return button.tap();
+    await page.locator("#world").focus();
+    await page.keyboard.press("KeyE");
+  };
+  let bot = null;
+  const comeIn = async () => {
+    bot = await joinBot(base, room, "하루", 1);
+    bot.stand(...at(1.9, -0.9));
+  };
+  await comeIn();
+  for (const page of pages) {
+    await stand(page, page === desk ? at(0.9, 2.3) : at(-2.2, 0.9));
+    await until(page, () => window.__game.state.districts.park === "in" && window.__game.state.litter.some((can) => can.id === "kick_can"), null, { what: "공원과 깡통" });
+  }
+  await sleep(1500);
+  for (const page of pages) {
+    await page.locator("#prompt").getByRole("button", { name: "깡통차기" }).waitFor();
+    await shot(page, "01-circle-and-can");
+  }
+  // The circle from above the fence, with no guest's back in the way.
+  await freeShot(desk, "01-circle-from-above", [circle.x + 4.2, 3.4, circle.z - 5.2], [circle.x, 0, circle.z + 0.9], 42);
+
+  const done = new Set();
+  for (let round = 0; done.size < pages.length && round < 9; round++) {
+    // The one who has not been 술래 yet joins, so theirs is the 끼기 prompt this round.
+    const [opener, joiner] = done.has(phone) ? [phone, desk] : [desk, phone];
+    await stand(desk, at(0.9, 2.3));
+    await stand(phone, at(-2.2, 0.9));
+    bot.stand(...at(1.9, -0.9));
+    await press(opener, "깡통차기");
+    await phaseIs("gathering");
+    await joiner.locator("#prompt").getByRole("button", { name: "끼기" }).waitFor();
+    await sleep(600);
+    if (round < 2) await shot(joiner, "02-gathering-join");
+    await press(joiner, "끼기");
+    bot.play("kankeri");
+    await until(opener, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
+    await opener.locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+    await sleep(600);
+    if (round < 2) await shot(opener, "02-gathering-start");
+    await press(opener, "지금 시작");
+    await phaseIs("counting");
+    const { it } = (await state(desk)).game;
+    const seeker = pages.find((page) => page.guestId === it) ?? null;
+    if (!seeker) {
+      // The bot would hunt: it walks out, the round is called off, and another bot comes in for the next.
+      bot.leave();
+      await Promise.all(pages.map((page) => until(page, () => window.__game.state.game === null, null, { what: "판이 접힘" })));
+      await comeIn();
+      continue;
+    }
+    // A round whose 술래 has been shot already is played through without pictures.
+    const snap = done.has(seeker) ? async () => {} : shot;
+    const hider = pages.find((page) => page !== seeker);
+    await until(seeker, () => !document.getElementById("dark").hidden && /^[2-8]$/.test(document.getElementById("dark-count").textContent), null, { what: "술래의 어두운 화면" });
+    await snap(seeker, "03-count-it");
+    await stand(hider, at(4.2, -2.2), [circle.x, circle.z], 0.45);
+    await snap(hider, "03-count-hider");
+    bot.stand(...at(-4.5, -1.5));
+    await phaseIs("hunting");
+    await stand(seeker, at(1.6, -0.6), at(4.2, -2.2), 0.55);
+    await seeker.locator("#prompt").getByRole("button", { name: "찾았다!" }).waitFor();
+    await sleep(500);
+    await snap(seeker, "04-find");
+    await press(seeker, "찾았다!");
+    await phaseIs("racing");
+    await sleep(700);
+    await snap(hider, "04-found");
+    await seeker.evaluate(([x, z]) => window.__game.walkTo(x, z), at(0.6, -0.6));
+    await until(seeker, () => !window.__game.state.walking, null, { what: "술래가 깡통으로" });
+    await seeker.locator("#prompt").getByRole("button", { name: "깡통 밟기" }).waitFor();
+    await snap(seeker, "05-step-on-the-can");
+    await press(seeker, "깡통 밟기");
+    await until(seeker, (id) => window.__game.state.game?.caught.includes(id), hider.guestId, { what: "잡힘" });
+    await until(hider, ([minX, maxX]) => window.__game.state.pose.x >= minX && window.__game.state.pose.x <= maxX && window.__game.state.pose.z > 51, [pen.minX, pen.maxX], { what: "우리에 섬" });
+    await stand(seeker, at(2.6, 1.3), [pen.minX + 0.3, pen.minZ + 0.6], -0.45);
+    await sleep(900);
+    await snap(seeker, "06-pen");
+    await hider.evaluate((turn) => window.__game.game.director.faceAlong(turn), Math.PI + 0.5);
+    await settle(hider);
+    await snap(hider, "06-in-the-pen");
+    await stand(seeker, at(0.4, -0.5), at(-4.5, -1.5), 0.4);
+    await press(seeker, "찾았다!");
+    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 부름" });
+    await press(seeker, "깡통 밟기");
+    await phaseIs("over");
+    await sleep(900);
+    for (const page of pages) await snap(page, page === seeker ? "07-result-it" : "07-result-hider");
+    done.add(seeker);
+    await Promise.all(pages.map((page) => until(page, () => window.__game.state.game === null, null, { what: "놀이가 끝남" })));
+    await sleep(600);
+  }
+  assert.equal(done.size, pages.length, "데스크톱과 휴대폰이 한 번씩 술래가 되어야 한다");
+  bot.leave();
+  for (const page of pages) await page.context().close();
+  field.child.kill();
+}
+
+/**
  * 사격: the stall from the street, a round on it, and the round as another
  * guest at the cart sees it. The shooter steps up and opens the place the way
  * E does (`fest:shooting`), aims with the mouse or by dragging a finger, and
@@ -2257,6 +2397,7 @@ try {
     const [, device, tier, sky] = run.match(/^park-(desktop|phone)-(low|medium|high)-(rain|snow)$/) ?? [];
     if (device) await park(device, device === "phone" ? PHONE : DESKTOP, tier, sky);
   }
+  if (runs.includes("kankeri")) await kankeri();
   for (const run of runs.includes("shooting") ? ["shooting-desktop-high", "shooting-phone-low"] : runs) {
     const [, device, tier] = run.match(/^shooting-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await shooting(device, device === "phone" ? PHONE : DESKTOP, tier);

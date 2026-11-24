@@ -181,7 +181,7 @@ test("표의 조건: 재촉하기, 의자 흔들기, 토핑 뺏어 먹기, 이�
     assert.equal(plays[kind].prank, undefined, kind + ": 장난이 아니어서 장난 받지 않기로 막지 못한다");
   assert.deepEqual(
     sendable(plays),
-    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump"],
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step"],
     "국자와 장난 다음에 골목의 여섯, 그리고 축제의 금붕어 뜨기와 타코야키",
   );
   for (const kind of ["rap", "scold"])
