@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { dishIds, sanitize, world as W } from "../config.js";
+import { districtAt } from "../../shared/street.js";
 import { collectColliders } from "./colliders.js";
 import { createPhysics } from "./physics.js";
 import { SURFACE_TONE } from "../present/look.js";
@@ -311,6 +312,22 @@ export function assembleWorld({ engine, models, materials, rapier }) {
   let culling = false;
 
   /**
+   * From a district's ground the cart and the festival stalls are out of sight
+   * behind the houses the side lane runs between, as tools/blender/park/verify.py
+   * holds for the park, so while the camera stands on such ground they are not
+   * drawn at all. Their lights and colliders stay.
+   */
+  let hidden = false;
+  function hideOutOfSight() {
+    const eye = engine.camera.position;
+    const away = districtAt(eye.x, eye.z) !== null;
+    if (away === hidden) return;
+    hidden = away;
+    yatai.visible = !away;
+    festival.visible = !away;
+  }
+
+  /**
    * Below the high tier a small prop is not drawn while it would cover less
    * than `propSize` of the view: cups and bottles at the cart from the far end
    * of the alley, alley clutter from the stool.
@@ -442,6 +459,7 @@ export function assembleWorld({ engine, models, materials, rapier }) {
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
       physics.step(dt);
       cullSmallProps(dt);
+      hideOutOfSight();
       adScreen.update(Date.now());
     },
     dispose() {
@@ -450,6 +468,8 @@ export function assembleWorld({ engine, models, materials, rapier }) {
       lights.dispose();
       physics.dispose();
       for (const item of small) item.node.visible = true;
+      yatai.visible = true;
+      festival.visible = true;
       for (const mesh of merged) mesh.visible = true;
       // The parts share their vertices with the merged meshes, so their geometries are left for the collector.
       for (const pivot of stools?.pivots ?? []) pivot.removeFromParent();
