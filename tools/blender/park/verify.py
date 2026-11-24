@@ -3,6 +3,7 @@ alley.glb, yatai.glb and festival.glb, then renders a plan of the park with its 
 
 Every col_ box of park.glb must be where world.park.boxes says and every box there must be in the file.
 The field must be clear: no collider of any model reaches into it and nothing hangs over it below 2.5 m.
+The chalk circle of 깡통차기 must be drawn round the middle of the field with its pen beside it, both on the field.
 Every spot and every hiding place must clear every collider by the avatar radius and be walkable from the
 spawn, through the side lane and the passage; a guest at a hiding place must be out of sight from the
 middle of the field; every large thing must have open ground all the way round it. The lamps must stand
@@ -178,6 +179,27 @@ def check(street, nodes, tris):
         x += 0.4
     say(high < 0.02, "nothing stands on the field or hangs over it below 2.5 m (the highest thing under that height is %.3f m up)" % high)
     say(cells == round((field["maxX"] - field["minX"]) / 0.4 + 0.49) * round((field["maxZ"] - field["minZ"]) / 0.4 + 0.49), "every point of the field can be walked to from the spawn (%d sampled)" % cells)
+
+    # 깡통차기: the circle round the middle of the field, the pen beside it, and the chalk of both on the ground.
+    circle, pen = park["kankeri"]["circle"], park["kankeri"]["pen"]
+    cx, cz, cr = circle["x"], circle["z"], circle["radius"]
+    say(abs(cx - park["spots"]["field"][0]) < 0.011 and abs(cz - park["spots"]["field"][2]) < 0.011, "the can's circle is round the middle of the field")
+    say(inside(field, cx, cz, cr + 1.0), "the circle lies on the field with a metre of field round it (radius %.1f m)" % cr)
+    say(all(inside(field, x, z, 0.5) for x in (pen["minX"], pen["maxX"]) for z in (pen["minZ"], pen["maxZ"])), "the pen lies on the field")
+    gap = math.hypot(max(pen["minX"] - cx, 0, cx - pen["maxX"]), max(pen["minZ"] - cz, 0, cz - pen["maxZ"])) - cr
+    say(0.3 <= gap <= 1.5, "the pen is beside the circle and not on it: %.2f m from its line" % gap)
+    say(pen["maxX"] - pen["minX"] >= 2.2 and pen["maxZ"] - pen["minZ"] >= 1.8, "the pen holds nine caught guests: %.1f m by %.1f m" % (pen["maxX"] - pen["minX"], pen["maxZ"] - pen["minZ"]))
+
+    def chalk(x, z):
+        got = street.tree.ray_cast(bl((x, 1.0, z)), bl((0, -1, 0)))
+        return got[0] is not None and 1.0 - got[3] > 0.003
+
+    ring = [(cx + cr * math.cos(2 * math.pi * (i + 0.5) / 40), cz + cr * math.sin(2 * math.pi * (i + 0.5) / 40)) for i in range(40)]
+    edge = [(pen["minX"] + (pen["maxX"] - pen["minX"]) * t, z) for t in (0.2, 0.5, 0.8) for z in (pen["minZ"], pen["maxZ"])] + [(x, pen["minZ"] + (pen["maxZ"] - pen["minZ"]) * t) for t in (0.2, 0.5, 0.8) for x in (pen["minX"], pen["maxX"])]
+    say(all(chalk(x, z) for x, z in ring), "the circle is drawn in chalk all the way round")
+    say(all(chalk(x, z) for x, z in edge), "the pen is drawn in chalk on its four sides")
+    # The dodgeball court's middle line runs through the circle; either side of it the earth is bare.
+    say(not chalk(cx + cr / 2, cz + 0.4) and not chalk(cx - cr / 2, cz - 0.4), "inside the circle the earth is bare but for the court's middle line")
 
     # The spots and the hiding places.
     middle = Vector((park["spots"]["field"][0], EYE, park["spots"]["field"][2]))
