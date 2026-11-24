@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sirv from "sirv";
 import { answerCarts, answerFestival, attachRoom } from "./room.js";
+import { startSeoulWeather } from "./seoul-weather.js";
 import { defaultRules } from "./shared/room-core.js";
 
 const directory = process.env.STATIC_DIR
@@ -39,6 +40,7 @@ const options = Object.fromEntries(
     dataDir: process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : undefined,
     shows: process.env.FESTIVAL_SHOWS ? JSON.parse(process.env.FESTIVAL_SHOWS) : undefined,
     regulars: process.env.ROOM_REGULARS !== "0",
+    observeWeather: startSeoulWeather,
   }).filter(([, value]) => value !== undefined),
 );
 

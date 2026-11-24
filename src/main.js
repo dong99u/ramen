@@ -76,11 +76,16 @@ const cartsAddress = () => serverAddress("/carts");
 /** 서버 고르기: the start card's list, fetched every few seconds while the card is up. */
 const CARTS_EVERY_MS = 3000;
 let cartsTimer = null;
+let lobbyWeather = "rain";
 async function refreshCarts() {
   let carts = null;
   try {
     const response = await fetch(cartsAddress(), { cache: "no-store" });
-    if (response.ok) carts = (await response.json()).carts ?? null;
+    if (response.ok) {
+      const listing = await response.json();
+      carts = listing.carts ?? null;
+      lobbyWeather = listing.weather;
+    }
   } catch {}
   hud.setServers(serverRows({ carts, invite, chosen: hud.chosenServer ?? linked, fallback: DEFAULT_ROOM }));
 }
@@ -318,6 +323,7 @@ async function build(tier) {
     loadProps,
     loadModel,
     festivalAddress: serverAddress("/festival"),
+    lobbyWeather: () => lobbyWeather,
     track: (name, props) => analytics.capture(name, props),
   });
   built.setPreview(hud.look);

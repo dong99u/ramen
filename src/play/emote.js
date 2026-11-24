@@ -11,7 +11,7 @@ const clips = contract.clips.guest;
  *
  * view { now, sky, me, cart, eating, asking, cooling, rules, kinds, staged }
  *   now      server milliseconds
- *   sky      the pinned weather kind, or null for the shared sky at `now`
+ *   sky      the room's current weather kind
  *   me       this guest as the snapshot lists them, or null before the room answers
  *   cart     the snapshot, for a kind whose own condition reads the cart (the
  *            line, a bench seat that is taken)

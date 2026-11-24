@@ -162,6 +162,7 @@ export function createGame({
   loadProps,
   loadModel = null,
   festivalAddress = null,
+  lobbyWeather = () => "rain",
   track = () => {},
 }) {
   const { scene, camera } = engine;
@@ -365,17 +366,17 @@ export function createGame({
     picture: (model) => hud.showPicture(model),
   };
   const skyPin = readPin(new URLSearchParams(location.search).get("weather"));
-  let sky = weatherAt(serverNow(), skyPin);
+  const currentSky = () => weatherAt(serverNow(), {
+    observed: snapshot?.room ? snapshot.weather : lobbyWeather(),
+    pin: skyPin,
+  });
+  let sky = currentSky();
   let skySound = weatherSound(sky);
   let skyLine = null;
   let snowCover = sky.dust;
 
-  /**
-   * The sky of this instant on the server's clock, handed to everything that
-   * shows or sounds it. Every cart computes the same one, so nothing is sent.
-   */
   function followSky(dt) {
-    sky = weatherAt(serverNow(), skyPin);
+    sky = currentSky();
     skySound = weatherSound(sky);
     snowCover += (sky.dust - snowCover) * (1 - Math.exp(-dt * 0.8));
     weather.setSky(sky);
@@ -737,7 +738,7 @@ export function createGame({
     const afoot = mine && !SEATED(mine) && !onSpot(mine);
     return {
       now,
-      sky: skyPin,
+      sky: snapshot?.weather ?? "rain",
       me: afoot ? { ...mine, x: loco.pose.x, z: loco.pose.z } : mine,
       eating: chewing(mine),
       asking: Boolean(play.asking && play.asking.until > now),
@@ -1584,7 +1585,7 @@ export function createGame({
     const at = new Date();
     const receipt = receiptOf({
       at,
-      sky: weatherAt(serverNow(), skyPin),
+      sky: currentSky(),
       bowls: sitting.bowls,
       bites: sitting.bites,
       neighbours: [...sitting.neighbours],

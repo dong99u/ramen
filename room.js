@@ -11,6 +11,7 @@ import {
   lineLength,
   openStools,
   reduce,
+  setWeather,
   snapshot,
   stoolSpots,
   trace,
@@ -60,6 +61,7 @@ export const defaultOptions = Object.freeze({
   goMs: 1500,
   shows: undefined,
   regulars: false,
+  observeWeather: undefined,
 });
 
 const localAddress = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:)/;
@@ -90,14 +92,14 @@ function take(bucket, burst, perSecond) {
   return true;
 }
 
-/** GET /carts: the public carts and how full each is, for the start card and anyone who asks. */
+/** GET /carts: the public carts, how full each is, and the alley's weather. */
 export function answerCarts(rooms, response) {
   response.writeHead(200, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": "*",
   });
-  response.end(JSON.stringify({ carts: rooms.carts() }));
+  response.end(JSON.stringify({ carts: rooms.carts(), weather: rooms.weather() }));
 }
 
 const sameSecret = (given, secret) => {
@@ -181,6 +183,7 @@ export function attachRoom(server, options = {}) {
   });
   const chains = new Map();
   let alleyStale = false;
+  let weather = "rain";
   const shows = readShows(config.shows);
 
   function link(hall, root, n) {
@@ -206,6 +209,7 @@ export function attachRoom(server, options = {}) {
         rules: config.rules,
         trace: alley.recall(code),
         now: config.now(),
+        weather,
       }),
       seats: new Map(),
       sentRev: 0,
@@ -401,6 +405,12 @@ export function attachRoom(server, options = {}) {
       conn.stale = false;
       send(conn, text, true);
     }
+  }
+
+  function updateWeather(kind) {
+    if (kind === weather) return;
+    weather = kind;
+    for (const hall of halls.values()) setWeather(hall.core, kind);
   }
 
   /** A typed line is for whoever is at the cart that moment. It is never kept, not even for a guest who dropped for a second. */
@@ -921,6 +931,7 @@ export function attachRoom(server, options = {}) {
   }, config.heartbeatMs);
   pulse.unref();
 
+  const stopWeather = config.observeWeather?.(updateWeather);
   let closed = false;
   function shutdown() {
     if (closed) return;
@@ -929,6 +940,7 @@ export function attachRoom(server, options = {}) {
     clearInterval(ticker);
     clearInterval(pulse);
     clearInterval(rounds);
+    stopWeather?.();
     for (const hall of halls.values())
       alley.remember(hall.code, trace(hall.core));
     alley.save();
@@ -949,6 +961,7 @@ export function attachRoom(server, options = {}) {
   return Object.assign(wss, {
     shutdown,
     carts: cartList,
+    weather: () => config.rules?.sky ?? weather,
     festival: () => ({
       boards: alley.boards(),
       leaderboards: { ...alley.leaderboards(), fireworks: { show: showAround(config.now(), shows), ...alley.fireworks() } },

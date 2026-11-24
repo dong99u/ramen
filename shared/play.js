@@ -4,7 +4,6 @@ import { dishById } from "./dishes.js";
 import { CORK, SHOOTING } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
-import { weatherAt } from "./weather.js";
 
 const { world, clips } = contract;
 const ground = ([x, , z]) => Object.freeze({ x, z });
@@ -48,7 +47,7 @@ const emote = (clip) => Object.freeze({ cooldownMs: clipMs(clip), perMinute: 10 
  *   prank       the target may opt out of it (`guest.calm`), and takes only so
  *               many of all such kinds together, whoever plays them (the
  *               room's `prankRestMs` and `pranksPerMinute`)
- *   weather     the kind of sky it needs, by the shared weather at the room's time
+ *   weather     the kind of sky it needs
  *   cooldownMs  how long before the same guest may do it again
  *   perMinute   how many of it one guest may do in a minute
  *   apart       counted apart: it takes nothing from the room's `playsPerMinute`,
@@ -572,7 +571,7 @@ export function whyNot(
 ) {
   const mine = unfit(rule, actor, "me");
   if (mine) return mine;
-  if (rule.weather && weatherAt(now, sky).kind !== rule.weather)
+  if (rule.weather && (sky ?? "rain") !== rule.weather)
     return { reason: "weather", need: rule.weather };
   if (rule.picks && !(Number.isInteger(pick) && pick >= 0 && pick < rule.picks))
     return { reason: "pick" };
@@ -604,8 +603,8 @@ export function whyNot(
  * nobody. Nobody does such a kind, so only the sky and what the entry asks of
  * its target are looked at; a guest whose socket is closed would not see it.
  */
-export function mayStart(rule, { now, sky = null, target = null }) {
-  if (rule.weather && weatherAt(now, sky).kind !== rule.weather) return false;
+export function mayStart(rule, { sky = null, target = null }) {
+  if (rule.weather && (sky ?? "rain") !== rule.weather) return false;
   if (!target) return !rule.target?.guest;
   if (target.gone || (rule.prank && target.calm)) return false;
   return !rule.target?.guest || unfit(rule.target, target, "them") === null;

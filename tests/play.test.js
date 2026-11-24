@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { places, plays, whyNot } from "../shared/play.js";
 import { toClient, toServer } from "../shared/protocol.js";
 import { fullBowl } from "../shared/dishes.js";
-import { createRoom, defaultRules, reduce, snapshot, stoolSpots, trace } from "../shared/room-core.js";
-import { CYCLE_MS, weatherAt } from "../shared/weather.js";
+import { createRoom, defaultRules, reduce, setWeather, snapshot, stoolSpots, trace } from "../shared/room-core.js";
 
 const { world, clips } = JSON.parse(
   readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"),
@@ -13,9 +12,7 @@ const { world, clips } = JSON.parse(
 const look = { body: "a", scarf: "#c0563f" };
 const second = 1000;
 const minute = 60 * second;
-/** The sky turns once in twelve minutes: it rains at the start of a turn and snows from the sixth minute to the tenth. */
-const rainAt = CYCLE_MS * 2_000_000;
-const snowAt = rainAt + 7 * minute;
+const rainAt = Date.UTC(2026, 10, 20, 13);
 /** The owner tells no news and raps nobody here: the ladle and its pranks are in tests/ladle.test.js. */
 const quiet = {
   newsMs: 600000,
@@ -90,11 +87,12 @@ const later = {
 /** The same without what the owner starts by himself, for carts where only guests should be heard. */
 const { nag: _nag, ...sent } = later;
 
-function cart({ rules, at = rainAt, extra = sent } = {}) {
+function cart({ rules, at = rainAt, extra = sent, weather } = {}) {
   const room = createRoom({
     code: "play",
     rules: { ...quiet, ...rules },
     plays: { ...plays, ...extra },
+    weather,
   });
   const log = [];
   let now = at;
@@ -283,11 +281,9 @@ test("표의 조건: 누가, 어떤 차림으로, 누구에게, 얼마나 가까
     ["지금은 없는 곳", { target: { place: () => null, metres: 0.5 } }, { actor: me }, { reason: "target" }],
 
     ["비 오는 때의 눈싸움", snowball, { actor: me, target: on("you", { x: 3 }) }, { reason: "weather", need: "snow" }],
-    ["눈 오는 때의 눈싸움", snowball, { now: snowAt, actor: me, target: on("you", { x: 3 }) }, null],
-    ["서버가 하늘을 눈으로 고정함", snowball, { sky: "snow", actor: me, target: on("you", { x: 3 }) }, null],
-    ["서버가 하늘을 비로 고정함", snowball, { now: snowAt, sky: "rain", actor: me, target: on("you", { x: 3 }) }, { reason: "weather", need: "snow" }],
+    ["눈 오는 때의 눈싸움", snowball, { sky: "snow", actor: me, target: on("you", { x: 3 }) }, null],
+    ["서버가 하늘을 비로 고정함", snowball, { sky: "rain", actor: me, target: on("you", { x: 3 }) }, { reason: "weather", need: "snow" }],
   ];
-  assert.deepEqual([weatherAt(rainAt).kind, weatherAt(snowAt).kind], ["rain", "snow"]);
   for (const [name, rule, facts, expected] of table)
     assert.deepEqual(whyNot(rule, { now: rainAt, ...facts }), expected, name);
 });
@@ -708,19 +704,19 @@ test("종류가 정하는 것: 고를 값, 제 조건, 든 것, 장소, 날씨, 
   assert.deepEqual(alley.play("ha", "can"), [refusal(alley, "ha", "can", "full")]);
   assert.deepEqual(alley.play("ha", "sip"), [{ kind: "played", id: "ha", t: alley.now, play: "sip" }]);
 
-  const sky = (at, rules) => {
-    const s = cart({ at, rules: { cookMs: 100, serveMs: 100, ...rules } });
+  const sky = (weather, rules) => {
+    const s = cart({ weather, rules: { cookMs: 100, serveMs: 100, ...rules } });
     s.serve("na", 3);
     s.stand("ha", 0, 6);
     return s.play("ha", "snowball", { target: "na" });
   };
-  assert.equal(sky(rainAt)[0].reason, "weather");
+  assert.equal(sky("rain")[0].reason, "weather");
   assert.deepEqual(
-    sky(snowAt).map(({ kind, play, to, glare }) => ({ kind, play, to, glare })),
+    sky("snow").map(({ kind, play, to, glare }) => ({ kind, play, to, glare })),
     [{ kind: "played", play: "snowball", to: "na", glare: true }],
-    "방의 시각에 내리는 눈",
+    "방에 눈이 내린다",
   );
-  assert.equal(sky(rainAt, { sky: "snow" })[0].kind, "played", "sky 규칙으로 서버의 하늘을 고정한다");
+  assert.equal(sky("rain", { sky: "snow" })[0].kind, "played", "sky 규칙으로 서버의 하늘을 고정한다");
 });
 
 test("청을 받는 쪽의 한도: 청하는 손님이 나갔다 새로 들어와도, 여럿이어도, 한 손님이 받는 청은 늘지 않는다", () => {
@@ -849,8 +845,8 @@ test("서버가 시작하는 놀이의 조건: 표에 적은 상대의 조건과
     },
   };
   const teased = (c) => [...c.room.guests.values()].filter((guest) => guest.teased).map((guest) => guest.id);
-  const scene = (at) => {
-    const s = cart({ at, rules: { cookMs: 100, serveMs: 100 }, extra: { ...sent, tease } });
+  const scene = (weather) => {
+    const s = cart({ weather, rules: { cookMs: 100, serveMs: 100 }, extra: { ...sent, tease } });
     s.serve("served", 0);
     s.sit("menu", 1);
     s.stand("calm", stoolSpots[2].x, 1.9);
@@ -864,8 +860,8 @@ test("서버가 시작하는 놀이의 조건: 표에 적은 상대의 조건과
     s.wait(second);
     return s;
   };
-  assert.deepEqual(teased(scene(snowAt)), ["served"], "앉아서 그릇을 받은, 장난을 받는 손님에게만");
-  assert.deepEqual(teased(scene(rainAt)), [], "눈이 올 때만");
+  assert.deepEqual(teased(scene("snow")), ["served"], "앉아서 그릇을 받은, 장난을 받는 손님에게만");
+  assert.deepEqual(teased(scene("rain")), [], "눈이 올 때만");
 });
 
 test("종류가 간직하는 것: 표에 적으면 방과 손님이 처음 값으로 지니고, 스냅숏과 포장마차의 기억에 실리고, 제때 처음으로 돌아간다", () => {
@@ -906,7 +902,7 @@ test("종류가 간직하는 것: 표에 적으면 방과 손님이 처음 값�
     },
   };
   const table = { ...plays, ...kept };
-  const made = (extra) => cart({ at: snowAt, rules: { cookMs: 100, serveMs: 100 }, extra });
+  const made = (extra) => cart({ weather: "snow", rules: { cookMs: 100, serveMs: 100 }, extra });
 
   const c = made(kept);
   assert.deepEqual([c.room.snowman, c.room.builders], [0, 0], "방은 처음 값으로 시작한다");
@@ -926,17 +922,17 @@ test("종류가 간직하는 것: 표에 적으면 방과 손님이 처음 값�
   assert.equal(c.view.snowman, 3, "처음 값이 아니면 스냅숏에 실린다");
   assert.equal("builders" in c.view, false, "방만 아는 것은 스냅숏에 싣지 않는다");
   assert.deepEqual(
-    whyNot(kept.snowman, { now: c.now, actor: c.guest("ha"), cart: c.view }),
+    whyNot(kept.snowman, { now: c.now, sky: c.view.weather, actor: c.guest("ha"), cart: c.view }),
     { reason: "done" },
     "종류의 조건은 스냅숏만 가진 화면에서도 같은 답을 낸다",
   );
-  assert.equal(whyNot(kept.snowman, { now: c.now, actor: c.guest("ha"), cart: made(kept).view }), null);
+  assert.equal(whyNot(kept.snowman, { now: c.now, sky: c.view.weather, actor: c.guest("ha"), cart: made(kept).view }), null);
 
   // The last guest leaves while it snows: the cart keeps its snowman for whoever comes next.
   c.feed({ type: "leave", id: "ha" });
   const memory = JSON.parse(JSON.stringify(trace(c.room)));
   assert.deepEqual(memory.kept, { snowman: 3, builders: 3 });
-  const again = createRoom({ code: "play", trace: memory, plays: table });
+  const again = createRoom({ code: "play", trace: memory, plays: table, weather: "snow" });
   assert.deepEqual([again.snowman, again.builders], [3, 3], "빈 포장마차가 다시 열려도 눈사람은 그대로다");
   assert.equal(snapshot(again).snowman, 3);
   const junk = createRoom({
@@ -946,8 +942,8 @@ test("종류가 간직하는 것: 표에 적으면 방과 손님이 처음 값�
   });
   assert.deepEqual([junk.snowman, junk.builders, junk.stack, "other" in junk], [0, 0, 0, false], "맞지 않는 기억은 버린다");
   assert.equal(createRoom({ code: "play", trace: memory }).snowman, undefined, "표에 없는 것은 되살리지 않는다");
-  const rainy = snowAt + 6 * minute;
-  assert.equal(weatherAt(rainy).kind, "rain");
+  const rainy = c.now + minute;
+  setWeather(again, "rain");
   assert.deepEqual(
     reduce(again, { type: "tick" }, rainy),
     [{ kind: "played", id: null, t: rainy, play: "melt" }],

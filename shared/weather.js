@@ -1,29 +1,8 @@
-/**
- * The sky over the alley. Everything here is a pure function of one clock
- * reading in epoch milliseconds, so every guest in every cart who reads the
- * server clock sees the same rain thin out, the same first flake and the same
- * gust in the same second. Nothing is sent for it.
- */
-
-export const CYCLE_MS = 12 * 60 * 1000;
-
-/**
- * One cycle, as the millisecond each phase ends at. It starts and ends in
- * rain, so the turn of a cycle falls inside one unbroken spell of rain.
- */
-export const PHASES = [
-  { kind: "rain", until: 285_000 },
-  { kind: "sleet", until: 360_000 },
-  { kind: "snow", until: 600_000 },
-  { kind: "sleet", until: 675_000 },
-  { kind: "rain", until: CYCLE_MS },
-];
-
 export const WEATHER_KINDS = ["rain", "sleet", "snow"];
 
-/** Rain is never lighter than this while it is the rain phase. */
+/** Rain is never lighter than this while it rains. */
 export const RAIN_FLOOR = 0.3;
-/** Snow is never lighter than this while it is the snow phase. */
+/** Snow is never lighter than this while it snows. */
 export const SNOW_FLOOR = 0.55;
 
 /**
@@ -32,10 +11,6 @@ export const SNOW_FLOOR = 0.55;
  * inside its slot, so the wind is still at every slot border.
  */
 export const GUST = { slotMs: 16_000, chance: 0.55, riseMs: 650, holdMs: [1200, 2600], fallMs: 3600 };
-
-const [RAIN_1, SLEET_1, SNOW, SLEET_2] = PHASES.map((phase) => phase.until);
-/** Snow lies from the middle of the first sleet and is gone a little into the rain. */
-const DUST = { from: (RAIN_1 + SLEET_1) / 2, full: SLEET_1 + 110_000, melt: SNOW + 8_000, gone: SLEET_2 + 22_000 };
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const ease = (x) => {
@@ -58,26 +33,6 @@ function wander(ms, periodMs, salt) {
   const at = ms / periodMs;
   const index = Math.floor(at);
   return mix(hash(index, salt), hash(index + 1, salt), ease(at - index));
-}
-
-function cycleTime(ms) {
-  const u = ms % CYCLE_MS;
-  return u < 0 ? u + CYCLE_MS : u;
-}
-
-function kindAt(u) {
-  for (const phase of PHASES) if (u < phase.until) return phase.kind;
-  return "rain";
-}
-
-/** 0 while it rains, 1 while it snows, easing across each sleet. */
-function frozenAt(u) {
-  if (u < SLEET_1) return ease((u - RAIN_1) / (SLEET_1 - RAIN_1));
-  return 1 - ease((u - SNOW) / (SLEET_2 - SNOW));
-}
-
-function dustAt(u) {
-  return ease((u - DUST.from) / (DUST.full - DUST.from)) * (1 - ease((u - DUST.melt) / (DUST.gone - DUST.melt)));
 }
 
 function gustAt(ms) {
@@ -106,36 +61,36 @@ export function readPin(text) {
 }
 
 /**
- * The weather at `ms`.
- *   kind    "rain" | "sleet" | "snow", the phase by the clock
- *   rain    0..1 how hard rain falls (never under RAIN_FLOOR in the rain phase)
+ * The observation chooses rain or snow. The server clock varies the wind
+ * and intensity so every cart sees the same gusts.
+ *   kind    "rain" | "sleet" | "snow"
+ *   rain    0..1 how hard rain falls
  *   snow    0..1 how thick flakes fall
  *   frozen  0..1 share of what falls that is snow; between the ends it is sleet
- *   dust    0..1 how much snow lies on the ground and the canopy
+ *   dust    0..1 target snow cover on the ground and the canopy
  *   gust    0..1 the gust blowing right now
  *   windAngle  radians, the way the wind blows over the ground
  *   tempC   whole degrees for the header
  * `pin` holds kind and amounts at one of WEATHER_KINDS; the wind keeps running.
  */
-export function weatherAt(ms, pin = null) {
+export function weatherAt(ms, { observed, pin = null } = {}) {
   const gust = gustAt(ms);
   const windAngle = 0.5 + (wander(ms, 53_000, 21) - 0.5) * 0.7 + gust * 0.12;
-  const held = PINNED[pin];
+  const held = PINNED[readPin(pin)];
   if (held) return { ...held, gust, windAngle, tempC: Math.round(-1 - 2 * held.frozen) };
 
-  const u = cycleTime(ms);
-  const frozen = frozenAt(u);
+  const snowing = observed === "snow";
   const swell = ease((wander(ms, 47_000, 1) * 0.7 + wander(ms, 13_000, 2) * 0.3 - 0.2) / 0.6);
   const flurry = wander(ms, 61_000, 3) * 0.75 + wander(ms, 17_000, 4) * 0.25;
   return {
-    kind: kindAt(u),
-    frozen,
-    rain: mix(RAIN_FLOOR, 1, swell) * (1 - frozen),
-    snow: mix(SNOW_FLOOR, 1, flurry) * frozen,
-    dust: dustAt(u),
+    kind: snowing ? "snow" : "rain",
+    frozen: Number(snowing),
+    rain: snowing ? 0 : mix(RAIN_FLOOR, 1, swell),
+    snow: snowing ? mix(SNOW_FLOOR, 1, flurry) : 0,
+    dust: Number(snowing),
     gust,
     windAngle,
-    tempC: Math.round(-1 - 2 * frozen),
+    tempC: snowing ? -3 : -1,
   };
 }
 

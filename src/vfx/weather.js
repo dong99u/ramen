@@ -8,9 +8,9 @@ import { NOISE_GLSL, acquireNoise, mulberry32, releaseNoise } from "./noise.js";
  * sleet draws a share of each that never adds up to more than `drops`.
  */
 const TIERS = {
-  low: { drops: 3600, flakes: 2600, splashes: 260, mist: 2, drips: 3, lights: 4 },
-  medium: { drops: 7500, flakes: 4200, splashes: 560, mist: 3, drips: 4, lights: 6 },
-  high: { drops: 13000, flakes: 6500, splashes: 1000, mist: 4, drips: 6, lights: 8 },
+  low: { drops: 3600, flakes: 2900, splashes: 260, mist: 2, drips: 3, lights: 4 },
+  medium: { drops: 7500, flakes: 4700, splashes: 560, mist: 3, drips: 4, lights: 6 },
+  high: { drops: 13000, flakes: 7300, splashes: 1000, mist: 4, drips: 6, lights: 8 },
 };
 
 /** Width in metres of the box flakes fill: an upright phone sees a narrower slice, so its flakes are packed closer. */
@@ -168,7 +168,7 @@ void main() {
   vec3 toEye = cameraPosition - p;
   float dist = length(toEye);
   toEye /= max(dist, 1e-4);
-  float radius = mix(.007, .026, clump) * mix(.6, 1., uDry) * (1. + far * .5);
+  float radius = mix(.007, .026, clump) * mix(.6, 1.1, uDry) * (1. + far * .5);
   float blur = 1. + 2.6 * (1. - smoothstep(.6, 3.2, dist));
   float want = radius * blur;
   float pixel = dist * uPixel;
@@ -926,6 +926,8 @@ export function createWeather({
       follow = next;
       target = Math.min(1, Math.max(0, next.rain));
       snowTarget = Math.min(1, Math.max(0, next.snow));
+      if (target === 0) intensity = 0;
+      if (snowTarget === 0) snow = 0;
       dryTarget = smooth((next.frozen - 0.15) / 0.7);
     },
     setShelter,

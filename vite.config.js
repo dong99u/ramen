@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { requireTvAds } from "./scripts/check-tv-ads.mjs";
+import { startSeoulWeather } from "./seoul-weather.js";
 import tvAds from "./shared/tv-ads.json" with { type: "json" };
 
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -29,7 +30,7 @@ function room() {
   const attach = async (server) => {
     if (!server.httpServer) return;
     const { answerCarts, answerFestival, attachRoom } = await import("./room.js");
-    const rooms = attachRoom(server.httpServer);
+    const rooms = attachRoom(server.httpServer, { observeWeather: startSeoulWeather });
     server.middlewares.use("/carts", (request, response) => answerCarts(rooms, response));
     server.middlewares.use((request, response, next) => {
       const path = request.url?.split("?")[0];

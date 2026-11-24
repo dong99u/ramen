@@ -52,14 +52,15 @@ async function openServer(t, options = {}) {
       });
       seen.send = (msg) => ws.send(JSON.stringify(msg));
     });
-  const list = async () => {
+  const listing = async () => {
     const response = await fetch(`http://${base}/carts`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
-    return (await response.json()).carts;
+    return response.json();
   };
-  return { rooms, knock, list };
+  const list = async () => (await listing()).carts;
+  return { rooms, knock, list, listing };
 }
 
 const empty = (n) => ({ n, code: PUBLIC_CARTS[n - 1], seated: 0, seats: 6, waiting: 0, lineMax: LINE.places, guests: 0, full: false });
@@ -105,6 +106,37 @@ test("서버: 가득 찬 서버는 들어오는 손님을 다른 서버로 보�
   await knock("friends", "친구2");
   const late = await knock("friends", "친구3");
   assert.deepEqual([late.welcome, late.closed], [null, closeCodes.full], "초대 코드의 포장마차도 가득 차면 돌려보낸다");
+});
+
+test("날씨가 바뀌면 대기 화면과 모든 방에 같은 하늘을 보낸다", { timeout: 5000 }, async (t) => {
+  let update;
+  const { knock, listing } = await openServer(t, {
+    observeWeather(callback) {
+      update = callback;
+    },
+  });
+  const first = await knock("bambi");
+  const second = await knock("bambi-2");
+  assert.equal((await listing()).weather, "rain");
+
+  const nextSky = (guest, kind) => new Promise((resolve) => {
+    const listen = (raw) => {
+      const message = JSON.parse(raw);
+      if (message.type !== "state" || (message.state.weather ?? "rain") !== kind) return;
+      guest.ws.off("message", listen);
+      resolve();
+    };
+    guest.ws.on("message", listen);
+  });
+  const switchTo = async (kind) => {
+    const changed = Promise.all([nextSky(first, kind), nextSky(second, kind)]);
+    update(kind);
+    await changed;
+    assert.equal((await listing()).weather, kind);
+  };
+  await switchTo("snow");
+  assert.equal((await knock("bambi-3")).welcome.state.weather, "snow");
+  await switchTo("rain");
 });
 
 test("서버: 코드 없이 온 손님은 빈 자리가 있는 공개 서버로, 초대 코드는 그 코드의 포장마차로 간다", async (t) => {

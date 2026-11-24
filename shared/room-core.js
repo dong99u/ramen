@@ -258,10 +258,12 @@ export function createRoom({
   trace: kept,
   now = 0,
   plays: table = plays,
+  weather = "rain",
 } = {}) {
   const room = {
     code,
     rules: { ...defaultRules, ...rules },
+    weather,
     plays: table,
     autos: Object.entries(table).filter(([, rule]) => rule.auto),
     fields: fieldsOf(table),
@@ -306,6 +308,14 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const touch = (room) => {
   room.rev += 1;
 };
+
+const roomWeather = (room) => room.rules.sky ?? room.weather;
+
+export function setWeather(room, kind) {
+  if (room.weather === kind) return;
+  room.weather = kind;
+  if (room.rules.sky == null) touch(room);
+}
 
 function pushOut(rect, spot) {
   const gaps = [
@@ -794,7 +804,7 @@ const named = (why) => (typeof why === "string" ? { reason: why } : (why ?? null
 const forbidden = (room, rule, actor, target, input) =>
   whyNot(rule, {
     now: room.now,
-    sky: room.rules.sky,
+    sky: roomWeather(room),
     actor,
     target,
     pick: input.pick,
@@ -1438,7 +1448,7 @@ function selfStart(room, events) {
   for (const [kind, rule] of room.autos) {
     if (rule.owner && !ownerFree(room)) continue;
     for (const { target = null, ...input } of rule.auto(room)) {
-      if (!mayStart(rule, { now: room.now, sky: room.rules.sky, target })) continue;
+      if (!mayStart(rule, { sky: roomWeather(room), target })) continue;
       if (rule.owner && !ownerMay(room, rule.takes?.(room, input) ?? 0)) break;
       perform(room, kind, null, target, input, events);
       if (rule.owner) break;
@@ -1487,6 +1497,7 @@ export function reduce(room, input, now) {
 const round = (value) => Math.round(value * 1000) / 1000;
 
 export function snapshot(room) {
+  const weather = roomWeather(room);
   return {
     room: room.code,
     guests: [...room.guests.values()].map((guest) => ({
@@ -1528,6 +1539,7 @@ export function snapshot(room) {
       })),
     stack: room.stack,
     ...keptOn(room, room, ofRoom, true),
+    ...(weather === "rain" ? null : { weather }),
     serverTime: room.now,
   };
 }
