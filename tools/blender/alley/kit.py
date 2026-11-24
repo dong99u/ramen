@@ -1,9 +1,11 @@
 """Mesh builder, materials and glTF helpers for the alley. All geometry is authored in
 three.js axes (x right, y up, z toward the arriving guest) and converted on mesh creation."""
+import glob
 import json
 import math
 import os
 import struct
+import unicodedata
 
 import bpy
 import numpy as np
@@ -490,6 +492,14 @@ FONTS = {
     "myungjo": "/System/Library/Fonts/Supplemental/AppleMyungjo.ttf",
     "bold": "/System/Library/Fonts/AppleSDGothicNeo.ttc",
 }
+
+
+def system_font(name):
+    """A system font by its file name, matched whatever Unicode form the file system stores it in."""
+    for path in glob.glob("/System/Library/Fonts/*.tt[cf]"):
+        if unicodedata.normalize("NFC", os.path.basename(path)) == name:
+            return path
+    raise SystemExit("missing font " + name)
 
 
 def text(mb, body, material, origin, height, font="gothic", vertical=False, maxw=None, depth=0.0, gap=1.05):

@@ -8,13 +8,11 @@ the result against alley.glb and yatai.glb and renders it.
 The places are authored in world coordinates (three.js axes, metres) with the alley's mesh kit, so
 they share its look: flat materials tinted per vertex, the practical lights baked into vertex colour.
 The script also writes shared/contract.json world.festival from the same numbers it builds with."""
-import glob
 import json
 import math
 import os
 import random
 import sys
-import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "alley"))
@@ -39,15 +37,7 @@ def linear(hex_colour):
     return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
 
 
-def font(name):
-    """A system font by its file name, matched whatever Unicode form the file system stores it in."""
-    for path in glob.glob("/System/Library/Fonts/*.tt[cf]"):
-        if unicodedata.normalize("NFC", os.path.basename(path)) == name:
-            return path
-    raise SystemExit("missing font " + name)
-
-
-kit.FONTS["jp"] = font("ヒラギノ角ゴシック W7.ttc")
+kit.FONTS["jp"] = kit.system_font("ヒラギノ角ゴシック W7.ttc")
 
 # ---------------------------------------------------------------- layout (world metres, +Z toward the alley)
 
