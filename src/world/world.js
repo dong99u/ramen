@@ -347,7 +347,6 @@ export function assembleWorld({ engine, models, materials, rapier }) {
     entry,
     noren,
     plaques,
-    colliders,
     /** What a walk, the feet, the camera and the loose things ask about the walls (physics.js). */
     physics,
     dripPoints,
