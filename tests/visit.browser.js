@@ -4083,6 +4083,24 @@ try {
       return cans.length > 0 && cans.every((can) => can.resting) && cans;
     }, null, { what: "자판기 옆 빈 캔이 가만히 놓여 있음" });
     assert.equal(lying.length, 5, "빈 캔 다섯 개");
+    // D stands down the alley, in the same cart, and notes whose each can is while A walks through them.
+    const sameAs = (page, cans, what) =>
+      until(page, (theirs) => {
+        const mine = window.__game.state.litter;
+        const near = (can) => {
+          const other = theirs.find((entry) => entry.id === can.id);
+          return other && Math.hypot(can.at[0] - other.at[0], can.at[1] - other.at[1], can.at[2] - other.at[2]) <= 0.05;
+        };
+        return mine.length === theirs.length && mine.every((can) => can.resting && near(can)) && mine;
+      }, cans, { what });
+    await sameAs(d, lying, "D의 화면에도 캔이 같은 자리에 놓여 있음");
+    for (const page of [a, d])
+      await page.evaluate(() => {
+        window.litterSeen = new Set();
+        window.litterWatch = setInterval(() => {
+          for (const can of window.__game.state.litter) window.litterSeen.add(can.state);
+        }, 20);
+      });
     await game(a, ([x, z]) => window.__game.walkTo(x, z), [-2.33, 12.1]);
     await until(a, () => !window.__game.state.walking, null, { what: "캔이 있는 구석까지 걸어감" });
     const walked = (await state(a)).pose;
@@ -4099,6 +4117,39 @@ try {
     }
     await shot(a, "20-litter-kicked");
     pass("자판기 옆 빈 캔: 걸어가 부딪히면 밀려나고, 다시 멈추고, 골목 안에 남음");
+
+    // 굴러다니는 것 (shared/loose.js): the cans are the cart's. A's page rolled them and told the room;
+    // D saw them roll and has them where A has them, and so does a guest who comes in afterwards.
+    const elsewhere = (await state(d)).pose;
+    assert.ok(Math.hypot(elsewhere.x - walked.x, elsewhere.z - walked.z) > 4, "D는 캔에서 떨어져 서 있다");
+    const seenByD = await sameAs(d, kicked, "D의 화면에서도 캔이 A의 화면과 같은 자리(5 cm 안)에 멈춤");
+    const [whoseOnA, whoseOnD] = await Promise.all(
+      [a, d].map((page) =>
+        page.evaluate(() => {
+          clearInterval(window.litterWatch);
+          return [...window.litterSeen].sort();
+        }),
+      ),
+    );
+    assert.deepEqual(whoseOnA, ["free", "mine"], "A의 화면에서 캔은 A의 것이었다가 놓였다");
+    assert.deepEqual(whoseOnD, ["free", "theirs"], "D의 화면에서 캔은 A의 것이었다가 놓였다");
+    assert.ok(
+      seenByD.some((can) => Math.hypot(can.at[0] - lying.find((was) => was.id === can.id).at[0], can.at[2] - lying.find((was) => was.id === can.id).at[2]) > 0.05),
+      "D의 화면에서도 캔이 밀려나 있다",
+    );
+    await shot(d, "20-litter-kicked-seen-by-other");
+    if (deployed) console.log("SKIP 늦게 온 손님의 캔: 떠 있는 서버에는 손님을 더 들이지 않음");
+    else {
+      const late = await openGuest("데스크톱 G (늦게 온 손님)", desktop);
+      await enter(late, "나중", "b", 4);
+      await stand(late, 0.6, 8.5);
+      await sameAs(late, kicked, "늦게 온 손님의 화면에도 캔이 A의 화면과 같은 자리(5 cm 안)에 있음");
+      await shot(late, "20-litter-kicked-seen-by-late-guest");
+      await late.evaluate(() => window.__game.game.client.close());
+      await forget(late);
+      await everyoneSees("늦게 온 손님이 나감", (id) => !window.__game.state.guests.some((guest) => guest.id === id), late.guestId);
+    }
+    pass("굴러다니는 빈 캔: A가 찬 캔을 같은 포장마차의 D가 같은 자리에서 보고, 늦게 온 손님도 거기서 봄");
 
     // The vending machine: the bar offers it at the machine, the can drops and is in the hand in every browser.
     const began = await a.evaluate(() => window.__game.game.serverNow());
