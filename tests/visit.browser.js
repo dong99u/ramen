@@ -4361,6 +4361,19 @@ try {
     await until(a, () => !document.getElementById("game").classList.contains("shooting") && !document.getElementById("picture").hidden, null, {
       what: "사진을 찍은 뒤 조작 단추가 돌아오고 찍은 사진이 보임",
     });
+    // On the desktop the card's button copies the picture as a PNG, so one paste puts it into an MM chat.
+    assert.equal(await a.locator("#picture-keep").innerText(), "복사", "데스크톱의 사진 카드는 MM에 붙여 넣도록 복사한다");
+    await a.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(a.url()).origin });
+    await a.locator("#picture-keep").click();
+    await toastSays(a, "MM 대화창에");
+    const copied = await a.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const blob = await item.getType("image/png");
+      const bitmap = await createImageBitmap(blob);
+      return { types: item.types, width: bitmap.width, height: bitmap.height };
+    });
+    assert.deepEqual(copied.types, ["image/png"], "복사된 사진은 PNG다");
+    assert.ok(copied.width >= size.width && Math.abs(copied.width / copied.height - size.width / size.height) < 0.01, `복사된 사진은 화면 비율 그대로다 (${copied.width}×${copied.height})`);
     const shotMarks = (await stagedPlay(a, "photo", a.guestId, 4)).marks;
     assert.deepEqual(shotMarks.map((mark) => mark.name), ["count", "count", "shutter", "shot"]);
     assert.deepEqual([shotMarks[2].sound.key, shotMarks[2].sound.heard], ["shutter", true], "찰칵 소리");

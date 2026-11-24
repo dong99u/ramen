@@ -1,3 +1,4 @@
+import { WAYS, handOff, pasteKeys, wayFor } from "../handoff.js";
 import { allowed } from "./emote.js";
 
 /**
@@ -8,7 +9,7 @@ import { allowed } from "./emote.js";
  */
 export const PHOTO = { seconds: 3, near: 8, lead: 0.25, mark: "밤비 라멘", quality: 0.92 };
 
-const SAVED = "사진을 저장했어요.";
+const SAVED = { save: "사진을 저장했어요.", copy: "사진을 저장했어요. 복사하면 MM에 바로 붙여 넣을 수 있어요." };
 const FAILED = "사진을 만들지 못했어요. 다시 찍어 주세요.";
 const two = (n) => String(n).padStart(2, "0");
 
@@ -38,10 +39,11 @@ export function stamp(picture, text = PHOTO.mark) {
 }
 
 /**
- * Hands the picture to the guest: through the share sheet on a phone whose
- * browser shares files, as a download anywhere else. The picture stays on
- * screen for a while with a button that does it again, because a share sheet
- * may only open from a tap and the countdown has used the tap up.
+ * Hands the picture to the guest (handoff.js): through the share sheet on a
+ * phone whose browser shares files, as a download anywhere else. The picture
+ * stays on screen for a while with a button that shares it again, or on a
+ * desktop copies it for MM, because a share sheet and the clipboard may only
+ * be used from a tap and the countdown has used the tap up.
  */
 function keep(ctx, picture) {
   picture.toBlob(
@@ -49,25 +51,21 @@ function keep(ctx, picture) {
       if (!blob) return ctx.toast(FAILED);
       const file = new File([blob], photoName(new Date()), { type: blob.type });
       const url = URL.createObjectURL(blob);
-      const shares = ctx.screen.touch && Boolean(navigator.canShare?.({ files: [file] }));
-      const share = () => navigator.share({ files: [file], title: PHOTO.mark }).catch(() => {});
-      const save = () => {
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = file.name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-      };
-      if (shares) share();
+      const way = wayFor(file, { touch: ctx.screen.touch });
+      const press = () =>
+        handOff(way, { file, picture, title: PHOTO.mark }).then((went) => {
+          const told = WAYS[went]?.done;
+          if (told) ctx.toast(told(pasteKeys()));
+        });
+      if (way === "share") press();
       else {
-        save();
-        ctx.toast(SAVED);
+        handOff("save", { file });
+        ctx.toast(SAVED[way]);
       }
       ctx.screen.picture({
         url,
-        label: shares ? "공유하기" : "다시 저장",
-        press: shares ? share : save,
+        label: way === "save" ? "다시 저장" : WAYS[way].label,
+        press,
         close: () => URL.revokeObjectURL(url),
       });
     },

@@ -165,8 +165,8 @@ export function mealAfter(meal, event, myId) {
 
 /**
  * 영수증 카드 (src/receipt.js): offered when a guest who ate stands up, and
- * handed on. `via` is "share" (the share sheet) or "download". Only counts
- * leave, never the names on it.
+ * handed on. `via` is "share" (the share sheet), "copy" (the clipboard, for
+ * MM) or "download". Only counts leave, never the names on it.
  */
 export function receiptEvent(stage, { receipt = null, via = null } = {}) {
   if (stage === "shown")

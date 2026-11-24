@@ -66,6 +66,7 @@ import { peopleIn } from "./present/tags.js";
 import { ate, isFull, loadRegular, saveRegular, stampCard, visit } from "./regular.js";
 import { RECEIPT, drawReceipt, receiptName, receiptOf, receiptRows } from "./receipt.js";
 import { receiptEvent } from "./analytics.js";
+import { WAYS, handOff, pasteKeys, wayFor } from "./handoff.js";
 import { createFootSplash } from "./vfx/footsplash.js";
 import { createLitter } from "./world/litter.js";
 import { assembleWorld } from "./world/world.js";
@@ -1596,32 +1597,24 @@ export function createGame({
       stamps: regular.record?.stamps.length ?? 0,
     });
     Object.assign(sitting, { bowls: [], bites: 0 });
-    drawReceipt(receiptRows(receipt), undefined, receipt.seed).toBlob((blob) => {
+    const picture = drawReceipt(receiptRows(receipt), undefined, receipt.seed);
+    picture.toBlob((blob) => {
       if (!blob) return;
       const file = new File([blob], receiptName(at), { type: "image/png" });
       const url = URL.createObjectURL(blob);
-      // The share sheet where the browser shares files, else a download.
-      const press = () => {
-        if (navigator.canShare?.({ files: [file] })) {
-          navigator
-            .share({ files: [file], title: `${RECEIPT.shop} 영수증`, text: RECEIPT.url })
-            .then(() => track(...receiptEvent("shared", { via: "share" })))
-            .catch(() => {});
-          return;
-        }
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = file.name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        hud.toast("영수증을 저장했어요.");
-        track(...receiptEvent("shared", { via: "download" }));
-      };
+      // The share sheet on a phone, the clipboard for MM on a desktop, else a download (handoff.js).
+      const way = wayFor(file, { touch: screen.touch });
+      const press = () =>
+        handOff(way, { file, picture, title: `${RECEIPT.shop} 영수증`, text: RECEIPT.url }).then((went) => {
+          if (!went) return;
+          if (went === "save") hud.toast("영수증을 저장했어요.");
+          else if (went === "copy") hud.toast(WAYS.copy.done(pasteKeys()));
+          track(...receiptEvent("shared", { via: went === "save" ? "download" : went }));
+        });
       hud.hideStamps();
       hud.showPicture({
         url,
-        label: "공유",
+        label: way === "share" ? "공유" : WAYS[way].label,
         alt: "오늘의 영수증",
         press,
         close: () => {
