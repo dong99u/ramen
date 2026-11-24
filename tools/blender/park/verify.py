@@ -270,7 +270,7 @@ def render(objs, park_objs):
                 obj.data.materials.append(red)
             else:
                 obj.hide_render = True
-        if obj.name in ("backdrop", "wires", "dress_overhead", "far_flank", "park_skirt"):
+        if obj.name in ("backdrop", "wires", "dress_overhead", "far_flank"):
             obj.hide_render = True
     rect = CONTRACT["world"]["park"]["rect"]
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))

@@ -26,7 +26,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
  * thinned primitive loses triangles only while a collapse costs at most
  * `error`: a share of the primitive's size, plus weighted changes in normal,
  * vertex colour and UV, so baked shading and texture placement hold. Borders,
- * which include every UV and normal seam, do not move at all.
+ * which include every UV and normal seam, do not move at all. `errors` gives
+ * a node its own share: one mesh as wide as the park holds things a hand's
+ * width across, which a share of the park's width would flatten.
  */
 export const LOW_RECIPES = {
   alley: {
@@ -41,10 +43,11 @@ export const LOW_RECIPES = {
     scale: 0.5, most: 512, quality: 75, error: 0.005,
     simplify: ["bowl", "broth", "noodles", "noodle_clump", "renge", "hand_*", "stick_*"],
   },
-  // The park has no textures: its phone file is the same park with thinner trees, hedges, play things and ground.
+  // The park's phone file is the same park with a thinner ground, yard (hedge, fence, play things), trees
+  // and town. Its furniture carries every piece of lettering, and the panda and the elephant are small already.
   park: {
-    scale: 0.5, most: 512, quality: 70, error: 0.01,
-    simplify: ["park_ground", "park_skirt", "park_edge", "park_trees", "park_lamps", "park_play_*", "park_toilet"],
+    scale: 0.5, most: 512, quality: 70, error: 0.01, errors: { park_yard: 0.0012, park_town: 0.003 },
+    simplify: ["park_ground", "park_yard", "park_trees", "park_town"],
   },
 };
 
@@ -67,7 +70,7 @@ const named = (name, patterns) =>
 const WEIGHTS = { NORMAL: [3, 0.5], COLOR_0: [4, 1], TEXCOORD_0: [2, 1] };
 
 // New indices for one triangle primitive, or null when nothing can go.
-function thinIndices(primitive, recipe) {
+function thinIndices(primitive, error) {
   const position = primitive.getAttribute("POSITION");
   const count = position.getCount();
   const element = [];
@@ -90,7 +93,7 @@ function thinIndices(primitive, recipe) {
   const source = primitive.getIndices();
   const indices = source ? Uint32Array.from(source.getArray()) : Uint32Array.from({ length: count }, (_, i) => i);
   const [thinned] = MeshoptSimplifier.simplifyWithAttributes(
-    indices, positions, 3, attributes, stride, weights, null, 0, recipe.error, ["LockBorder"],
+    indices, positions, 3, attributes, stride, weights, null, 0, error, ["LockBorder"],
   );
   return thinned.length && thinned.length < indices.length ? thinned : null;
 }
@@ -130,10 +133,11 @@ export async function makeLow(io, name, recipe = LOW_RECIPES[name], target = joi
     for (const mesh of model.listMeshes()) {
       const wearers = mesh.listParents().filter((parent) => parent.propertyType === "Node");
       if (!wearers.length || !wearers.every((node) => named(node.getName(), recipe.simplify))) continue;
+      const error = Math.min(...wearers.map((node) => recipe.errors?.[node.getName()] ?? recipe.error));
       for (const primitive of mesh.listPrimitives()) {
         if (primitive.getMode() !== Primitive.Mode.TRIANGLES || primitive.listTargets().length) continue;
         before += triangles(primitive);
-        const thinned = thinIndices(primitive, recipe);
+        const thinned = thinIndices(primitive, error);
         if (thinned) {
           const indices = document.createAccessor().setType("SCALAR").setArray(thinned);
           primitive.setIndices(indices.setBuffer(model.listBuffers()[0]));

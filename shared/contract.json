@@ -928,7 +928,7 @@
       }
     },
     "park": {
-      "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park's entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley's height. `rect` is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge's inner face, 0.8 m in, which is where the district's `walk` ends. The way in is the gap in the south hedge between x `gate.minX` and `gate.maxX`, where the alley's passage ends, with one car stop in its middle. `field` is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. `boxes` are the walk colliders, each an upright box from `minY` to `maxY`: a top at or under 0.53 m (the benches' seats, the mound's first step) can be stood on, anything taller is a wall. `large` names the things a guest can walk all the way round, by their colliders. Every spot of `spots` and `hides` clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of `hides` is out of sight from the middle of the field. The vending machines are models: nothing is bought from them.",
+      "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park`s entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley`s height. `rect` is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge`s inner face, 0.8 m in, which is where the district`s `walk` ends. The way in is the gap in the south hedge between x `gate.minX` and `gate.maxX`, where the alley`s passage ends, with one car stop in its middle. `field` is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. `boxes` are the walk colliders, each an upright box from `minY` to `maxY`: a top at or under 0.53 m (the benches` seats, the mound`s first step, the row of tyres) can be stood on, anything taller is a wall. `large` names the things a guest can walk all the way round, by their colliders. Every spot of `spots` and `hides` clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of `hides` is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.",
       "name": "ばんび児童公園",
       "rect": {
         "minX": -6.6,
@@ -1261,6 +1261,14 @@
           "minY": 0.0,
           "maxY": 1.83
         },
+        "col_park_bin": {
+          "minX": 15.27,
+          "maxX": 15.73,
+          "minZ": 36.87,
+          "maxZ": 37.33,
+          "minY": 0.0,
+          "maxY": 0.72
+        },
         "col_park_pillar": {
           "minX": 10.57,
           "maxX": 10.93,
@@ -1293,6 +1301,30 @@
           "minY": 0.0,
           "maxY": 0.86
         },
+        "col_park_sign": {
+          "minX": 0.14,
+          "maxX": 0.26,
+          "minZ": 53.14,
+          "maxZ": 53.26,
+          "minY": 0.0,
+          "maxY": 1.95
+        },
+        "col_park_toilet": {
+          "minX": -4.0,
+          "maxX": -0.4,
+          "minZ": 60.6,
+          "maxZ": 63.6,
+          "minY": 0.0,
+          "maxY": 2.6
+        },
+        "col_park_toilet_screen": {
+          "minX": -3.5,
+          "maxX": -0.9,
+          "minZ": 59.3,
+          "maxZ": 59.45,
+          "minY": 0.0,
+          "maxY": 1.96
+        },
         "col_park_swings": {
           "minX": -3.5,
           "maxX": -1.7,
@@ -1300,6 +1332,14 @@
           "maxZ": 48.86,
           "minY": 0.0,
           "maxY": 2.3
+        },
+        "col_park_bars": {
+          "minX": -3.55,
+          "maxX": -3.45,
+          "minZ": 40.65,
+          "maxZ": 43.55,
+          "minY": 0.0,
+          "maxY": 1.4
         },
         "col_park_slide_ladder": {
           "minX": 4.05,
@@ -1324,6 +1364,38 @@
           "maxZ": 61.36,
           "minY": 0.0,
           "maxY": 0.86
+        },
+        "col_park_pergola_0": {
+          "minX": 10.91,
+          "maxX": 11.09,
+          "minZ": 61.21,
+          "maxZ": 61.39,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_1": {
+          "minX": 14.91,
+          "maxX": 15.09,
+          "minZ": 61.21,
+          "maxZ": 61.39,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_2": {
+          "minX": 10.91,
+          "maxX": 11.09,
+          "minZ": 63.31,
+          "maxZ": 63.49,
+          "minY": 0.0,
+          "maxY": 2.36
+        },
+        "col_park_pergola_3": {
+          "minX": 14.91,
+          "maxX": 15.09,
+          "minZ": 63.31,
+          "maxZ": 63.49,
+          "minY": 0.0,
+          "maxY": 2.36
         },
         "col_park_jungle_gym": {
           "minX": 16.57,
@@ -1365,21 +1437,29 @@
           "minY": 1.1,
           "maxY": 1.8
         },
-        "col_park_toilet": {
-          "minX": -4.0,
-          "maxX": -0.4,
-          "minZ": 60.6,
-          "maxZ": 63.6,
+        "col_park_tyres": {
+          "minX": 17.96,
+          "maxX": 21.36,
+          "minZ": 42.16,
+          "maxZ": 42.34,
           "minY": 0.0,
-          "maxY": 2.6
+          "maxY": 0.42
         },
-        "col_park_toilet_screen": {
-          "minX": -3.5,
-          "maxX": -0.9,
-          "minZ": 59.3,
-          "maxZ": 59.45,
+        "col_park_panda": {
+          "minX": 1.549,
+          "maxX": 2.221,
+          "minZ": 60.222,
+          "maxZ": 60.887,
           "minY": 0.0,
-          "maxY": 1.96
+          "maxY": 0.84
+        },
+        "col_park_elephant": {
+          "minX": 19.702,
+          "maxX": 20.775,
+          "minZ": 48.011,
+          "maxZ": 49.433,
+          "minY": 0.0,
+          "maxY": 0.97
         }
       },
       "large": {
@@ -1418,6 +1498,12 @@
         ],
         "shrubsNorth": [
           "col_park_shrubs_north"
+        ],
+        "elephant": [
+          "col_park_elephant"
+        ],
+        "panda": [
+          "col_park_panda"
         ]
       },
       "spots": {
@@ -1490,6 +1576,26 @@
           10.75,
           0,
           37.3
+        ],
+        "bars": [
+          -2.7,
+          0,
+          42.1
+        ],
+        "panda": [
+          2.1,
+          0,
+          59.5
+        ],
+        "elephant": [
+          18.9,
+          0,
+          48.7
+        ],
+        "tyres": [
+          19.66,
+          0,
+          43.0
         ]
       },
       "hides": {
@@ -1818,7 +1924,13 @@
     "park": {
       "required": [
         "park_ground",
+        "park_yard",
         "park_trees",
+        "park_furniture",
+        "park_town",
+        "park_panda",
+        "park_elephant",
+        "col_park_bars",
         "col_park_bench_east",
         "col_park_bench_north",
         "col_park_bench_north_back",
@@ -1827,8 +1939,10 @@
         "col_park_bench_south_w",
         "col_park_bench_south_w_back",
         "col_park_bench_west",
+        "col_park_bin",
         "col_park_car_stop",
         "col_park_clock",
+        "col_park_elephant",
         "col_park_fountain",
         "col_park_hedge_east",
         "col_park_hedge_north",
@@ -1845,11 +1959,17 @@
         "col_park_mound_1",
         "col_park_mound_2",
         "col_park_notice",
+        "col_park_panda",
+        "col_park_pergola_0",
+        "col_park_pergola_1",
+        "col_park_pergola_2",
+        "col_park_pergola_3",
         "col_park_pillar",
         "col_park_pipes",
         "col_park_shrubs_north",
         "col_park_shrubs_south",
         "col_park_shrubs_west",
+        "col_park_sign",
         "col_park_slide_chute",
         "col_park_slide_foot",
         "col_park_slide_ladder",
@@ -1870,6 +1990,7 @@
         "col_park_tree_7",
         "col_park_tree_8",
         "col_park_tree_9",
+        "col_park_tyres",
         "col_park_vending_a",
         "col_park_vending_b",
         "light_park_gate",
@@ -1881,13 +2002,14 @@
         "light_park_toilet"
       ],
       "notes": {
-        "meshes": "One mesh per part of the park and material: park_ground (earth, paving, sand), park_skirt (dark ground past the hedge), park_edge (hedge, low fence, gate, shrubs), park_trees, park_lamps, park_furniture (benches, vending machines, name pillar, notice board, clock, fountain), park_play_west|north|east and park_toilet, with wood split by grain as in the alley. Nothing in the file is nested or animated.",
-        "materials": "The alley's palette with no textures: M_wet_asphalt__tar_earth (plain wet ground, tinted earth and sand per vertex), M_wet_asphalt__paving, M_concrete (the hedge and the shrubs too, tinted green), M_tile, M_wood_dark, M_metal_dark, M_paper_sign and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. The lettering (ばんび児童公園, おしらせ) is geometry."
+        "meshes": "One mesh per part of the park and material: park_ground (earth with its lime lines, paving, sand, and the tar of the lane past the hedge), park_yard (hedge, fence, kerbs, shrubs, fallen leaves, lamps, every play thing), park_trees, park_furniture (benches, vending machines, name pillar, notice board, clock, fountain, the toilet block, and every piece of lettering), park_town (the houses, the flats, the walls, poles and wires past the hedge) and the two image-to-3D play things park_panda and park_elephant, with wood split by grain as in the alley. Nothing in the file is nested or animated.",
+        "materials": "The alley's palette: M_wet_asphalt__tar_earth (wet packed earth, tinted earth, sand and lime per vertex), M_wet_asphalt__paving, M_wet_asphalt__tar (the lane), M_concrete (the hedge, the shrubs and the whole town too, tinted), M_tile, M_wood_dark, M_metal_dark, M_paper_sign, M_plant (loose leaves) and the lamps, each colour a vertex-colour tint over one material, with the practical lights baked into vertex colour the same way. The only pictures are the alley's window atlas on M_emit_window and the textures of the panda and the elephant. The lettering (ばんび児童公園, おしらせ, おやくそく, たばこ) is geometry.",
+        "vertexAlpha": "COLOR_0 alpha is read by the page (src/materials/ground.js). On M_wet_asphalt* it is how high the earth lies, 1 level and 0 the bottom of a hollow: water stands where it is low. On M_concrete and M_tile anything under 1 says the surface is under the open sky: snow settles on what of it faces up."
       },
       "prefixes": {
         "col_": "Same as alley: every box of world.park.boxes, each an axis-aligned upright box. They stand in the page's physics only while the district is in.",
-        "light_": "Same as alley: the five park lamps (light_park_gate, _south, _west, _east, _north), the glow of the vending machines and the tube over the toilet doors. They join the light rig with the district and leave with it.",
-        "drip_": "Same as alley, under the lamps' caps, the clock, the notice board's roof and the toilet's eaves."
+        "light_": "Same as alley: the five park lamps (light_park_gate, _south, _west, _east, _north), the glow of the vending machines and the tube over the toilet doors. They join the light rig with the district and leave with it. The street lamps and lit windows of the town are in the bake only.",
+        "drip_": "Same as alley, under the lamps' shades, the clock, the notice board's roof and the toilet's eaves."
       }
     }
   },
@@ -2266,9 +2388,9 @@
       "M_porcelain_*": "Bowls, spoons, cups, and glossy hard plastic such as the TV bezel. Suffix names the glaze. Suffix words black, dark, celadon, green, blue, red tune the glaze; anything else is white.",
       "M_glass": "Bottles, jars, bulbs, windows.",
       "M_emit_*": "Emissive surfaces: bulbs, neon, lit windows, vending machine panel. Emission colour carries the colour. Suffix words pick the glow preset: bulb or lamp, neon or tube, stove or fire or flame, window or panel or screen or vending or sign.",
-      "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt, and _earth makes it packed earth: it stands less water, its damp is dull and only its puddles mirror.",
+      "M_wet_asphalt*": "Alley ground: wet stone paving or asphalt. With no base-colour or normal map the client draws procedural stone pavers. Suffix _paving or _stone forces pavers, _tar forces plain asphalt, and _earth makes it packed earth: it stands less water, its damp is dull and only its puddles mirror, and COLOR_0 alpha says how high the earth lies (1 level, 0 the bottom of a hollow), so that water stands where it is low.",
       "M_puddle": "Puddle surfaces.",
-      "M_concrete": "Walls, kerbs, steps.",
+      "M_concrete": "Walls, kerbs, steps. COLOR_0 alpha under 1 on this, M_plaster, M_tile, M_wood_* and M_metal_dark says the surface is under the open sky: snow settles on what of it faces up.",
       "M_plaster": "Painted shopfront walls.",
       "M_tile": "Roof tiles, wall tiles.",
       "M_plant": "Leaves and petals.",
