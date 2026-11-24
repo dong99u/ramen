@@ -16,7 +16,7 @@ import clutter  # noqa: E402
 import kit  # noqa: E402
 import parts as P  # noqa: E402
 import tex  # noqa: E402
-from kit import MB, ROOT, Tint, collider, empty, frame, material, text, to_blender  # noqa: E402
+from kit import MB, ROOT, Tint, collider, empty, frame, material, place, text, to_blender  # noqa: E402
 from parts import M  # noqa: E402
 
 kit.FONTS["jp"] = kit.system_font("ヒラギノ角ゴシック W7.ttc")
@@ -719,8 +719,10 @@ def far_house(mb, cx, cz, w, d, h, base, yaw, rnd, lit=0.5, near=False, wall=Non
     mb.pop()
 
 
-# The park's outer edge (tools/blender/park/build.py PARK): no house of the town stands on it.
+# The park's outer edge (tools/blender/park/build.py PARK): no house of the town stands on it, and none
+# within PARK_TOWN metres of it on the park's side, where the park builds its own neighbours.
 PARK = (-6.6, 24.4, 35.0, 66.0)
+PARK_TOWN = 30.0
 
 
 def outside(x, z, rect):
@@ -769,9 +771,6 @@ def build_far(coll):
     mb = MB("far_flank")
     for i, (cx, cz, w, d, h, base) in enumerate(((-6.95, 29.6, 6.2, 5.2, 5.0, 1.6), (-6.8, 35.6, 6.5, 5.5, 5.2, 3.9), (6.6, 29.8, 6.0, 5.4, 5.4, 1.9), (6.9, 35.4, 6.4, 5.6, 5.0, 4.1), (-7.5, 41.5, 8, 5, 5, 4.4), (8.0, 41.8, 7, 5, 5.5, 4.6))):
         far_house(mb, cx, cz, w, d, h, base, rnd.uniform(-0.05, 0.05), rnd, lit=0.6, near=True, ghost=i > 0)
-    # The neighbours along the park's west side.
-    for (cx, cz, w, d, h) in ((-10.7, 39.4, 6.0, 6.2, 5.6), (-10.9, 47.6, 6.4, 5.8, 6.4), (-10.5, 55.4, 5.8, 6.0, 5.2), (-11.0, 63.2, 6.6, 6.0, 6.0)):
-        far_house(mb, cx, cz, w, d, h, 0.6, own.uniform(-0.05, 0.05), own, lit=0.4, matte=True)
     mb.build(coll, wall_colour)
     mb = MB("backdrop")
     box = (-12.0, 12.0, -11.0, 46.0)
@@ -786,7 +785,10 @@ def build_far(coll):
             w, d, h = rnd.uniform(5, 8.5), rnd.uniform(4.5, 7), rnd.uniform(4.5, 8.5)
             yaw = rnd.choice([0, math.pi / 2]) + rnd.uniform(-0.25, 0.25)
             gap = outside(cx, cz, PARK) - math.hypot(w, d) / 2
-            far_house(mb, cx, cz, w, d, h, min(dist, max(gap, 0.0) + 3.0) * 0.46 + lift, yaw, rnd, lit=0.34, ghost=gap < 1.0, matte=gap < dist)
+            # A house nearer the park than the alley, or west of the park, is the park's to build (park/build.py
+            # build_town): from the field these far houses are lost in the haze and only their windows show,
+            # loose in the sky.
+            far_house(mb, cx, cz, w, d, h, min(dist, max(gap, 0.0) + 3.0) * 0.46 + lift, yaw, rnd, lit=0.34, ghost=gap < 1.0 or gap < min(dist, PARK_TOWN) or (cz > PARK[2] - 2.0 and cx < PARK[0]), matte=gap < dist)
     mb.build(coll)
 
 
@@ -867,49 +869,7 @@ def build_wires(coll):
 # ---------------------------------------------------------------- Tripo props
 
 def tripo(name, height, tris, mat_name, squash=(1, 1)):
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "src", "tripo", name, "model.glb"))
-    new = [o for o in bpy.data.objects if o not in before]
-    ob = next(o for o in new if o.type == "MESH")
-    me = ob.data
-    bpy.context.view_layer.update()
-    me.transform(ob.matrix_world)
-    me.transform(Matrix.Rotation(-math.pi / 2, 4, "Z"))
-    co = np.empty(len(me.vertices) * 3)
-    me.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    lo, hi = co.min(0), co.max(0)
-    s = height / (hi[2] - lo[2])
-    me.transform(Matrix.Diagonal((s * squash[0], s * squash[1], s, 1)) @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
-    ob.parent = None
-    ob.matrix_world = Matrix.Identity(4)
-    count = sum(len(p.vertices) - 2 for p in me.polygons)
-    if count > tris:
-        mod = ob.modifiers.new("d", "DECIMATE")
-        mod.ratio = tris / count
-        bpy.context.view_layer.update()
-        me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    me.name = "prop_" + name
-    mat = me.materials[0]
-    mat.name = mat_name
-    for node in mat.node_tree.nodes:
-        if node.type == "TEX_IMAGE" and node.image:
-            size = 1024 if node.image.colorspace_settings.name == "sRGB" else 512
-            if node.image.size[0] > size:
-                node.image.scale(size, size)
-                node.image.pack()
-    for o in new:
-        bpy.data.objects.remove(o)
-    return me
-
-
-def place(coll, me, name, pos, yaw=0.0, scale=1.0):
-    ob = bpy.data.objects.new(name, me)
-    ob.location = to_blender(pos)
-    ob.rotation_euler = (0, 0, yaw)
-    ob.scale = (scale, scale, scale)
-    coll.objects.link(ob)
-    return ob
+    return kit.tripo(os.path.join(HERE, "src", "tripo", name, "model.glb"), "prop_" + name, height, tris, mat_name, squash)
 
 
 def build_props(coll):

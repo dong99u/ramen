@@ -367,17 +367,27 @@ class MB:
         if colour is not None or tints:
             attr = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
             data = np.ones((len(verts), 4), dtype=np.float32)
+            tint = np.ones((len(verts), 3), dtype=np.float32)
+            if tints:
+                idx = np.fromiter(tints.keys(), dtype=np.int64)
+                tint[idx] = np.asarray(list(tints.values()), dtype=np.float32)
             if colour is not None:
                 pts = np.asarray(verts, dtype=np.float64)
                 nb = np.empty(len(verts) * 3, dtype=np.float32)
                 mesh.vertices.foreach_get("normal", nb)
                 nb = nb.reshape(-1, 3)
                 normals = np.stack([nb[:, 0], nb[:, 2], -nb[:, 1]], 1).astype(np.float64)
-                data[:, :3] = colour(pts, normals)
-            if tints:
-                idx = np.fromiter(tints.keys(), dtype=np.int64)
-                data[idx, :3] *= np.asarray(list(tints.values()), dtype=np.float32)
-            data[:, :3] = np.clip(data[:, :3], 0, 1)
+                if getattr(colour, "tinted", False):
+                    # A colour function marked `tinted` is handed each vertex's tint and answers the
+                    # finished colour, RGB or RGBA: paint that wears through to another colour, and
+                    # what a material reads from vertex alpha.
+                    out = np.asarray(colour(pts, normals, tint.astype(np.float64)))
+                    data[:, :out.shape[1]] = out
+                else:
+                    data[:, :3] = colour(pts, normals) * tint
+            else:
+                data[:, :3] = tint
+            data = np.clip(data, 0, 1)
             attr.data.foreach_set("color", data.ravel())
             mesh.color_attributes.active_color = attr
             mesh.color_attributes.render_color_index = 0
@@ -574,6 +584,57 @@ def collider(collection, name, lo, hi, yaw=0.0):
     return obj
 
 
+# ---------------------------------------------------------------- image-to-3D props
+
+def tripo(path, name, height, tris, mat_name, squash=(1, 1), colour=1024, data=512):
+    """The mesh of an image-to-3D model.glb, stood on the ground `height` tall, thinned to `tris`
+    triangles, its one material named for the contract and its pictures no larger than `colour`
+    (base colour) and `data` (normal, ORM) pixels a side."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    ob = next(o for o in new if o.type == "MESH")
+    me = ob.data
+    bpy.context.view_layer.update()
+    me.transform(ob.matrix_world)
+    me.transform(Matrix.Rotation(-math.pi / 2, 4, "Z"))
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    lo, hi = co.min(0), co.max(0)
+    s = height / (hi[2] - lo[2])
+    me.transform(Matrix.Diagonal((s * squash[0], s * squash[1], s, 1)) @ Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
+    ob.parent = None
+    ob.matrix_world = Matrix.Identity(4)
+    count = sum(len(p.vertices) - 2 for p in me.polygons)
+    if count > tris:
+        mod = ob.modifiers.new("d", "DECIMATE")
+        mod.ratio = tris / count
+        bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    me.name = name
+    mat = me.materials[0]
+    mat.name = mat_name
+    for node in mat.node_tree.nodes:
+        if node.type == "TEX_IMAGE" and node.image:
+            size = colour if node.image.colorspace_settings.name == "sRGB" else data
+            if node.image.size[0] > size:
+                node.image.scale(size, size)
+                node.image.pack()
+    for o in new:
+        bpy.data.objects.remove(o)
+    return me
+
+
+def place(coll, me, name, pos, yaw=0.0, scale=1.0):
+    ob = bpy.data.objects.new(name, me)
+    ob.location = to_blender(pos)
+    ob.rotation_euler = (0, 0, yaw)
+    ob.scale = (scale, scale, scale)
+    coll.objects.link(ob)
+    return ob
+
+
 # ---------------------------------------------------------------- glb
 
 def read_glb(path):
@@ -639,6 +700,24 @@ def contract_names(path, known):
     return doc
 
 
+def drop_unused_uvs(path):
+    """Takes TEXCOORD_0 off every primitive whose material shows no picture: the page's surfaces are
+    drawn from world position, so on a flat tinted material the UVs are bytes nobody reads."""
+    doc, rest = read_glb(path)
+
+    def pictured(material):
+        pbr = material.get("pbrMetallicRoughness", {})
+        return any(key in pbr for key in ("baseColorTexture", "metallicRoughnessTexture")) or any(key in material for key in ("normalTexture", "emissiveTexture", "occlusionTexture"))
+
+    dropped = 0
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            if "material" in prim and not pictured(doc["materials"][prim["material"]]) and prim["attributes"].pop("TEXCOORD_0", None) is not None:
+                dropped += 1
+    write_glb(path, doc, rest)
+    return dropped
+
+
 def pack_glb(path):
     """Stores NORMAL as normalised int8 and COLOR_0 as normalised uint8 (KHR_mesh_quantization)."""
     doc, rest = read_glb(path)
@@ -670,7 +749,20 @@ def pack_glb(path):
     widths = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
     counts = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
     kinds = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+    used = set()
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            used.update(prim["attributes"].values())
+            if "indices" in prim:
+                used.add(prim["indices"])
     for index, acc in enumerate(accessors):
+        if index not in used and "bufferView" in acc and not doc.get("animations") and not doc.get("skins"):
+            # An accessor nothing draws with (drop_unused_uvs): one float stands in for it.
+            acc.update(count=1, bufferView=add(np.zeros(counts[acc["type"]], kinds[acc["componentType"]]).tobytes()))
+            acc.pop("byteOffset", None)
+            acc.pop("min", None)
+            acc.pop("max", None)
+            continue
         view = views[acc["bufferView"]]
         if view.get("byteStride") not in (None, widths[acc["componentType"]] * counts[acc["type"]]):
             raise RuntimeError("interleaved accessor %d" % index)
