@@ -29,6 +29,9 @@
 // 금붕어 뜨기 runs on a fifth server: a desktop guest scoops a fish with the mouse and tears the
 // paper, the others see the crouch at the tub, the catch over the guest's head and the class board,
 // and the phone opens the booth by tapping the tub and scoops by touch.
+// 공원 comes right after the three walk in: one of them walks from the spawn out of the alley's far end, down the
+// side lane and through the passage onto the park's field, the park being read on the way; the pages that have
+// not read it do not draw them, and one who walks to the end of the lane sees them up the passage.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -39,6 +42,7 @@
 //   RAMEN_ONLY=fireworks     only 불꽃놀이: the countdown, the show, a firework each and the winner
 //   RAMEN_ONLY=goldfish      only 금붕어 뜨기: the tub, the scoop, the result and the class board
 //   RAMEN_ONLY=takoyaki      only 타코야키: buying, eating and feeding a friend in the line
+//   RAMEN_ONLY=park          only 공원: the walk from the spawn onto the field, and who sees whom there
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -2116,6 +2120,155 @@ async function takoyakiRound() {
   assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "타코야키: 콘솔 오류가 없어야 한다");
 }
 
+/**
+ * 공원. Past the alley's far end a side lane and a passage lead to the park, which a page reads only when
+ * its own guest comes near. A walks there from the spawn. B does not see A there until B's own page has the
+ * park: B walks to the end of the side lane, which is the alley's own model, and looks up the passage. C
+ * never leaves the spawn. A and B end where they began.
+ */
+async function parkWalk(a, b, c) {
+  const [fieldX, , fieldZ] = contract.world.park.spots.field;
+  const [, lane, passage] = contract.world.sideLane.walk;
+  const laneZ = (lane.minZ + lane.maxZ) / 2;
+  // The east side of the passage, clear of the car stop in the middle of the gate.
+  const passX = passage.maxX - 0.5;
+  const parkFiles = (page) =>
+    page.evaluate(() =>
+      performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname).filter((path) => /^\/models\/park(_low)?\.glb$/.test(path)),
+    );
+  const drawn = (page, id) => game(page, (guest) => window.__game.state.actors.find((actor) => actor.id === guest)?.shown, id);
+  const walk = (page, route) => game(page, (points) => window.__game.game.loco.walkTo(points), route);
+  const arrived = (page, x, z, what) =>
+    until(
+      page,
+      ([px, pz]) => {
+        const { pose, walking } = window.__game.state;
+        return !walking && Math.hypot(pose.x - px, pose.z - pz) < 0.3;
+      },
+      [x, z],
+      { timeout: 60000, what },
+    );
+  const home = new Map();
+  for (const page of [a, b, c]) {
+    home.set(page, (await state(page)).pose);
+    assert.deepEqual(
+      [(await state(page)).districts, await parkFiles(page)],
+      [{ park: "out" }, []],
+      `${page.label}: 처음 서는 곳에서는 공원을 읽지 않고, 청한 적도 없다`,
+    );
+  }
+
+  await walk(a, [
+    { x: 0.2, z: contract.world.alleyRun.maxZ - 1 },
+    { x: 0.2, z: laneZ },
+    { x: passX, z: laneZ },
+    { x: passX, z: contract.world.park.rect.minZ + 1.8 },
+    { x: fieldX, z: fieldZ },
+  ]);
+  const asked = await until(a, () => (window.__game.state.districts.park === "out" ? null : window.__game.state.pose), null, {
+    what: "A가 골목 끝에 가까이 가면 공원을 읽기 시작",
+  });
+  assert.ok(
+    asked.z > contract.world.spawnZ[1] && asked.z < contract.world.alleyRun.maxZ + 1,
+    `공원은 처음 서는 곳을 지나 골목 끝에서 청한다: z ${asked.z}`,
+  );
+  const read = await until(a, () => (window.__game.state.districts.park === "in" ? window.__game.state.pose : null), null, {
+    what: "A의 페이지에 공원이 들어옴",
+  });
+  assert.ok(read.z < contract.world.park.rect.minZ, `A가 샛길을 나서기 전에 공원이 서 있다: z ${read.z}`);
+  await arrived(a, fieldX, fieldZ, "A가 공원 한가운데까지 걸어감");
+  await until(a, ([x, z]) => Math.hypot(window.__game.state.me.x - x, window.__game.state.me.z - z) < 0.4, [fieldX, fieldZ], {
+    what: "방도 A를 공원 한가운데에 둔다",
+  });
+  assert.equal((await parkFiles(a)).length, 1, "공원 모델은 한 번 받는다");
+  assert.ok((await game(a, () => window.__game.stats().lights)).some((name) => name.startsWith("light_park_")), "공원의 등이 켜져 있다");
+  await settle(a);
+  await shot(a, "01-park-field-desktop");
+
+  // B and C are still at the spawn: their pages have no park, and A, who stands where they have no ground, is not drawn.
+  for (const page of [b, c]) {
+    await until(
+      page,
+      ([id, x, z]) => {
+        const actor = window.__game.state.actors.find((item) => item.id === id);
+        return actor && Math.hypot(actor.position[0] - x, actor.position[2] - z) < 0.5;
+      },
+      [a.guestId, fieldX, fieldZ],
+      { what: `${page.label}도 A가 공원에 있다는 것은 안다` },
+    );
+    assert.deepEqual(
+      [(await state(page)).districts, await parkFiles(page), await drawn(page, a.guestId)],
+      [{ park: "out" }, [], false],
+      `${page.label}: 공원을 읽지 않은 페이지는 공원에 선 손님을 그리지 않는다`,
+    );
+  }
+
+  await walk(b, [
+    { x: -0.4, z: contract.world.alleyRun.maxZ - 1 },
+    { x: -0.4, z: laneZ },
+    { x: passX, z: laneZ },
+  ]);
+  await arrived(b, passX, laneZ, "B가 옆길 끝까지 걸어감");
+  await until(b, () => window.__game.state.districts.park === "in", null, { what: "B의 페이지에도 공원이 들어옴" });
+  await game(b, () => window.__game.game.director.faceAlong(0));
+  await settle(b);
+  await until(
+    b,
+    (id) => window.__game.state.actors.find((actor) => actor.id === id)?.shown && window.__game.locate("body", id)?.onScreen,
+    a.guestId,
+    { what: "샛길 쪽을 보면 B의 화면에 공원에 선 A가 보인다" },
+  );
+  const open = await game(
+    b,
+    (id) => {
+      const live = window.__game.game;
+      const eye = window.__game.engine.camera.position;
+      const to = live.actors.get(id).headPosition(eye.clone()).sub(eye);
+      const length = to.length();
+      return live.world.physics.castRay(eye, to.normalize(), length) / length;
+    },
+    a.guestId,
+  );
+  assert.ok(open > 0.999, `B의 눈과 A 사이를 가로막는 벽이 없다: ${open}`);
+  await shot(b, "01-park-from-lane-desktop");
+  assert.deepEqual(
+    [(await state(c)).districts, await parkFiles(c), await drawn(c, a.guestId), await drawn(c, b.guestId)],
+    [{ park: "out" }, [], false, true],
+    "골목에 남은 C는 공원을 읽지 않았고, 옆길에 선 B는 보고 공원에 선 A는 보지 않는다",
+  );
+
+  // Back down the alley the park is taken out again, and the two stand where they stood.
+  for (const page of [a, b]) {
+    await teleport(page, home.get(page).x, 12);
+    await until(page, () => window.__game.state.districts.park === "out", null, { what: `${page.label}: 멀어지면 공원을 내려놓는다` });
+    await stand(page, home.get(page).x, home.get(page).z);
+    assert.deepEqual(
+      [(await state(page)).districts, (await parkFiles(page)).length],
+      [{ park: "out" }, 1],
+      `${page.label}: 처음 서던 곳에서는 다시 읽지 않는다`,
+    );
+  }
+  for (const page of [b, c]) await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.shown, a.guestId, { what: "골목으로 돌아온 A는 다시 보인다" });
+  pass("공원: 처음 서는 곳에서는 청하지 않던 공원을 골목 끝에서 읽고, A는 옆길과 샛길로 공원 한가운데까지 걸어가며, 공원을 읽지 않은 페이지는 A를 그리지 않고, 옆길 끝에 선 B는 샛길 너머로 A를 봄");
+}
+
+/** 공원 in a cart of its own, for RAMEN_ONLY=park. */
+async function parkRound() {
+  const base = await startServer(RULES).address();
+  assert.ok(base, "공원 서버 주소를 읽지 못했다");
+  const address = `${base}/?room=park-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (공원)", desktop, { address });
+  await enter(a, "동규", "a", 0);
+  const b = await openGuest("데스크톱 B (공원)", desktop, { address });
+  await enter(b, "하루", "b", 1);
+  const c = await openGuest("휴대폰 C (공원)", phone, { address });
+  await enter(c, "민지", "d", 2);
+  await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
+  await parkWalk(a, b, c);
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "공원: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "공원: 콘솔 오류가 없어야 한다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -2124,13 +2277,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -2184,6 +2337,9 @@ try {
   await shot(a, "01-alley-desktop");
   await shot(c, "01-alley-phone");
   pass("세 브라우저가 같은 방에 입장");
+
+  // 1a. 공원: A walks from the spawn onto the field, and B sees A there from the end of the side lane.
+  await parkWalk(a, b, c);
 
   // 1b. 공개 골목. Without an invite there is nothing to pick: the start card says how many guests are in
   // the public alley, and a bare address and a link to what was 2호점 or 3호점 all lead into it.

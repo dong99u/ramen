@@ -21,6 +21,9 @@
 //                                      desktop high and phone low, with draw calls and triangles; festival-desktop-high or festival-phone-low for one)
 //   node scripts/shots.mjs shooting   (the 사격 stall from the street, a round over the shoulder with the mouse or a finger, a prize going over,
 //                                      the result, and on desktop what another guest sees; shooting-desktop-high or shooting-phone-low for one)
+//   node scripts/shots.mjs park       (공원 under rain and under snow, desktop high and phone low: the alley's far end turned round to, the
+//                                      side lane, the passage, the gate, the field from its middle and from each corner, with draw calls and
+//                                      triangles beside the alley's own; park-desktop-high-rain, park-phone-low-snow, ... for one)
 //
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
 //   node scripts/shots.mjs around-rain around-snow   (one sky)
@@ -1782,6 +1785,53 @@ async function festival(device, options, tier) {
 }
 
 /**
+ * 공원: the way out of the alley and the park it leads to, as a guest who walks
+ * there sees them (shared/contract.json world.park), with the draw calls and
+ * triangles of every frame beside the alley's own from the spawn. Each view is
+ * [shot, where the guest stands (x, z), the bearing the camera looks along].
+ */
+const PARK_VIEWS = [
+  ["02-far-end", 0.3, 22.0, 0],
+  ["03-side-lane", 1.0, 27.9, Math.PI / 2],
+  ["04-passage", 8.8, 29.6, 0],
+  ["05-gate", 8.2, 37.4, 0.1],
+  ["06-field-north", 8.9, 49.5, 0],
+  ["07-field-east", 8.9, 49.5, Math.PI / 2],
+  ["08-field-south", 8.9, 49.5, Math.PI],
+  ["09-field-west", 8.9, 49.5, -Math.PI / 2],
+  ["10-corner-sw", -4.4, 39.8, 0.94],
+  ["11-corner-se", 22.6, 39.9, -0.96],
+  ["12-corner-ne", 21.6, 64.5, -2.44],
+  ["13-corner-nw", -5.0, 64.4, 2.39],
+];
+
+async function park(device, options, tier, sky) {
+  const tag = `park-${device}-${tier}-${sky}`;
+  const page = await open(tag, options, `room=${roomCode()}&quality=${tier}&weather=${sky}`);
+  await enter(page, "동규", "b", 1);
+  await start(page);
+  await settle(page);
+  await sleep(1500);
+  const report = async (name) => {
+    const stats = await page.evaluate(() => window.__game.stats());
+    console.log(`INFO ${tag} ${name}: ${stats.tier} calls ${stats.calls} tris ${stats.triangles} park ${await page.evaluate(() => window.__game.state.districts.park)}`);
+  };
+  // The alley's own numbers, from where a guest first stands, before the park is read.
+  await shot(page, "01-alley-from-spawn");
+  await report("01-alley-from-spawn");
+  for (const [name, x, z, bearing] of PARK_VIEWS) {
+    await place(page, x, z, bearing);
+    if (z > 24) await until(page, () => window.__game.state.districts.park === "in", null, { what: "공원 읽기" });
+    await sleep(500);
+    await aimCamera(page, bearing);
+    await sleep(1500);
+    await shot(page, name);
+    await report(name);
+  }
+  await page.context().close();
+}
+
+/**
  * 사격: the stall from the street, a round on it, and the round as another
  * guest at the cart sees it. The shooter steps up and opens the place the way
  * E does (`fest:shooting`), aims with the mouse or by dragging a finger, and
@@ -2181,6 +2231,10 @@ try {
   for (const run of runs.includes("festival") ? ["festival-desktop-high", "festival-phone-low"] : runs) {
     const [, device, tier] = run.match(/^festival-(desktop|phone)-(low|medium|high)$/) ?? [];
     if (device) await festival(device, device === "phone" ? PHONE : DESKTOP, tier);
+  }
+  for (const run of runs.includes("park") ? ["park-desktop-high-rain", "park-desktop-high-snow", "park-phone-low-rain", "park-phone-low-snow"] : runs) {
+    const [, device, tier, sky] = run.match(/^park-(desktop|phone)-(low|medium|high)-(rain|snow)$/) ?? [];
+    if (device) await park(device, device === "phone" ? PHONE : DESKTOP, tier, sky);
   }
   for (const run of runs.includes("shooting") ? ["shooting-desktop-high", "shooting-phone-low"] : runs) {
     const [, device, tier] = run.match(/^shooting-(desktop|phone)-(low|medium|high)$/) ?? [];
