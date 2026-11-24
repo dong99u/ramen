@@ -80,9 +80,54 @@
       23
     ],
     "greetRadius": 5.5,
+    "sideLane": {
+      "walk": [
+        {
+          "minX": -2.6,
+          "maxX": 2.6,
+          "minZ": 25.0,
+          "maxZ": 29.4
+        },
+        {
+          "minX": -2.6,
+          "maxX": 10.1,
+          "minZ": 26.4,
+          "maxZ": 29.4
+        },
+        {
+          "minX": 7.5,
+          "maxX": 10.1,
+          "minZ": 28.0,
+          "maxZ": 36.6
+        }
+      ],
+      "note": "Where the alley goes on past its far end, all of it in alley.glb: the run opens onto a side lane 3 m wide that turns toward +X along the back of the last house, and a passage 2.6 m wide leaves the lane's far side between two houses and comes out at the park's edge (z 35). The three rects overlap each other, the run and the park's walk. The two houses stand whole between the lane and the park, so nothing of a district shows from the alley run."
+    },
+    "districts": [
+      {
+        "name": "park",
+        "model": "park",
+        "bounds": {
+          "minX": -6.6,
+          "maxX": 24.4,
+          "minZ": 26.5,
+          "maxZ": 66.0
+        },
+        "walk": [
+          {
+            "minX": -5.8,
+            "maxX": 23.6,
+            "minZ": 35.8,
+            "maxZ": 65.2
+          }
+        ],
+        "near": 3
+      }
+    ],
     "notes": {
       "cartBody": "A walk collider only. The real cart front panel is at z of about 0.47 and the counter overhangs it by 0.28 m, so seated guests' knees go under the counter. Do not model a solid front at maxZ.",
-      "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js."
+      "ownerLaneZ": "owner_idle sits on this line, and every owner clip that touches the counter is authored from it: idle and wipe rest his palms on the counter's inner edge with the fingertips at most 0.71 m ahead of his root (z 0.41), short of a bowl's foot, and serve sets the bowl down 0.80 m ahead (bowlZ). He moves along the counter to ownerRestX in src/present/tables.js.",
+      "districts": "The places of the wider map that are read only when a guest comes near, one entry each. `model` names the entry of `models` the place is drawn from. `bounds` is the ground the place is seen from: its own, and any lane that leads only to it. The page reads the model when its own guest's body is within `near` metres of `bounds` and takes it out again some metres further off (shared/street.js). `walk` is the place's part of the walkable outline, which holds whether the model is in or out: the page and the room build one outline from the pocket, the alley run, the 사격 bay, the side lane and every district's `walk`."
     },
     "play": {
       "note": "Where the play round puts things, in world coordinates (metres). `yaw` is the rotation about +Y the game gives a root: 0 faces +Z and positive turns toward +X, the same yaw as the walking pose. Every stand, approach, pet and build point clears the col_ boxes by the avatar radius (0.27 m) and can be walked to from the spawn; tools/blender/props/verify.py checks that, and that each surface is where this says, against alley.glb, yatai.glb and festival.glb.",
