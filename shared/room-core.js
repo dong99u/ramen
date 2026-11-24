@@ -2,12 +2,17 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
-import { laid, lapsed, things, whyNotMove } from "./loose.js";
+import { advance as advanceGame, leave as leaveGame, running, seen as gameSeen } from "./game.js";
+import { kankeri } from "./kankeri.js";
+import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { STREET } from "./street.js";
 import { advance, can, freshVisit } from "./visit.js";
 
 const { world } = contract;
+
+/** 놀이터 놀이: the games of the park's field, by kind (shared/game.js). */
+const games = { kankeri };
 
 export const defaultRules = Object.freeze({
   // Six on the stools, a full line behind them and a few more walking up or looking on.
@@ -59,6 +64,12 @@ export const defaultRules = Object.freeze({
   heckleHushMs: 30000,
   goldfishRestMs: 3000,
   shootRestMs: 3000,
+  // 놀이터 놀이 (shared/game.js) and 깡통차기 (shared/kankeri.js).
+  gatherMs: 20000,
+  gameOverMs: 8000,
+  kankeriCountMs: 10000,
+  kankeriRecountMs: 5000,
+  kankeriRoundMs: 180000,
   sky: null,
 });
 
@@ -287,6 +298,8 @@ export function createRoom({
     voices: new Map(),
     // 굴러다니는 것: where each loose thing lies, and the guest who is moving it (shared/loose.js).
     loose: Object.fromEntries(Object.keys(things).map((id) => [id, laid(id)])),
+    // 놀이터 놀이: the game the guests are gathering for or playing, or null (shared/game.js).
+    game: null,
     alley: null,
     now: 0,
     rev: 0,
@@ -435,6 +448,11 @@ const emit = (events, kind, id, t, detail) =>
 const refuse = (events, room, id, action, reason, detail) =>
   emit(events, "refused", id, room.now, { only: id, action, reason, ...detail });
 
+/** What a game's session says happened (shared/game.js `news`) is told to everyone in the room. */
+function tellGame(events, room, told) {
+  for (const { kind, id, ...detail } of told) emit(events, kind, id, room.now, detail);
+}
+
 const order = (guest) => ({ dish: guest.visit.dish, stool: guest.stool });
 
 /** Puts what the play kinds keep on a guest back to where it starts, for the lives that are over. */
@@ -534,6 +552,8 @@ function clearBowl(room, stool, events, id, by) {
 
 function sitDown(room, guest, stool, events, detail) {
   seat(room, guest, stool);
+  // A guest who sits at the cart is out of the game on the field.
+  tellGame(events, room, leaveGame(room, guest.id, games));
   emit(events, "sat", guest.id, room.now, { stool, ...detail });
   if (room.left[stool]) clearBowl(room, stool, events, guest.id, "sit");
 }
@@ -1052,17 +1072,23 @@ const handlers = {
     keepVoice(room, guest);
     emit(events, "left", guest.id, room.now, { stool, name: guest.name });
     unask(room, guest.id, "left", events);
+    tellGame(events, room, leaveGame(room, guest.id, games));
     touch(room);
   },
 
   move(room, input, events) {
     const guest = room.guests.get(input.id);
     if (!guest || guest.stool !== null) return;
+    const asked = inLine(room, guest, clampToWalk(input.x, input.z));
+    // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts, a caught guest in the pen).
+    const spot = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
+    const held = spot !== asked;
     const next = {
-      ...inLine(room, guest, clampToWalk(input.x, input.z)),
+      x: spot.x,
+      z: spot.z,
       yaw: input.yaw,
-      moving: input.moving,
-      running: input.moving && input.run === true,
+      moving: input.moving && !held,
+      running: input.moving && input.run === true && !held,
       // A page from before the jump never says, and its guest stays on the ground.
       floor: input.floor ?? 0,
     };
@@ -1086,7 +1112,7 @@ const handlers = {
    * until it lies still (`rest`). What could not be is not taken and nobody is
    * told: the page sees in the next snapshot that the room has it otherwise.
    */
-  loose(room, input) {
+  loose(room, input, events) {
     const guest = room.guests.get(input.id);
     const thing = Object.hasOwn(room.loose, input.thing) ? room.loose[input.thing] : null;
     if (!guest || !thing) return;
@@ -1098,6 +1124,11 @@ const handlers = {
       t: room.now,
     });
     touch(room);
+    // 놀이터 놀이: the game on the field judges what moving it meant (a kick of the can).
+    if (room.game) tellGame(events, room, games[room.game.kind].moved(room, room.game, input.thing, guest));
+    // A thing with a home never lies anywhere else: come to rest, it is stood back there.
+    if (input.rest && KINDS[things[input.thing].kind].home && !isHome(input.thing, room.loose[input.thing]))
+      putBack(room.loose, input.thing, room.now);
   },
 
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */
@@ -1389,10 +1420,12 @@ function lapse(room, events) {
 
 /** A loose thing whose mover left the cart, or has said nothing for too long, is nobody's and stays where it lies. */
 function letGo(room) {
-  for (const thing of Object.values(room.loose)) {
+  for (const [id, thing] of Object.entries(room.loose)) {
     if (thing.owner === null) continue;
     if (room.guests.has(thing.owner) && !lapsed(thing, room.now)) continue;
     thing.owner = null;
+    // One with a home goes back to it.
+    if (KINDS[things[id].kind].home) putBack(room.loose, id, room.now);
     touch(room);
   }
 }
@@ -1528,6 +1561,7 @@ export function reduce(room, input, now) {
   lapse(room, events);
   letGo(room);
   lapseAsks(room, events);
+  tellGame(events, room, advanceGame(room, games));
   // Stools that are open already go to the line before anyone is stood up for it.
   call(room, events);
   nudge(room, events);
@@ -1553,9 +1587,9 @@ const looseSeen = (room) =>
   Object.fromEntries(
     Object.entries(room.loose)
       .filter(([, thing]) => thing.owner !== null || thing.t !== 0)
-      .map(([id, { at, rot, owner, t }]) => [
+      .map(([id, { at, rot, owner, t, back }]) => [
         id,
-        { at: at.map(round), rot: rot.map(round), t: round(t), ...(owner ? { owner } : null) },
+        { at: at.map(round), rot: rot.map(round), t: round(t), ...(owner ? { owner } : null), ...(back ? { back } : null) },
       ]),
   );
 
@@ -1605,6 +1639,8 @@ export function snapshot(room) {
     ...keptOn(room, room, ofRoom, true),
     // Until a guest kicks one, the loose things are sent as nothing at all.
     ...(Object.keys(loose).length > 0 ? { loose } : null),
+    // 놀이터 놀이: the game on the field, while there is one.
+    ...(room.game ? { game: gameSeen(room.game) } : null),
     ...(weather === "rain" ? null : { weather }),
     serverTime: room.now,
   };

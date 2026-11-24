@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KINDS, LOOSE, laid, lapsed, looseIn, things, whyNotMove } from "../shared/loose.js";
+import { KICK_CAN, KINDS, LOOSE, isHome, laid, lapsed, looseIn, putBack, things, whyNotMove } from "../shared/loose.js";
 import { inputFor, limits, parseClientMessage, tickHz, toClient, toServer } from "../shared/protocol.js";
 import { createRoom, reduce, snapshot } from "../shared/room-core.js";
 import { onStreet } from "../shared/street.js";
@@ -13,8 +13,8 @@ const nudged = (id, dx = 0.1, dz = 0) => [things[id].at[0] + dx, things[id].at[1
 const ask = (thing, detail, id = "can_0") => whyNotMove(id, thing, { by: "aaaaaaaaaa", pose: beside, now: NOW, ...detail });
 
 test("빈 캔 다섯 개가 골목 안, 땅 위에 옆으로 누워 있다", () => {
-  assert.deepEqual(Object.keys(things), ["can_0", "can_1", "can_2", "can_3", "can_4"]);
-  for (const [id, thing] of Object.entries(things)) {
+  assert.deepEqual(Object.keys(things), ["can_0", "can_1", "can_2", "can_3", "can_4", KICK_CAN]);
+  for (const [id, thing] of Object.entries(things).filter(([, thing]) => thing.kind === "can")) {
     assert.equal(thing.kind, "can");
     assert.ok(onStreet(thing.at[0], thing.at[2]), `${id}은 골목 안에 있다`);
     assert.equal(thing.at[1], KINDS.can.radius, "옆으로 누운 캔의 가운데 높이");

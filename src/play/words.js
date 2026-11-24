@@ -54,6 +54,18 @@ export const PLAY_REFUSAL = {
   late: "이미 늦었어요.",
   noRound: "먼저 시작해 주세요.",
   empty: "다 썼어요.",
+  playing: ({ of }) => (of === "them" ? "그 손님은 놀이 중이에요. 끝나면 청해 주세요." : "놀이 중에는 청할 수 없어요."),
+  // 깡통차기 (shared/kankeri.js).
+  running: "지금은 한 판이 벌어지고 있어요. 끝나면 다시 열 수 있어요.",
+  joined: "이미 꼈어요. 곧 시작해요.",
+  alone: "친구가 한 명은 껴야 시작해요.",
+  crowded: "열 명이 다 찼어요.",
+  noHunt: "지금은 술래가 찾는 때가 아니에요.",
+  notIt: "술래만 할 수 있어요.",
+  found: "이미 부른 친구예요. 깡통을 밟으세요.",
+  caught: "이미 잡힌 친구예요.",
+  outside: "놀이에 끼지 않은 손님이에요.",
+  nobody: "먼저 숨은 친구를 찾아 주세요.",
 };
 
 /** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
@@ -107,6 +119,14 @@ export const KIND_REFUSAL = {
   goldfish: { tooSoon: ({ wait }) => `새 뜰채를 꺼내는 중이에요. ${secondsOf(wait)}초 뒤에 다시 떠 주세요.` },
   cork: { noRound: "사격 판 앞에서 시작해 주세요.", empty: "코르크를 다 쐈어요." },
   takoyaki_share: { hold: { me: "타코야키를 들고 있어야 나눠 줄 수 있어요." } },
+  kankeri: {
+    pose: { me: "일어서서 공원 운동장의 원으로 가 주세요." },
+    phase: { me: "일어서서 공원 운동장의 원으로 가 주세요." },
+    far: "운동장 한가운데 원으로 가 주세요.",
+    queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
+  },
+  kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
+  kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
 };
 
 /** What a guest has in the hand, as a full hand's sentence names it (`held` of the refusal; absent, the can). */

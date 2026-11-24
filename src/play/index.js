@@ -47,6 +47,11 @@
 //   ask          a kind that needs consent: what the prompt says is asked for
 //   seconds      a kind of two: how long their clip has both bodies, during
 //                which neither starts a bite (pick.js `biteWaits`)
+//   game         a "guest" kind of a game on the field: while this guest plays
+//                in one that runs, the prompt and the wheel over another guest
+//                offer nothing else
+//   reach        a "guest" kind that is offered from farther off than the
+//                others: metres to the guest (찾았다, across the field)
 //   handy        an emote that is also a key of the help box while the
 //                guest is on their feet: what to do with the thing in hand
 //   key          offer "tool" (a button that is always on screen, the
@@ -78,13 +83,15 @@ import takoyaki from "./takoyaki/index.js";
 import goldfish from "./goldfish.js";
 import shooting from "./shooting.js";
 import jump from "./jump.js";
+import kankeri from "./kankeri.js";
+import { playing } from "../../shared/game.js";
 import { PLACES as FESTIVAL, festAct, placeOff } from "../festival/places.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
 
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
 export const kinds = Object.freeze(
   Object.fromEntries(
-    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...shooting, ...takoyaki, jump].map((kind) => [
+    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...shooting, ...takoyaki, jump, ...kankeri].map((kind) => [
       kind.kind,
       kind,
     ]),
@@ -99,8 +106,10 @@ export const kinds = Object.freeze(
  * dimmed, so the wheel does not jump about; pressing it says why.
  */
 export function offers(offer, view, target = null) {
+  // 놀이터 놀이: a guest in a game that runs has the game's own key over the others, and no 하이파이브 beside it.
+  const inGame = offer === "guest" && playing(view.cart?.game, view.me?.id);
   return Object.values(kinds)
-    .filter((kind) => kind.offer === offer && (kind.shown?.(view, target) ?? true))
+    .filter((kind) => kind.offer === offer && (!inGame || kind.game) && (kind.shown?.(view, target) ?? true))
     .map((kind) => ({
       kind: kind.kind,
       label: kind.label,
@@ -109,6 +118,7 @@ export function offers(offer, view, target = null) {
       picks: kind.picks ?? null,
       ...(kind.key ? { key: kind.key } : {}),
       ...(kind.lead ? { lead: true } : {}),
+      ...(kind.reach ? { reach: kind.reach } : {}),
     }));
 }
 

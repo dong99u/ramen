@@ -125,7 +125,8 @@ export function interactables({ view, stools = [], wait = null, guests = [] }) {
       name: guest.name,
       anchor: at,
       from: { x: at[0], z: at[2] },
-      reach: REACH.guest,
+      // A kind of a game is offered from as far as the game lets it be done (찾았다, across the field).
+      reach: first.reach ?? REACH.guest,
       cone: true,
       verbs: [{ key: USE_KEY, label: first.label, kind: first.kind, off: Boolean(first.off), picks: first.picks }],
       more: choices.length > 1,

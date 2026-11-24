@@ -1203,6 +1203,95 @@ button.said:hover,
   pointer-events: none;
   z-index: 5;
 }
+/* 놀이터 놀이: the 술래's shut eyes, and the banner of a game that is on */
+#dark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: #04050a;
+  pointer-events: none;
+  z-index: 2;
+}
+#dark[hidden] {
+  display: none;
+}
+#dark-count {
+  font-size: clamp(96px, 26vmin, 220px);
+  font-weight: 800;
+  line-height: 1;
+  color: rgba(255, 244, 228, 0.94);
+  font-variant-numeric: tabular-nums;
+}
+#dark-line {
+  font-size: 16px;
+  color: rgba(255, 244, 228, 0.72);
+  word-break: keep-all;
+  text-align: center;
+  padding: 0 24px;
+}
+#playground {
+  position: absolute;
+  left: 50%;
+  top: calc(112px + var(--safe-t));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px 9px;
+  border-radius: 14px;
+  background: rgba(13, 15, 24, 0.86);
+  border: 1px solid var(--panel-line);
+  pointer-events: none;
+  z-index: 3;
+}
+#playground[hidden] {
+  display: none;
+}
+#playground-title {
+  grid-column: 1;
+  font-size: 15px;
+  word-break: keep-all;
+}
+#playground-detail {
+  grid-column: 1;
+  font-size: 12.5px;
+  color: rgba(255, 244, 228, 0.72);
+  word-break: keep-all;
+}
+#playground-time {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 2ch;
+  text-align: right;
+  font-size: 24px;
+  font-weight: 800;
+  color: #ffb267;
+  font-variant-numeric: tabular-nums;
+}
+#playground-time:empty {
+  display: none;
+}
+/* on a phone the top of the screen is the help box's and the toast's: the banner sits over the stick */
+@media (max-width: 720px) {
+  #playground {
+    top: auto;
+    bottom: calc(196px + var(--safe-b));
+  }
+}
+#playground.result {
+  padding: 12px 20px 13px;
+  border-color: rgba(255, 178, 103, 0.6);
+}
+#playground.result #playground-title {
+  font-size: 19px;
+  color: #ffb267;
+}
 #count {
   font-size: clamp(88px, 22vmin, 200px);
   font-weight: 800;

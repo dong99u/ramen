@@ -1,0 +1,398 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { GAME, playing, running } from "../shared/game.js";
+import { KANKERI, penSpot, roleIn } from "../shared/kankeri.js";
+import { KICK_CAN, KINDS, LOOSE, looseIn, things } from "../shared/loose.js";
+import { parseClientMessage, sendable, toClient, toServer } from "../shared/protocol.js";
+import { plays } from "../shared/play.js";
+import { createRoom, defaultRules, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
+import { onStreet } from "../shared/street.js";
+
+const { world } = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
+const look = { body: "a", scarf: "#c0563f" };
+const { circle, pen, post } = KANKERI;
+const upright = [0, 0, 0, 1];
+const canY = KINDS.kick.half;
+/** A place on the field, (dx, dz) metres from the middle of the circle. */
+const off = (dx, dz) => [circle.x + dx, circle.z + dz];
+const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** The park's field with guests standing where `spots` says, { id: [x, z] }, and what their pages send. */
+function field(spots = {}, rules = {}) {
+  const room = createRoom({ code: "field", rules });
+  const log = [];
+  let now = 60_000;
+  const feed = (input, wait = 0) => {
+    const events = reduce(room, input, (now += wait));
+    log.push(...events);
+    return events;
+  };
+  const kit = {
+    room,
+    log,
+    get now() {
+      return now;
+    },
+    get view() {
+      return snapshot(room);
+    },
+    get game() {
+      return snapshot(room).game ?? null;
+    },
+    guest: (id) => snapshot(room).guests.find((guest) => guest.id === id),
+    can: () => looseIn(snapshot(room), KICK_CAN),
+    join(id, [x, z]) {
+      feed({ type: "join", id, name: id, look, at: { x, z, yaw: 0 } });
+    },
+    walk: (id, [x, z], wait = 100) => feed({ type: "move", id, x, z, yaw: 0, moving: false }, wait),
+    leave: (id) => feed({ type: "leave", id }),
+    wait: (ms) => feed({ type: "tick" }, ms),
+    /** A play of the table, as the page's message would arrive; the events it made. */
+    play(id, kind, target) {
+      const parsed = parseClientMessage(JSON.stringify(toServer.play(kind, target ? { target } : undefined)));
+      assert.equal(parsed.ok, true, parsed.code);
+      return feed({ type: "play", id, ...parsed.msg }, 600);
+    },
+    /** The page of guest `by` says the can is at (dx, dz) from the middle of the circle. */
+    roll(by, [dx, dz], { rest = false, wait = 80 } = {}) {
+      const at = [circle.x + dx, canY, circle.z + dz];
+      return feed({ type: "loose", id: by, thing: KICK_CAN, at, rot: upright, ...(rest ? { rest: true } : {}) }, wait);
+    },
+    told: (what) => log.filter((event) => event.kind === "game" && event.what === what),
+    refusal: (events) => events.find((event) => event.kind === "refused")?.reason ?? null,
+    /** Three at the circle open a game and it begins: { it, hiders } once the 술래 has counted. */
+    hunt(ids = ["haruharu", "minamina", "dongdong"]) {
+      for (const id of ids) kit.play(id, "kankeri");
+      kit.wait(room.rules.gatherMs);
+      const { it } = kit.game;
+      const hiders = ids.filter((id) => id !== it);
+      hiders.forEach((id, n) => kit.walk(id, off(4 + n, -3)));
+      kit.wait(room.rules.kankeriCountMs);
+      assert.equal(kit.game.phase, "hunting");
+      return { it, hiders };
+    },
+    /** The 술래 calls a hider out and gets a foot on the can. */
+    catch(it, id) {
+      kit.walk(it, off(2, -3));
+      kit.play(it, "kankeri_find", id);
+      kit.walk(it, off(0, -0.6));
+      return kit.play(it, "kankeri_step");
+    },
+  };
+  for (const [id, spot] of Object.entries(spots)) kit.join(id, spot);
+  return kit;
+}
+
+const three = { haruharu: off(1, 0.5), minamina: off(-1, 0.5), dongdong: off(0, -1) };
+
+test("깡통과 원: 깡통은 운동장 한가운데 원 안에 서 있고, 우리는 원 옆 운동장 위에 있다", () => {
+  const { field: ground, spots } = world.park;
+  assert.deepEqual([circle.x, circle.z], [spots.field[0], spots.field[2]]);
+  assert.deepEqual(things[KICK_CAN], { kind: "kick", at: [circle.x, canY, circle.z], rot: upright });
+  assert.ok(KINDS.kick.radius > KINDS.can.radius * 1.5, "음료 캔보다 크다");
+  for (const [x, z] of [[pen.minX, pen.minZ], [pen.maxX, pen.maxZ], [circle.x - circle.radius, circle.z], [circle.x + circle.radius, circle.z]])
+    assert.ok(x > ground.minX && x < ground.maxX && z > ground.minZ && z < ground.maxZ && onStreet(x, z));
+  assert.ok(far(post, circle) < KANKERI.stepReach && far(post, circle) > KINDS.kick.radius + 0.3, "술래는 깡통 곁에 서서 센다");
+  const spots9 = Array.from({ length: GAME.max - 1 }, (_, n) => penSpot(n));
+  for (const [n, spot] of spots9.entries()) {
+    assert.ok(spot.x > pen.minX && spot.x < pen.maxX && spot.z > pen.minZ && spot.z < pen.maxZ, `우리의 ${n}번째 자리`);
+    assert.ok(spots9.every((other) => other === spot || far(other, spot) > 0.4), "서로 겹치지 않는다");
+  }
+  assert.ok(sendable(plays).includes("kankeri"), "방이 받는 놀이로 인사에 실린다");
+});
+
+test("모으기: 한 손님이 원에서 열면 방의 모두가 듣고, 원에 온 손님은 끼고, 멀리 선 손님은 못 낀다", () => {
+  const park = field({ ...three, awayaway: off(6, 6) });
+  assert.equal(park.game, null);
+  const opened = park.play("haruharu", "kankeri");
+  assert.deepEqual(opened, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "gather", until: park.now + defaultRules.gatherMs }]);
+  assert.equal("only" in opened[0], false, "방의 모두에게 간다");
+  assert.deepEqual(park.game, { kind: "kankeri", phase: "gathering", players: ["haruharu"], by: "haruharu", until: park.now + 20_000 });
+  assert.equal(running(park.game), false);
+  assert.equal(park.refusal(park.play("awayaway", "kankeri")), "far");
+  assert.deepEqual(park.play("minamina", "kankeri").map((event) => [event.what, event.id, event.count]), [["join", "minamina", 2]]);
+  assert.equal(park.refusal(park.play("minamina", "kankeri")), "joined", "이미 낀 손님");
+  assert.deepEqual(park.game.players, ["haruharu", "minamina"]);
+  assert.equal(roleIn(park.game, "minamina"), "player");
+});
+
+test("모으기: 20초가 지나도 혼자면 없던 일이 되고, 누구든 다시 열 수 있다", () => {
+  const park = field(three);
+  park.play("haruharu", "kankeri");
+  assert.equal(park.refusal(park.play("haruharu", "kankeri")), "alone", "혼자서는 시작하지 못한다");
+  park.wait(defaultRules.gatherMs - 800);
+  assert.equal(park.game.phase, "gathering");
+  const ended = park.wait(200);
+  assert.deepEqual(ended, [{ kind: "game", id: null, t: park.now, game: "kankeri", what: "off", why: "few", players: ["haruharu"], begun: false }]);
+  assert.equal(park.game, null);
+  assert.equal("game" in park.view, false, "놀이가 없으면 스냅숏에 한 글자도 싣지 않는다");
+  assert.equal(park.play("minamina", "kankeri")[0].what, "gather");
+});
+
+test("모으기: 모으던 손님이 나가면 다음 손님이 이어받고, 마지막 손님이 나가면 끝난다", () => {
+  const park = field(three);
+  park.play("haruharu", "kankeri");
+  park.play("minamina", "kankeri");
+  park.leave("haruharu");
+  assert.deepEqual([park.game.players, park.game.by], [["minamina"], "minamina"]);
+  park.leave("minamina");
+  assert.equal(park.game, null);
+  assert.equal(park.told("off").at(-1).why, "few");
+});
+
+test("시작: 둘 이상이 모이면 방이 그중 하나를 술래로 뽑고, 술래는 깡통 곁에서 열을 세는 동안 움직이지 못한다", () => {
+  const park = field({ ...three, watcher1: off(5, 5) });
+  for (const id of ["haruharu", "minamina", "dongdong"]) park.play(id, "kankeri");
+  const begun = park.wait(defaultRules.gatherMs);
+  const { it, until } = park.game;
+  assert.ok(["haruharu", "minamina", "dongdong"].includes(it), "술래는 낀 손님 가운데 하나다");
+  assert.deepEqual(begun, [{ kind: "game", id: it, t: park.now, game: "kankeri", what: "start", it, players: ["haruharu", "minamina", "dongdong"], until }]);
+  assert.equal(until, park.now + defaultRules.kankeriCountMs, "모두가 세는 시간을 본다");
+  assert.deepEqual([park.game.phase, roleIn(park.game, it), running(park.game)], ["counting", "it", true]);
+  assert.deepEqual([park.guest(it).x, park.guest(it).z], [post.x, post.z]);
+  park.walk(it, off(5, 0));
+  assert.deepEqual([park.guest(it).x, park.guest(it).z, park.guest(it).moving], [post.x, post.z, false], "눈을 감은 술래의 발은 떨어지지 않는다");
+  const hider = ["haruharu", "minamina", "dongdong"].find((id) => id !== it);
+  park.walk(hider, off(6, -4));
+  assert.deepEqual([park.guest(hider).x, park.guest(hider).z], off(6, -4), "나머지는 달아난다");
+  park.wait(defaultRules.kankeriCountMs - 300);
+  assert.equal(park.game.phase, "counting");
+  const hunt = park.wait(300);
+  assert.deepEqual(hunt.map((event) => [event.what, event.id, event.endsAt]), [["hunt", it, park.now + defaultRules.kankeriRoundMs]]);
+  assert.deepEqual([park.game.phase, park.game.endsAt, "until" in park.game], ["hunting", park.now + 180_000, false]);
+  park.walk(it, off(3, 0));
+  assert.deepEqual([park.guest(it).x, park.guest(it).z], off(3, 0), "다 세면 술래가 찾으러 간다");
+  assert.equal(roleIn(park.game, "watcher1"), null, "끼지 않은 손님은 놀이 밖이다");
+});
+
+test("시작: 연 손님은 누가 끼고 나면 같은 키로 바로 시작한다", () => {
+  const park = field(three);
+  park.play("haruharu", "kankeri");
+  park.play("minamina", "kankeri");
+  const begun = park.play("haruharu", "kankeri");
+  assert.deepEqual(begun.map((event) => event.what), ["start"]);
+  assert.equal(park.game.phase, "counting");
+  assert.equal(park.refusal(park.play("dongdong", "kankeri")), "running", "시작한 판에는 끼지 못한다");
+});
+
+test("찾았다: 술래가 8 m 안의 손님을 부르는 것만으로는 잡히지 않고, 술래가 먼저 깡통을 밟아야 잡혀 우리에 선다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  const [first, second] = hiders;
+  assert.equal(park.refusal(park.play(first, "kankeri_find", second)), "notIt", "술래만 부른다");
+  park.walk(first, off(7, 6));
+  park.walk(it, off(0, -2));
+  assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "far", "8 m 밖");
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "far", "깡통에서 멀다");
+  park.walk(it, off(1, 1));
+  assert.deepEqual(park.play(it, "kankeri_find", first).map((event) => [event.what, event.id, event.to]), [["found", it, first]]);
+  assert.deepEqual([park.game.phase, park.game.found, park.game.caught], ["racing", [first], []]);
+  assert.equal(roleIn(park.game, first), "found");
+  assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "found", "두 번 부르지 않는다");
+  park.walk(first, off(6, 5));
+  assert.deepEqual([park.guest(first).x, park.guest(first).z], off(6, 5), "불린 손님은 아직 뛸 수 있다");
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "far", "깡통까지 돌아가야 한다");
+  park.walk(it, off(0.3, -0.5));
+  const stepped = park.play(it, "kankeri_step");
+  assert.deepEqual(stepped.map((event) => [event.what, event.id, event.caught]), [["caught", it, [first]]]);
+  assert.deepEqual([park.game.phase, park.game.found, park.game.caught], ["hunting", [], [first]]);
+  const spot = penSpot(0);
+  assert.deepEqual([park.guest(first).x, park.guest(first).z], [spot.x, spot.z], "잡힌 손님은 우리에 선다");
+  park.walk(first, off(6, 5));
+  const held = park.guest(first);
+  assert.ok(held.x <= pen.maxX && held.x >= pen.minX && held.z <= pen.maxZ && held.z >= pen.minZ, "우리 밖으로 걸어 나가지 못한다");
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "nobody", "부른 손님이 없으면 밟아도 아무 일 없다");
+  assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "caught");
+  assert.equal(roleIn(park.game, second), "hider");
+});
+
+test("깡통 차기: 잡히지 않은 손님이 깡통을 원 밖으로 차면 잡힌 손님이 모두 풀려나고, 술래는 원에서 다섯을 다시 센다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  const [first, second] = hiders;
+  park.catch(it, first);
+  assert.deepEqual(park.game.caught, [first]);
+  park.walk(it, off(5, 3));
+  park.walk(second, off(0.4, 0));
+  assert.deepEqual(park.roll(second, [-0.6, 0]), [], "원 안에서 구르는 동안은 아무 일도 없다");
+  assert.equal(park.game.phase, "hunting");
+  const kicked = park.roll(second, [-circle.radius - 0.2, 0]);
+  assert.deepEqual(kicked, [{ kind: "game", id: second, t: park.now, game: "kankeri", what: "kicked", freed: [first], until: park.now + defaultRules.kankeriRecountMs }]);
+  assert.deepEqual([park.game.phase, park.game.caught, park.game.found], ["recount", [], []]);
+  assert.deepEqual([park.guest(it).x, park.guest(it).z], [post.x, post.z], "술래는 원으로 돌아와 있다");
+  park.walk(first, off(6, 5));
+  assert.deepEqual([park.guest(first).x, park.guest(first).z], off(6, 5), "풀려난 손님은 달아난다");
+  park.walk(it, off(4, 4));
+  assert.deepEqual([park.guest(it).x, park.guest(it).z], [post.x, post.z], "세는 동안 술래는 움직이지 못한다");
+  assert.equal(park.can().owner, second, "찬 깡통은 모두의 화면에서 날아간다");
+  park.roll(second, [-4, 0.5]);
+  park.roll(second, [-4.6, 0.6], { rest: true });
+  assert.deepEqual([park.can().at, park.can().owner, park.can().back], [[circle.x, canY, circle.z], null, 1], "멈춘 깡통은 원으로 돌아와 선다");
+  park.wait(defaultRules.kankeriRecountMs - 500);
+  assert.equal(park.game.phase, "recount");
+  const again = park.wait(500);
+  assert.deepEqual(again.map((event) => [event.what, event.again]), [["hunt", true]]);
+  assert.equal(park.game.phase, "hunting");
+});
+
+test("깡통 차기: 불린 손님도 술래보다 먼저 차면 잡히지 않는다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.walk(it, off(3, -3));
+  park.play(it, "kankeri_find", hiders[0]);
+  park.walk(hiders[0], off(0.4, 0));
+  assert.equal(park.roll(hiders[0], [-2, 0])[0].what, "kicked");
+  park.walk(it, off(0, -0.5));
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "noHunt", "차인 뒤에 밟아도 늦었다");
+  assert.deepEqual([park.game.found, park.game.caught], [[], []]);
+});
+
+test("깡통 차기: 술래의 발에 채인 것, 잡힌 손님이 찬 것, 놀이 밖 손님이 찬 것은 아무도 풀어 주지 않고 깡통만 원으로 돌아온다", () => {
+  const park = field({ ...three, watcher1: off(2, 0) });
+  const { it, hiders } = park.hunt();
+  park.catch(it, hiders[0]);
+  for (const [n, by] of [it, hiders[0], "watcher1"].entries()) {
+    park.wait(LOOSE.backMs + 100);
+    assert.deepEqual(park.roll(by, [2, 0.3]), [], by);
+    assert.deepEqual([park.game.phase, park.game.caught], ["hunting", [hiders[0]]], by);
+    assert.deepEqual([park.can().at, park.can().owner, park.can().back], [[circle.x, canY, circle.z], null, n + 1], "깡통은 원 안에 다시 선다");
+    assert.deepEqual(park.roll(by, [2.4, 0.3]), []);
+    assert.equal(park.can().back, n + 1, "방이 막 돌려놓은 깡통은 잠깐 누구의 말도 듣지 않는다");
+  }
+  // Nor does a nudge inside the circle make the can the 술래's to keep from a hider's foot.
+  park.wait(LOOSE.backMs + 100);
+  park.roll(it, [0.4, 0.1]);
+  assert.deepEqual([park.can().at, park.can().owner], [[circle.x, canY, circle.z], null]);
+  park.wait(LOOSE.backMs + 100);
+  assert.equal(park.roll(hiders[1], [-2, 0])[0].what, "kicked", "숨은 손님은 언제든 찬다");
+  assert.equal(park.told("kicked").length, 1);
+});
+
+test("깡통 차기: 술래가 처음 세는 동안에는 누구도 깡통을 원 밖으로 내보내지 못한다", () => {
+  const park = field(three);
+  for (const id of ["haruharu", "minamina", "dongdong"]) park.play(id, "kankeri");
+  park.wait(defaultRules.gatherMs);
+  const hider = ["haruharu", "minamina", "dongdong"].find((id) => id !== park.game.it);
+  assert.deepEqual(park.roll(hider, [2, 0]), []);
+  assert.deepEqual([park.game.phase, park.can().at], ["counting", [circle.x, canY, circle.z]]);
+});
+
+test("끝: 모두 잡히면 술래가 이기고, 결과는 모두에게 가며, 잠시 뒤에는 놀이가 없다", () => {
+  const park = field({ ...three, watcher1: off(5, 5) });
+  const { it, hiders } = park.hunt();
+  park.catch(it, hiders[0]);
+  park.walk(it, off(2, -3));
+  park.play(it, "kankeri_find", hiders[1]);
+  park.walk(it, off(0, -0.6));
+  const ended = park.play(it, "kankeri_step");
+  assert.deepEqual(ended.map((event) => event.what), ["caught", "over"]);
+  assert.deepEqual(ended[1], { kind: "game", id: it, t: park.now, game: "kankeri", what: "over", winner: "it", why: "caught", it, players: ["haruharu", "minamina", "dongdong"] });
+  assert.deepEqual([park.game.phase, park.game.result, park.game.until], ["over", { winner: "it", why: "caught" }, park.now + defaultRules.gameOverMs]);
+  assert.equal(running(park.game), false);
+  park.walk(hiders[0], off(6, 5));
+  assert.deepEqual([park.guest(hiders[0]).x, park.guest(hiders[0]).z], off(6, 5), "끝나면 우리에서 나온다");
+  assert.equal(park.refusal(park.play("watcher1", "kankeri")), "far");
+  park.walk("watcher1", off(1, 1));
+  assert.equal(park.refusal(park.play("watcher1", "kankeri")), "running", "결과가 떠 있는 동안은 새로 열지 못한다");
+  park.wait(defaultRules.gameOverMs);
+  assert.equal(park.game, null);
+  assert.equal(park.play("watcher1", "kankeri")[0].what, "gather", "그다음에는 누구든 다시 연다");
+});
+
+test("끝: 3분을 버티면 숨은 쪽이 이긴다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.catch(it, hiders[0]);
+  park.wait(defaultRules.kankeriRoundMs - 5000);
+  assert.equal(park.game.phase, "hunting");
+  const ended = park.wait(5000);
+  assert.deepEqual(ended.map((event) => [event.what, event.winner, event.why]), [["over", "hiders", "time"]]);
+  assert.deepEqual(park.game.result, { winner: "hiders", why: "time" });
+});
+
+test("나가기: 숨은 손님이 방을 나가거나 포장마차에 앉으면 놀이에서 빠지고, 남은 손님이 모두 잡혀 있으면 술래가 이긴다", () => {
+  const park = field({ ...three, yunayuna: off(0.5, 1) });
+  const { it, hiders } = park.hunt(["haruharu", "minamina", "dongdong", "yunayuna"]);
+  park.catch(it, hiders[0]);
+  const left = park.leave(hiders[1]).filter((event) => event.kind === "game");
+  assert.deepEqual(left.map((event) => [event.what, event.id, event.count]), [["leave", hiders[1], 3]]);
+  assert.deepEqual([park.game.phase, park.game.players.includes(hiders[1])], ["hunting", false]);
+  // The last free hider walks back to the cart and sits down.
+  park.walk(hiders[2], [stoolSpots[0].x, 1.9]);
+  const sat = reduce(park.room, { type: "act", id: hiders[2], action: "sit", stool: 0 }, park.now);
+  assert.deepEqual(sat.filter((event) => event.kind === "game").map((event) => [event.what, event.winner]), [["leave", undefined], ["over", "it"]]);
+  assert.deepEqual(park.game.players, [it, hiders[0]].sort((a, b) => ["haruharu", "minamina", "dongdong", "yunayuna"].indexOf(a) - ["haruharu", "minamina", "dongdong", "yunayuna"].indexOf(b)));
+});
+
+test("나가기: 불린 손님이 나가면 술래는 다시 찾고, 숨은 손님이 하나도 남지 않으면 없던 일이 된다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.walk(it, off(3, -3));
+  park.play(it, "kankeri_find", hiders[0]);
+  park.leave(hiders[0]);
+  assert.deepEqual([park.game.phase, park.game.found], ["hunting", []]);
+  const off2 = park.leave(hiders[1]).filter((event) => event.kind === "game");
+  assert.deepEqual(off2.map((event) => [event.what, event.why, event.begun]), [["off", "few", true]]);
+  assert.equal(park.game, null);
+});
+
+test("나가기: 술래가 나가면 그 판은 없던 일이 되고, 우리에 있던 손님은 풀려난다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.catch(it, hiders[0]);
+  const gone = park.leave(it).filter((event) => event.kind === "game");
+  assert.deepEqual(gone, [{ kind: "game", id: null, t: park.now, game: "kankeri", what: "off", why: "it", players: hiders.length === 2 ? park.told("off")[0].players : [], begun: true }]);
+  assert.equal(park.game, null);
+  park.walk(hiders[0], off(6, 5));
+  assert.deepEqual([park.guest(hiders[0]).x, park.guest(hiders[0]).z], off(6, 5));
+});
+
+test("놀이 중인 손님: 하이파이브를 청하지도 받지도 않고, 구경하는 손님끼리는 그대로 한다", () => {
+  const park = field({ ...three, araarara: off(4, 4), borabora: off(4.5, 4) });
+  const { it, hiders } = park.hunt();
+  park.walk(hiders[0], off(4.2, 4.6));
+  assert.equal(playing(park.game, hiders[0]), true);
+  const asked = park.play("araarara", "highfive", hiders[0]);
+  assert.deepEqual([park.refusal(asked), asked[0].of], ["playing", "them"]);
+  const asking = park.play(hiders[0], "highfive", "araarara");
+  assert.deepEqual([park.refusal(asking), asking[0].of], ["playing", "me"]);
+  assert.equal(park.play("araarara", "highfive", "borabora")[0].kind, "requested");
+  assert.equal(playing(park.game, "araarara"), false);
+  assert.equal(playing(park.game, it), true);
+});
+
+test("놀이가 없을 때의 깡통: 누구나 차고, 멈추면 원으로 돌아와 서며, 찬 손님이 말이 없어져도 돌아온다", () => {
+  const park = field({ haruharu: off(0.5, 0), minamina: off(3, 3) });
+  assert.equal("loose" in park.view, false);
+  assert.deepEqual(park.roll("haruharu", [2.5, 0]), []);
+  assert.deepEqual([park.can().at, park.can().owner], [[circle.x + 2.5, canY, circle.z], "haruharu"], "원 밖으로도 굴러간다");
+  park.roll("haruharu", [3.5, 0.2], { rest: true });
+  assert.deepEqual([park.can().at, park.can().rot, park.can().owner, park.can().back], [[circle.x, canY, circle.z], upright, null, 1]);
+  park.wait(LOOSE.backMs + 100);
+  park.roll("minamina", [1, 1]);
+  assert.equal(park.can().owner, "minamina");
+  park.wait(LOOSE.ownerMs + 200);
+  assert.deepEqual([park.can().at, park.can().owner, park.can().back], [[circle.x, canY, circle.z], null, 2]);
+  assert.equal(park.game, null);
+});
+
+test("스냅숏: 놀이 한 판은 인사와 상태에 실려, 늦게 온 손님도 누가 술래이고 누가 잡혔는지 읽는다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.catch(it, hiders[0]);
+  const welcome = toClient.welcome({ id: "latelate", room: "field", rules: park.room.rules, state: park.view });
+  assert.deepEqual(welcome.state.game, {
+    kind: "kankeri",
+    phase: "hunting",
+    players: ["haruharu", "minamina", "dongdong"],
+    by: "haruharu",
+    it,
+    endsAt: park.game.endsAt,
+    found: [],
+    caught: [hiders[0]],
+  });
+  assert.equal(welcome.v, 1, "프로토콜 판은 그대로다");
+  assert.deepEqual(["it", "caught", "hider", null], [it, hiders[0], hiders[1], "latelate"].map((id) => roleIn(welcome.state.game, id)));
+  assert.ok(JSON.stringify(welcome.state.game).length < 200);
+});

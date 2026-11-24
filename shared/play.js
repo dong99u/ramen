@@ -1,7 +1,9 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
+import { playing } from "./game.js";
 import { GOLDFISH } from "./goldfish.js";
+import { kankeriKinds } from "./kankeri.js";
 import { CORK, SHOOTING, readCorkPick } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
@@ -551,8 +553,8 @@ const bodyKinds = {
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds });
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {
@@ -629,6 +631,9 @@ export function whyNot(
   if (aim?.guest) {
     if (!target || target.id === actor.id) return { reason: "target" };
     if (target.gone) return { reason: "away" };
+    // 놀이터 놀이: nobody in a game that runs is asked for anything, and they ask nobody.
+    if (rule.consent && playing(cart?.game, actor.id)) return { reason: "playing", of: "me" };
+    if (rule.consent && playing(cart?.game, target.id)) return { reason: "playing", of: "them" };
     const theirs = unfit(aim, target, "them", actor);
     if (theirs) return theirs;
     if (!within(aim, actor, target)) return { reason: "far" };

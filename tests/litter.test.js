@@ -16,7 +16,8 @@ const FRAME = 1000 / 60;
 const look = { body: "a", scarf: "#c0563f" };
 /** The left wall of the alley run, which the cans lie along. */
 const WALL = [{ name: "col_left", cx: -2.9, cz: 12, ax: [1, 0], az: [0, 1], hx: 0.3, hz: 10, minY: 0, maxY: 3 }];
-const ids = Object.keys(things);
+/** The cans by the vending machine. The can of 깡통차기 stands on the park's field, where none of these pages comes. */
+const ids = Object.keys(things).filter((id) => things[id].kind === "can");
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** The little of an Object3D that litter.js and physics.js use. */

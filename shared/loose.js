@@ -1,3 +1,4 @@
+import contract from "./contract.json" with { type: "json" };
 import { onStreet } from "./street.js";
 
 /**
@@ -13,7 +14,17 @@ import { onStreet } from "./street.js";
 export const KINDS = Object.freeze({
   /** An empty steel can (can_hot): its origin is at its middle. */
   can: Object.freeze({ model: "can_hot", radius: 0.033, half: 0.052, mass: 0.04 }),
+  /**
+   * The can of 깡통차기 (shared/kankeri.js): the same can drawn `scale` times
+   * as big, so it is seen from across the field. It has a `home`: wherever it
+   * comes to lie, the room stands it back where it is laid.
+   */
+  kick: Object.freeze({ model: "can_hot", scale: 2.6, radius: 0.086, half: 0.135, mass: 0.14, home: true }),
 });
+
+/** The can of 깡통차기, standing in the middle of its chalk circle on the park's field. */
+export const KICK_CAN = "kick_can";
+const { circle } = contract.world.park.kankeri;
 
 /**
  * Where each thing is laid, [kind, x, z, the heading of its length]. The cans
@@ -36,14 +47,16 @@ const lying = (yaw) => {
 };
 
 /** Every loose thing by its id (`can_0`..): { kind, at: [x, y, z], rot: [x, y, z, w] } as it is laid. */
-export const things = Object.freeze(
-  Object.fromEntries(
+export const things = Object.freeze({
+  ...Object.fromEntries(
     LAID.map(([kind, x, z, yaw], n) => [
       `${kind}_${n}`,
       Object.freeze({ kind, at: Object.freeze([x, KINDS[kind].radius, z]), rot: Object.freeze(lying(yaw)) }),
     ]),
   ),
-);
+  // It stands on its end.
+  [KICK_CAN]: Object.freeze({ kind: "kick", at: Object.freeze([circle.x, KINDS.kick.half, circle.z]), rot: Object.freeze([0, 0, 0, 1]) }),
+});
 
 export const LOOSE = Object.freeze({
   /** Metres from a guest to where the room has a thing, within which they may set it moving: a kicked can rolls 4.5 m at most, and may knock another on at the end of that. */
@@ -60,6 +73,8 @@ export const LOOSE = Object.freeze({
   height: Object.freeze([0, 2]),
   /** A thing this near to where it is laid, in metres, is there. */
   near: 0.01,
+  /** After the room has put a thing back where it is laid, it takes nobody's word of it for this long: the page that was moving it has not heard yet. */
+  backMs: 600,
 });
 
 /** A thing as the room first has it: where it is laid, and nobody's. */
@@ -71,6 +86,18 @@ export const laid = (id) => ({ at: [...things[id].at], rot: [...things[id].rot],
  */
 export const looseIn = (state, id) => ({ owner: null, ...(state.loose?.[id] ?? laid(id)) });
 
+/**
+ * The room puts thing `id` back where it is laid, nobody's. `back` counts
+ * the times it has: a page that was moving the thing reads from it that the
+ * room took it, and lays it there too (src/world/litter.js).
+ */
+export function putBack(loose, id, now) {
+  loose[id] = { ...laid(id), t: now, back: (loose[id].back ?? 0) + 1, hold: now + LOOSE.backMs };
+}
+
+/** Whether a thing is where it is laid. */
+export const isHome = (id, thing) => thing.owner === null && gap(thing.at, things[id].at) <= LOOSE.near;
+
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** Whether the guest moving a thing has been silent too long to keep it. */
@@ -80,6 +107,7 @@ export const lapsed = (thing, now) => thing.owner !== null && now - thing.t > LO
  * Why the room does not take guest `by`, standing at `pose` { x, z }, at
  * their word that thing `id` is at `at` now; null when it does.
  *
+ * - "back": the room has just put it back where it is laid (`putBack`).
  * - "owned": another guest is moving it, and was heard from lately.
  * - "far": the guest is not moving it yet and stands out of reach of where it lies.
  * - "off": the place is off the street, under the ground or up in the air.
@@ -91,6 +119,7 @@ export const lapsed = (thing, now) => thing.owner !== null && now - thing.t > LO
  *   is put back there.
  */
 export function whyNotMove(id, thing, { by, pose, at, now }) {
+  if (thing.hold > now) return "back";
   if (thing.owner !== null && thing.owner !== by && !lapsed(thing, now)) return "owned";
   const claim = thing.owner !== by;
   if (claim && Math.hypot(pose.x - thing.at[0], pose.z - thing.at[2]) > LOOSE.reach) return "far";
