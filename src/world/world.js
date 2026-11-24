@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { dishIds, sanitize, world as W } from "../config.js";
 import { collectColliders } from "./colliders.js";
+import { createPhysics } from "./physics.js";
 import { SURFACE_TONE } from "../present/look.js";
 import { createLightRig, matchFlickerChannels, readLightAnchors } from "./lights.js";
 import { createAdScreen } from "./adscreen.js";
@@ -152,10 +153,12 @@ function takeColliders(model) {
 /**
  * World: the alley, the cart and the festival corners around it assembled
  * from their GLBs, with everything the rest of the game reads by contract
- * name. `dispose` leaves the models as they were loaded, so the world can be
- * assembled again for another quality tier.
+ * name. `rapier` is the started Rapier module: the col_ boxes of the three
+ * models become its static world (physics.js). `dispose` leaves the models
+ * as they were loaded, so the world can be assembled again for another
+ * quality tier.
  */
-export function assembleWorld({ engine, models, materials }) {
+export function assembleWorld({ engine, models, materials, rapier }) {
   const root = new THREE.Group();
   root.name = "world";
   const alley = models.alley.scene;
@@ -170,6 +173,7 @@ export function assembleWorld({ engine, models, materials }) {
     ...takeColliders(models.yatai),
     ...takeColliders(models.festival),
   ];
+  const physics = createPhysics(rapier, colliders);
   const unknown = [
     ...(materials.upgrade(alley) ?? []),
     ...(materials.upgrade(yatai) ?? []),
@@ -343,7 +347,8 @@ export function assembleWorld({ engine, models, materials }) {
     entry,
     noren,
     plaques,
-    colliders,
+    /** What a walk, the feet, the camera and the loose things ask about the walls (physics.js). */
+    physics,
     dripPoints,
     lights,
     mirrorSkip,
@@ -371,12 +376,14 @@ export function assembleWorld({ engine, models, materials }) {
         ((gust * NOREN_KICK.reach - sway.kick.value) * NOREN_KICK.stiffness - kickSpeed * NOREN_KICK.damping) * step;
       sway.kick.value += kickSpeed * step;
       lights.update(dt, t, focus, coverAt(focus.x, focus.z), bowl);
+      physics.step(dt);
       cullSmallProps(dt);
       adScreen.update(Date.now());
     },
     dispose() {
       adScreen.dispose();
       lights.dispose();
+      physics.dispose();
       for (const item of small) item.node.visible = true;
       for (const mesh of merged) mesh.visible = true;
       // The parts share their vertices with the merged meshes, so their geometries are left for the collector.
