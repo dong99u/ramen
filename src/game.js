@@ -4,6 +4,7 @@ import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
 import { spawnSpots } from "../shared/room-core.js";
+import { placeAt } from "../shared/street.js";
 import { readPin, weatherAt, weatherLine, weatherSound } from "../shared/weather.js";
 import { AVATAR, bodies, contract, dishIds, fullBowl, scarfColors, world as W } from "./config.js";
 import { createGuestActor } from "./actors/guest.js";
@@ -2147,6 +2148,7 @@ export function createGame({
             seconds: Math.ceil((local.asked.until - serverNow()) / 1000),
           },
           cartDistance: Math.hypot(loco.pose.x - world.entry.position.x, loco.pose.z - world.entry.position.z),
+          place: placeAt(loco.pose.x, loco.pose.z),
           autoWalking: loco.routing,
           touch,
           eating: chewing(mine),

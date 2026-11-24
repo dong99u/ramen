@@ -48,6 +48,15 @@ export function districtGap(district, x, z) {
 export const wantsDistrict = (district, x, z, held) =>
   districtGap(district, x, z) <= district.near + (held ? DISTRICT_KEEP : 0);
 
+/**
+ * Where on the map (x, z) is, for what the page tells a guest about the way
+ * to the cart: a district's name on its ground, "lane" past the alley run's
+ * far end (the side lane and the passage, from where the cart is out of
+ * sight), null in the alley and the cart's yard.
+ */
+export const placeAt = (x, z) =>
+  districtAt(x, z)?.name ?? (z > world.alleyRun.maxZ ? "lane" : null);
+
 /** The district whose ground (x, z) is on, or null on the alley's own. */
 export const districtAt = (x, z) =>
   DISTRICTS.find((district) =>
