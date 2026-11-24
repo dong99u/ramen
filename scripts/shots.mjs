@@ -1803,6 +1803,13 @@ const PARK_VIEWS = [
   ["11-corner-se", 22.6, 39.9, -0.96],
   ["12-corner-ne", 21.6, 64.5, -2.44],
   ["13-corner-nw", -5.0, 64.4, 2.39],
+  ["14-swings", 0.4, 47.6, -1.75],
+  ["15-slide", 7.4, 57.4, -0.15],
+  ["16-sandbox", 13.4, 58.0, 0.25],
+  ["17-pipes-mound", 17.4, 48.9, 1.45],
+  ["18-fountain-bars", 0.2, 42.4, -2.35],
+  ["19-panda", 2.9, 58.6, -0.5],
+  ["20-over-the-hedge", 21.6, 62.6, 0.6],
 ];
 
 async function park(device, options, tier, sky) {
@@ -1812,9 +1819,23 @@ async function park(device, options, tier, sky) {
   await start(page);
   await settle(page);
   await sleep(1500);
+  // A frame that redraws the wet ground's mirror costs more than one that does not, and below the high
+  // tier not every frame does: the least and the most of a run of frames are both printed.
   const report = async (name) => {
-    const stats = await page.evaluate(() => window.__game.stats());
-    console.log(`INFO ${tag} ${name}: ${stats.tier} calls ${stats.calls} tris ${stats.triangles} park ${await page.evaluate(() => window.__game.state.districts.park)}`);
+    const seen = await page.evaluate(async () => {
+      const frames = [];
+      for (let n = 0; n < 16; n++) {
+        await new Promise((next) => requestAnimationFrame(next));
+        frames.push(window.__game.stats());
+      }
+      return frames;
+    });
+    const span = (key) => {
+      const values = seen.map((stats) => stats[key]);
+      const [low, high] = [Math.min(...values), Math.max(...values)];
+      return low === high ? String(low) : `${low}-${high}`;
+    };
+    console.log(`INFO ${tag} ${name}: ${seen[0].tier} calls ${span("calls")} tris ${span("triangles")} park ${await page.evaluate(() => window.__game.state.districts.park)}`);
   };
   // The alley's own numbers, from where a guest first stands, before the park is read.
   await shot(page, "01-alley-from-spawn");
