@@ -7,6 +7,7 @@ import { WebSocketServer } from "ws";
 import { attachRoom } from "../room.js";
 import { connectRoom, phrases } from "../src/net/room-client.js";
 import { fullBowl } from "../shared/dishes.js";
+import { looseIn, things } from "../shared/loose.js";
 import { plays } from "../shared/play.js";
 import { publicRules, sendable, toClient } from "../shared/protocol.js";
 import { createRoom, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
@@ -1430,4 +1431,84 @@ test("국자와 장난까지 아는 서버: 인사에 실린 종류가 rules.kin
     ["heckle", "tell"],
     "그 서버가 오류로 답할 종류는 하나도 보내지 않는다",
   );
+});
+
+test("굴러다니는 캔: 찬 손님이 보낸 자리를 다른 손님이 상태로 받고, 그 사이를 이어서 그리며, 멈춘 자리는 늦게 온 손님도 본다", async (t) => {
+  const cart = await openCart(t);
+  const kicker = player(t, { url: cart.url, room: "loose" });
+  const watcher = player(t, { url: cart.url, room: "loose" });
+  await Promise.all([kicker.status("online"), watcher.status("online")]);
+  assert.ok(Object.keys(things).every((id) => kicker.client.keepsLoose(id)), "방이 아는 것들을 인사에서 읽는다");
+  assert.equal(kicker.client.keepsLoose("can_99"), false);
+  assert.equal(watcher.client.sampleLoose("can_0"), null, "아무도 차지 않은 캔은 이어 그릴 것이 없다");
+
+  const [x, y, z] = things.can_0.at;
+  const rot = [...things.can_0.rot];
+  kicker.client.move({ x: x + 0.5, z, yaw: 0, moving: false });
+  await watcher.until(() => Math.abs((watcher.seen(kicker.client.id)?.x ?? 99) - (x + 0.5)) < 0.01, "찰 손님이 캔 곁에 섬");
+  assert.equal(kicker.client.loose("can_0", { at: [x, y, z - 0.1], rot }), true);
+  await watcher.until(() => looseIn(watcher.client.state, "can_0").owner === kicker.client.id, "굴러가는 캔");
+  const seen = [];
+  for (let step = 2; step <= 8; step += 1) {
+    await sleep(1000 / 12);
+    kicker.client.loose("can_0", { at: [x, y, z - step * 0.1], rot });
+    const drawn = watcher.client.sampleLoose("can_0");
+    if (drawn) seen.push(drawn.at[2]);
+  }
+  assert.ok(seen.length >= 5 && seen.every((at, n) => n === 0 || at <= seen[n - 1] + 1e-9), `보는 화면에서 캔은 한쪽으로만 간다 ${seen}`);
+  assert.ok(new Set(seen.map((at) => at.toFixed(3))).size >= 4, `틱 사이도 이어서 그린다 ${seen}`);
+  assert.equal(watcher.client.loose("can_0", { at: [x, y, z], rot }), true, "보내지기는 하지만");
+  kicker.client.loose("can_0", { at: [x, y, z - 0.85], rot, rest: true });
+  await watcher.until(() => looseIn(watcher.client.state, "can_0").owner === null, "멈춘 캔");
+  assert.deepEqual(looseIn(watcher.client.state, "can_0").at, [x, y, Math.round((z - 0.85) * 1000) / 1000], "방은 다른 손님이 굴리는 캔에 대한 말을 받지 않았다");
+  assert.deepEqual(looseIn(watcher.client.state, "can_1").at, [...things.can_1.at]);
+
+  const late = player(t, { url: cart.url, room: "loose" });
+  await late.status("online");
+  assert.deepEqual(looseIn(late.client.state, "can_0"), looseIn(watcher.client.state, "can_0"), "늦게 온 손님도 같은 자리에서 본다");
+});
+
+test("혼자 도는 방의 캔: 방이 캔을 맡되 손님이 하나뿐이라 모두 제 것이다", async (t) => {
+  const p = player(t, { url: `ws://127.0.0.1:${await freePort()}/room` });
+  await p.status("offline");
+  const [x, y, z] = things.can_0.at;
+  const rot = [...things.can_0.rot];
+  assert.equal(p.client.keepsLoose("can_0"), true);
+  p.client.move({ x: x + 0.5, z, yaw: 0, moving: false });
+  assert.equal(p.client.loose("can_0", { at: [x, y, z - 0.1], rot }), true);
+  await p.until(() => looseIn(p.client.state, "can_0").owner === p.client.id, "제 캔");
+  p.client.loose("can_0", { at: [x, y, z - 0.2], rot, rest: true });
+  await p.until(() => looseIn(p.client.state, "can_0").owner === null, "멈춘 캔");
+  assert.deepEqual(looseIn(p.client.state, "can_0").at, [x, y, Math.round((z - 0.2) * 1000) / 1000]);
+});
+
+test("캔을 모르는 지난 서버: 인사에 캔의 이름이 없으면 캔에 대해 아무것도 보내지 않는다", async (t) => {
+  const port = await freePort();
+  const got = [];
+  const old = new WebSocketServer({ port, host: "127.0.0.1" });
+  await once(old, "listening");
+  t.after(() => {
+    for (const socket of old.clients) socket.terminate();
+    old.close();
+  });
+  old.on("connection", (socket) => {
+    const room = createRoom({ code: "before" });
+    const send = (message) => socket.send(JSON.stringify(message));
+    socket.on("message", (data) => {
+      const message = JSON.parse(data);
+      got.push(message);
+      if (message.type === "ping") return send(toClient.pong(message.t, Date.now()));
+      if (message.type !== "hello") return;
+      reduce(room, { type: "join", id: "oldguest01", name: message.name, look: message.look }, Date.now());
+      send(toClient.welcome({ id: "oldguest01", room: "before", rules: room.rules, plays: sendable(room.plays), state: snapshot(room) }));
+    });
+  });
+  const p = player(t, { url: `ws://127.0.0.1:${port}/room`, room: "before" });
+  await p.status("online");
+  assert.equal(p.client.keepsLoose("can_0"), false);
+  assert.equal(p.client.loose("can_0", { at: [...things.can_0.at], rot: [...things.can_0.rot] }), false);
+  assert.equal(p.client.sampleLoose("can_0"), null);
+  p.client.play("clap");
+  await p.until(() => got.some((message) => message.type === "play"), "박수는 간다");
+  assert.equal(got.some((message) => message.type === "loose"), false, "지난 서버가 오류로 답할 메시지는 보내지 않는다");
 });

@@ -67,7 +67,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         festival: game.festival.describe(),
         fireworks: game.fireworks.describe(),
         bubbles: game.labels.bubbleCount,
-        /** 빈 캔: the loose cans by the vending machine as this page has them (world/litter.js). */
+        /** 빈 캔: the loose cans by the vending machine as this page has them, and whose each is (world/litter.js). */
         litter: game.litter.describe(),
         focus: game.focus,
         play: {
