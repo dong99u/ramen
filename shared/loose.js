@@ -65,6 +65,12 @@ export const LOOSE = Object.freeze({
 /** A thing as the room first has it: where it is laid, and nobody's. */
 export const laid = (id) => ({ at: [...things[id].at], rot: [...things[id].rot], owner: null, t: 0 });
 
+/**
+ * Thing `id` as a snapshot has it: { at, rot, owner, t }. The room leaves out
+ * the things that lie where they were laid, nobody's.
+ */
+export const looseIn = (state, id) => ({ owner: null, ...(state.loose?.[id] ?? laid(id)) });
+
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** Whether the guest moving a thing has been silent too long to keep it. */

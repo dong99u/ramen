@@ -6,6 +6,7 @@ import { presetIds } from "./fireworks.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
 import { readFloor } from "./jump.js";
+import { things } from "./loose.js";
 import { plays } from "./play.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
@@ -54,6 +55,7 @@ const isStool = (value) =>
   Number.isInteger(value) && value >= 0 && value < stoolCount;
 const isPick = (value) =>
   Number.isInteger(value) && value >= 0 && value <= limits.pick;
+const milli = (value) => Math.round(value * 1000) / 1000;
 const wrapYaw = (yaw) => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
 export function parseRoomCode(value) {
@@ -301,6 +303,26 @@ const parsers = {
     return shots ? ok({ type: "shooting", shots }) : bad("shots");
   },
 
+  /**
+   * 굴러다니는 것: where the page that is moving thing `id` has it now, and with
+   * `rest` that it has come to lie still there. The room judges whether it
+   * could be (shared/loose.js `whyNotMove`).
+   */
+  loose(raw) {
+    if (typeof raw.id !== "string" || !Object.hasOwn(things, raw.id)) return bad("thing");
+    if (!Array.isArray(raw.at) || raw.at.length !== 3 || !raw.at.every(isCoordinate)) return bad("position");
+    const turn = Array.isArray(raw.rot) && raw.rot.length === 4 && raw.rot.every(Number.isFinite) ? Math.hypot(...raw.rot) : 0;
+    if (!(turn > 0.5 && turn < 2)) return bad("rotation");
+    if (raw.rest !== undefined && typeof raw.rest !== "boolean") return bad("rest");
+    return ok({
+      type: "loose",
+      id: raw.id,
+      at: [...raw.at],
+      rot: raw.rot.map((part) => part / turn),
+      ...(raw.rest ? { rest: true } : {}),
+    });
+  },
+
   ping(raw) {
     if (raw.t !== undefined && !Number.isFinite(raw.t)) return bad("ping");
     return ok({ type: "ping", t: raw.t ?? 0 });
@@ -384,6 +406,14 @@ export const inputFor = {
   }),
   answer: (msg, id) => ({ type: "answer", id, n: msg.n, yes: msg.yes, pick: msg.pick }),
   calm: (msg, id) => ({ type: "calm", id, on: msg.on }),
+  loose: (msg, id) => ({
+    type: "loose",
+    id,
+    thing: msg.id,
+    at: msg.at,
+    rot: msg.rot,
+    ...(msg.rest ? { rest: true } : {}),
+  }),
   star: (msg, id) => ({ type: "star", id }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
@@ -470,7 +500,7 @@ export const publicRules = ({
 });
 
 export const toClient = {
-  welcome: ({ id, room, resumed, moved, went, rules, plays, state, alley = null }) => ({
+  welcome: ({ id, room, resumed, moved, went, rules, plays, loose, state, alley = null }) => ({
     type: "welcome",
     v: protocolVersion,
     id,
@@ -480,6 +510,8 @@ export const toClient = {
     ...(went ? { went } : {}),
     rules: publicRules(rules),
     ...(plays ? { plays } : {}),
+    // 굴러다니는 것: the loose things this room keeps, so a page reports no thing its room would not know.
+    ...(loose ? { loose } : {}),
     serverTime: state.serverTime,
     alley,
     state,
@@ -547,6 +579,14 @@ export const toServer = {
   firework: (preset) => ({ type: "firework", preset }),
   goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
   shooting: (shots) => ({ type: "shooting", shots }),
+  /** Where this page has the loose thing `id` it is moving, to the millimetre, and whether it lies still. */
+  loose: (id, { at, rot, rest }) => ({
+    type: "loose",
+    id,
+    at: at.map(milli),
+    rot: rot.map(milli),
+    ...(rest ? { rest: true } : {}),
+  }),
   ping: (t) => ({ type: "ping", t }),
   bye: () => ({ type: "bye" }),
 };

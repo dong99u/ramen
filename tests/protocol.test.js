@@ -475,8 +475,8 @@ test("골목 소식은 서버만 보낸다: 입장 인사와 따로 오는 메�
   assert.ok(JSON.stringify(toClient.alley(alley)).length < 300);
   assert.deepEqual(
     Object.keys(inputFor),
-    ["hello", "move", "play", "answer", "calm", "star", "gaze", "act", "say"],
-    "손님 메시지에서 만들어지는 방 입력은 아홉 가지뿐이다",
+    ["hello", "move", "play", "answer", "calm", "loose", "star", "gaze", "act", "say"],
+    "손님 메시지에서 만들어지는 방 입력은 열 가지뿐이다",
   );
 });
 
