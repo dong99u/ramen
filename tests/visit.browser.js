@@ -1637,13 +1637,15 @@ async function festivalRound() {
   await shot(b, "42-review-sheet-desktop");
   await b.keyboard.press("Escape");
   await teleport(b, 1.6, 4.4);
-  await lookingAt(c, F.reviewBoard.rect.centre, [-2.0, 3.3], -0.38);
+  // Nearer the board than the takoyaki counter: at the counter the stall has the focus, and its key, kept on the screen, stands over the board.
+  await lookingAt(c, F.reviewBoard.rect.centre, [-2.2, 3.1], -0.38);
   await until(c, (id) => window.__game.state.festival.boards.review[0] === id, written.id, { what: "C의 후기 판" });
   await shot(c, "41-review-board-phone");
   const tap = await game(c, () => window.__game.locate("place", { kind: "fest_review" }));
   assert.ok(tap?.onScreen, "후기 판이 화면에 보인다");
   await c.touchscreen.tap(tap.x, tap.y);
   await until(c, () => document.getElementById("sheet").dataset.kind === "review" && !document.getElementById("sheet").hidden, null, { what: "판을 눌러 연 후기 판" });
+  assert.equal((await state(c)).lastTap?.place, "fest_review", "판을 누른 것이지 판 위의 단추를 누른 것이 아니다");
   await shot(c, "42-review-sheet-phone");
   await c.locator("#sheet-close").click();
   pass("다른 두 브라우저가 판의 포스트잇과 후기 판에서 같은 후기를 읽고, 판을 누르거나 E로 연다");
