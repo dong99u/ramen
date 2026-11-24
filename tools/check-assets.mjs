@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
-// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival]
+// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival park]
 // A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ const budgets = {
   ramen: { triangles: 280_000, megabytes: 9 },
   props: { triangles: 60_000, megabytes: 2, texture: 1024 },
   festival: { triangles: 60_000, megabytes: 2, texture: 1024 },
+  park: { triangles: 80_000, megabytes: 1, texture: 1024 },
 };
 // The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
 const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
@@ -24,6 +25,7 @@ const lowBudgets = {
   alley: { triangles: 240_000, megabytes: 3.5, texture: 512 },
   yatai: { triangles: 120_000, megabytes: 2.5, texture: 512 },
   ramen: { triangles: 200_000, megabytes: 1.5, texture: 512 },
+  park: { triangles: 60_000, megabytes: 0.8, texture: 512 },
   owner: lowCharacter,
   guest: lowCharacter,
 };
@@ -269,7 +271,7 @@ function check(given) {
         );
     }
   }
-  if (kind === "alley" || kind === "yatai" || kind === "festival") {
+  if (kind === "alley" || kind === "yatai" || kind === "festival" || kind === "park") {
     for (const prefix of ["col_", "light_"])
       if (![...nodes].some((node) => node?.startsWith(prefix)))
         problems.push("no nodes with prefix " + prefix);

@@ -107,36 +107,6 @@ def make_materials():
 
 # ---------------------------------------------------------------- the light the alley already has
 
-def glb_lights(path):
-    """(position, colour, intensity, range) of every light_ node of a GLB, in world space."""
-    doc, _ = kit.read_glb(path)
-    nodes = doc["nodes"]
-    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
-
-    def local(n):
-        if "matrix" in n:
-            return np.array(n["matrix"]).reshape(4, 4).T
-        x, y, z, w = n.get("rotation", (0, 0, 0, 1))
-        m = np.eye(4)
-        m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                              [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                              [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(n.get("scale", (1, 1, 1)))
-        m[:3, 3] = n.get("translation", (0, 0, 0))
-        return m
-
-    out = []
-    for i, n in enumerate(nodes):
-        if not n.get("name", "").startswith("light_") or "color" not in n.get("extras", {}):
-            continue
-        m, at = local(n), i
-        while at in parent:
-            at = parent[at]
-            m = local(nodes[at]) @ m
-        e = n["extras"]
-        out.append((tuple(m[:3, 3]), tuple(e["color"]), float(e["intensity"]), float(e["range"])))
-    return out
-
-
 BASE_TINT = np.array([0.6, 0.63, 0.7])
 BAKE = []
 
@@ -896,7 +866,7 @@ def main():
     review_board(coll)
     shooting(coll)
     for name in ("alley.glb", "yatai.glb"):
-        BAKE.extend(glb_lights(os.path.join(ROOT, "public", "models", name)))
+        BAKE.extend(kit.glb_lights(os.path.join(ROOT, "public", "models", name)))
     BAKE.extend((pos, colour, intensity, reach) for (_, pos, colour, intensity, reach, _, _) in P.LIGHTS)
     BAKE.extend(SHOOT_FILL)
     made = kit.flush()

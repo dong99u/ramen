@@ -58,6 +58,7 @@ const GROUND = defineSurface("wet-ground", {
     /* glsl */ `
 uniform vec4 uGround;
 uniform vec4 uGroundB;
+uniform vec4 uGroundC;
 struct BmGround { float h; float water; float damp; vec3 tone; vec2 tilt; float sheen; float low; float snow; };
 BmGround bmGround( vec2 p ) {
   BmGround g;
@@ -120,7 +121,7 @@ diffuseColor.rgb = bmSat( diffuseColor.rgb, 1.0 + bmG.damp * 0.25 )
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.7, 0.78 ) * ( 0.8 + 0.4 * bmG.sheen ), bmG.snow * 0.8 );
 `,
   surface: /* glsl */ `
-roughnessFactor = mix( mix( roughnessFactor, 0.2 + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
+roughnessFactor = mix( mix( roughnessFactor, uGroundC.x + bmG.sheen * 0.3, bmG.damp * 0.9 ), 0.045, bmG.water );
 roughnessFactor = mix( roughnessFactor, 0.92, bmG.snow );
 metalnessFactor = 0.0;
 `,
@@ -132,7 +133,7 @@ normal = normalize( normal + ( viewMatrix * vec4( bmTilt.x, 0.0, bmTilt.y, 0.0 )
 `,
   final:
     /* glsl */ `
-float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp ) * ( 1.0 - bmG.snow * 0.9 );
+float bmMirrorK = smoothstep( 0.05, 0.5, bmG.damp ) * ( 1.0 - bmG.snow * 0.9 ) * mix( uGroundC.y, uGroundC.z, bmG.water );
 ` + MIRROR,
 });
 
@@ -213,17 +214,29 @@ roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.55, bmDampW * 0.9 );
 const PAVING = ["paving", "stone", "cobble", "sett", "flag"];
 const box = new Box3();
 
+/**
+ * Packed earth (the park's field, suffix _earth) is wet ground of another
+ * kind than stone: it stands less water, darkens less when damp, and the damp
+ * of it is dull. Only its puddles mirror, and a muddy puddle mirrors less
+ * than one on stone.
+ */
+const EARTH = { water: -0.13, damp: 0.52, gloss: 0.55, mirror: [0.25, 0.6] };
+
 const ground = {
   variant({ source, suffix, ctx }) {
-    return String(usePaving(ctx, source, suffix));
+    return usePaving(ctx, source, suffix) + (suffix.includes("earth") ? "|earth" : "");
   },
   make({ ctx, source, suffix }) {
     const paving = usePaving(ctx, source, suffix);
+    const earth = suffix.includes("earth");
     const material = makeSurface(ctx, source, GROUND, {
-      uGround: { value: new Vector4(paving ? 1 : 0, paving ? 0.5 : 1.5, 0, 0.5) },
+      // x: pavers, y: how much fine grain stands up, z: how much higher or lower the water stands, w: how dark the joints are
+      uGround: { value: new Vector4(paving ? 1 : 0, paving ? 0.5 : 1.5, earth ? EARTH.water : 0, 0.5) },
       uGroundB: {
-        value: new Vector4(0.44, 0.27, paving ? 1.25 : 1.2, 0.4),
+        value: new Vector4(0.44, 0.27, paving ? 1.25 : 1.2, earth ? EARTH.damp : 0.4),
       },
+      // x: roughness of the ground where it is damp, y and z: how much of the mirror damp ground and standing water take
+      uGroundC: { value: earth ? new Vector4(EARTH.gloss, ...EARTH.mirror, 0) : new Vector4(0.2, 1, 1, 0) },
     });
     material.metalness = 0;
     material.roughness = Math.max(material.roughness, 0.82);

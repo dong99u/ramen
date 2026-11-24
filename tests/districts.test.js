@@ -3,12 +3,14 @@ import test from "node:test";
 import contract from "../shared/contract.json" with { type: "json" };
 import { clampToWalk, createRoom, reduce, snapshot, walkable } from "../shared/room-core.js";
 import { DISTRICTS, DISTRICT_KEEP, STREET, districtAt, districtGap, onStreet, wantsDistrict } from "../shared/street.js";
+import { firstModels, LAZY_MODELS } from "../src/assets/lazy.js";
 import { clampToStreet } from "../src/world/colliders.js";
 
 const { world } = contract;
 const park = DISTRICTS.find((district) => district.name === "park");
 const [ground] = park.walk;
-const field = { x: (ground.minX + ground.maxX) / 2, z: (ground.minZ + ground.maxZ) / 2 };
+const [fieldX, , fieldZ] = world.park.spots.field;
+const field = { x: fieldX, z: fieldZ };
 const overlaps = (a, b, by) =>
   Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) > by && Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) > by;
 
@@ -100,4 +102,15 @@ test("땅이 어느 구역의 것인지 안다", () => {
   assert.equal(districtAt(field.x, field.z), park);
   assert.equal(districtAt(0, 15), null, "골목은 어느 구역도 아니다");
   assert.equal(districtAt(9, 28), null, "옆길은 골목의 것이다");
+});
+
+test("첫 화면이 기다리는 모델에 구역은 없다", () => {
+  const names = Object.keys(contract.models);
+  assert.ok(names.includes(park.model), "공원은 계약의 모델이다");
+  assert.ok(contract.modelsLow[park.model], "휴대폰용 가벼운 판이 있다");
+  assert.ok(LAZY_MODELS.includes(park.model));
+  for (const body of contract.guestLooks.body) {
+    const first = firstModels(names, body);
+    assert.deepEqual(first, ["alley", "yatai", "owner", "ramen", "guest_" + body, "festival"], "골목, 포장마차, 사장님, 라멘, 내 몸, 축제 자리뿐이다");
+  }
 });

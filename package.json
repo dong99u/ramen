@@ -19,7 +19,8 @@
     "assets:ramen": "tools/blender/run.sh tools/blender/ramen/build.py && npm run -s pack -- public/models/ramen.glb",
     "assets:props": "tools/blender/run.sh tools/blender/props/build.py && npm run -s pack -- public/models/props.glb",
     "assets:festival": "tools/blender/run.sh tools/blender/festival/build.py && npm run -s pack -- public/models/festival.glb",
-    "assets": "npm run assets:alley && npm run assets:yatai && npm run assets:characters && npm run assets:ramen && npm run assets:props && npm run assets:festival",
+    "assets:park": "tools/blender/run.sh tools/blender/park/build.py && npm run -s pack -- public/models/park.glb && npm run -s assets:low -- park",
+    "assets": "npm run assets:alley && npm run assets:yatai && npm run assets:characters && npm run assets:ramen && npm run assets:props && npm run assets:festival && npm run assets:park",
     "pack": "sh -c 'for f; do gltfpack -cc -kn -km -ke -kv -vpf -vtf -i \"$f\" -o \"$f\" || exit 1; done' pack",
     "assets:low": "node tools/make-low.mjs",
     "check:assets": "node tools/check-assets.mjs"

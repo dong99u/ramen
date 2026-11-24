@@ -595,6 +595,36 @@ def write_glb(path, doc, rest):
         fh.write(rest)
 
 
+def glb_lights(path):
+    """(position, colour, intensity, range) of every light_ node of a GLB, in world space."""
+    doc, _ = read_glb(path)
+    nodes = doc["nodes"]
+    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
+
+    def local(n):
+        if "matrix" in n:
+            return np.array(n["matrix"]).reshape(4, 4).T
+        x, y, z, w = n.get("rotation", (0, 0, 0, 1))
+        m = np.eye(4)
+        m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                              [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                              [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(n.get("scale", (1, 1, 1)))
+        m[:3, 3] = n.get("translation", (0, 0, 0))
+        return m
+
+    out = []
+    for i, n in enumerate(nodes):
+        if not n.get("name", "").startswith("light_") or "color" not in n.get("extras", {}):
+            continue
+        m, at = local(n), i
+        while at in parent:
+            at = parent[at]
+            m = local(nodes[at]) @ m
+        e = n["extras"]
+        out.append((tuple(m[:3, 3]), tuple(e["color"]), float(e["intensity"]), float(e["range"])))
+    return out
+
+
 def contract_names(path, known):
     """Blender suffixes duplicate material names (.001). The contract wants exact names."""
     doc, rest = read_glb(path)

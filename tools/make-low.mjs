@@ -5,7 +5,7 @@
 // result is packed by gltfpack with the flags of `npm run pack`. Every
 // primitive keeps its own material object, and node names and extras stay,
 // so the game and check-assets read it as the same model.
-// Usage: node tools/make-low.mjs [alley yatai ramen]   (needs cwebp on PATH)
+// Usage: node tools/make-low.mjs [alley yatai ramen park]   (needs cwebp on PATH)
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +40,11 @@ export const LOW_RECIPES = {
   ramen: {
     scale: 0.5, most: 512, quality: 75, error: 0.005,
     simplify: ["bowl", "broth", "noodles", "noodle_clump", "renge", "hand_*", "stick_*"],
+  },
+  // The park has no textures: its phone file is the same park with thinner trees, hedges, play things and ground.
+  park: {
+    scale: 0.5, most: 512, quality: 70, error: 0.01,
+    simplify: ["park_ground", "park_skirt", "park_edge", "park_trees", "park_lamps", "park_play_*", "park_toilet"],
   },
 };
 
