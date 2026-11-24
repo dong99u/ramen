@@ -7,7 +7,6 @@
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
 import { dishById, fullBowl } from "../../shared/dishes.js";
-import { bestCart, cartName, freeSeats } from "../../shared/carts.js";
 import { LINE } from "../../shared/line.js";
 import { playLine } from "../play/index.js";
 import { answerRefusal, playRefusal } from "../play/words.js";
@@ -458,6 +457,7 @@ export function stackBowls(count, dishIds = Object.keys(dishById)) {
  *   label  the same for a screen reader
  *   pick   the pill opens the cart sheet: there is an alley to choose from, on a server that
  *          moves guests between carts (it is the one that sends `places`)
+ *   chain  false in the public alley, which has no other cart to go to: no lanterns, and no 서버 button
  * `alley` is the room client's alley view; null offline or on an older server.
  * `waiting` is how many guests of this cart wait for a stool. A lantern is lit
  * by the guests in its cart against the stools, so six guests or twelve are
@@ -499,10 +499,10 @@ export function cartPill({
   }));
   const open = whole(alley.open) ? alley.open : null;
   const line = whole(waiting) ? waiting : 0;
-  const named = alley.public === true;
+  const shared = alley.public === true;
   return {
     parts: [
-      ...(named ? [{ text: cartName(alley.cart) }] : [{ text: `${alley.cart}번째` }, { text: " 포장마차", long: true }]),
+      ...(shared ? [{ text: "밤비 ", long: true }, { text: "골목" }] : [{ text: `${alley.cart}번째` }, { text: " 포장마차", long: true }]),
       // Beside the other buttons a 390 px phone has room for one count: with a line, how long it is.
       { text: ` · ${count}명`, long: line > 0 },
       ...(line ? [{ text: ` · 대기 ${line}` }] : []),
@@ -510,8 +510,9 @@ export function cartPill({
     lamps,
     open,
     pick: chain.length > 0 && whole(alley.places),
+    chain: !shared,
     label: [
-      named ? cartName(alley.cart) : `${alley.cart}번째 포장마차`,
+      shared ? "밤비 골목" : `${alley.cart}번째 포장마차`,
       `손님 ${count}명`,
       line ? `대기 ${line}명` : null,
       chain.length > 1 ? `이어진 포장마차 ${chain.length}곳` : null,
@@ -524,64 +525,21 @@ export function cartPill({
 
 /** What the pill says it does, after what it shows, for a screen reader: the 서버 button beside it opens the sheet. */
 export const PICK_CART = "포장마차 고르기";
-/** The title of the sheet, and of the button that opens it, among the public carts. */
-export const PICK_SERVER = "서버 고르기";
-
 /**
- * 서버 고르기 on the start card: one row per public cart, after the private cart an
- * invite link names, if it names one. `carts` is the list GET /carts answers, null
- * while none has come (or the server cannot be reached); `chosen` is the code the
- * guest picked. The row picked is theirs while they can still go in there, else
- * the one `bestCart` offers.
- *   rows    [{ code, title, text, note, full, picked, best }]
- *   picked  the code "골목으로 들어가기" takes the guest to
- *   note    a line under the list while there is no list to show, or null
+ * The start card's line about where "골목으로 들어가기" leads: the private cart an
+ * invite link names, else the guests in the alley everyone shares. `world` is
+ * what GET /carts says of that alley, null while it has said nothing. Null when
+ * there is nothing to say.
  */
-export function serverRows({ carts = null, invite = null, chosen = null, fallback = "bambi" }) {
-  const list = Array.isArray(carts) ? carts : [];
-  const best = invite ?? bestCart(list)?.code ?? null;
-  const rows = list.map((cart) => {
-    const free = freeSeats(cart);
-    const note = cart.full
-      ? "가득 참"
-      : free
-        ? `빈 자리 ${free}`
-        : cart.waiting >= cart.lineMax
-          ? "줄이 꽉 참"
-          : "줄 서기";
-    return {
-      code: cart.code,
-      title: cartName(cart.n),
-      text: `손님 ${cart.guests}명 · 대기 ${cart.waiting}명`,
-      note,
-      full: cart.full,
-      best: cart.code === best,
-    };
-  });
-  if (invite) rows.unshift({ code: invite, title: "초대받은 포장마차", text: invite, note: null, full: false, best: true });
-  const keep = rows.find((row) => row.code === chosen && !row.full);
-  const picked = keep ? chosen : (best ?? chosen ?? invite ?? fallback);
-  for (const row of rows) row.picked = row.code === picked;
-  const note = carts === null ? "서버 목록을 불러오는 중이에요." : best === null ? "모든 서버가 가득 찼어요. 잠시 뒤에 다시 골라 주세요." : null;
-  return { rows, picked, note };
+export function doorLine({ world = null, invite = null }) {
+  if (invite) return `초대받은 포장마차 · ${invite}`;
+  if (world?.full) return turnedAway(null);
+  return whole(world?.guests) ? `지금 골목에 손님 ${world.guests}명` : null;
 }
 
-/** Told on the start card when the cart the guest picked was full by the time they got to its door. */
-export const turnedAway = (code, n) =>
-  `${n ? `${cartName(n)}이` : "그 포장마차가"} 가득 찼어요. 다른 곳을 골라 주세요.`;
-
-/**
- * A guest in the line of a public cart hears of another one with a stool free right now:
- * its name, or null. `alley` is the room client's alley view.
- */
-export function freeElsewhere(alley) {
-  if (alley?.public !== true || !Array.isArray(alley.chain)) return null;
-  const stools = alley.capacity ?? contract.world.stoolCount;
-  const other = alley.chain.find(
-    (entry) => entry.cart !== alley.cart && entry.waiting === 0 && entry.seated < stools && entry.guests < (alley.places ?? Infinity),
-  );
-  return other ? cartName(other.cart) : null;
-}
+/** Told on the start card when the room was full by the time the guest got to its door. `invite` as in doorLine. */
+export const turnedAway = (invite) =>
+  `${invite ? "초대받은 포장마차가" : "골목이"} 가득 찼어요. 잠시 뒤에 다시 와 주세요.`;
 
 /**
  * 줄: where one guest stands with the stools, read from the snapshot alone.
@@ -662,7 +620,6 @@ export function cartSheet({ alley, me = null, line = null }) {
   const stools = alley.capacity ?? contract.world.stoolCount;
   const places = whole(alley.places) ? alley.places : Infinity;
   const count = (value) => (whole(value, 0) ? value : 0);
-  const named = alley.public === true;
   const rows = chain.map((entry) => {
     const mine = entry.cart === alley.cart;
     const guests = count(entry.guests);
@@ -670,7 +627,7 @@ export function cartSheet({ alley, me = null, line = null }) {
     const free = waiting ? 0 : Math.max(0, stools - count(entry.seated ?? guests));
     const full = !mine && guests >= places;
     const note = mine ? "지금 여기" : full ? "가득 참" : free ? `빈 자리 ${free}` : null;
-    const name = named ? cartName(entry.cart) : `${entry.cart}번째`;
+    const name = `${entry.cart}번째`;
     const text = `${name} · 손님 ${guests}명 · 대기 ${waiting}명`;
     return {
       cart: entry.cart,
@@ -678,24 +635,21 @@ export function cartSheet({ alley, me = null, line = null }) {
       note,
       mine,
       full,
-      label: [named ? name : `${name} 포장마차`, `손님 ${guests}명`, `대기 ${waiting}명`, note].filter(Boolean).join(" · "),
+      label: [`${name} 포장마차`, `손님 ${guests}명`, `대기 ${waiting}명`, note].filter(Boolean).join(" · "),
     };
   });
   const leaving = me && SEATED(me) ? "seat" : line && (line.call || line.place) ? "line" : null;
   return {
     rows,
-    title: named ? PICK_SERVER : PICK_CART,
-    named,
-    open: !named && alley.canOpen === true,
+    open: alley.canOpen === true,
     leaving,
     phase: leaving === "seat" ? me.visit.phase : null,
   };
 }
 
 /** The question a guest who would give something up is asked before moving. `cart` is null for a new cart. */
-export function confirmMove({ cart, leaving, phase = null, named = false }) {
-  // 호점 ends in a consonant and takes 으로; a 포장마차 takes 로.
-  const where = !whole(cart) ? "새 포장마차로" : named ? `${cartName(cart)}으로` : `${cart}번째 포장마차로`;
+export function confirmMove({ cart, leaving, phase = null }) {
+  const where = !whole(cart) ? "새 포장마차로" : `${cart}번째 포장마차로`;
   if (leaving === "line") return `줄에서 나와 ${where} 갈까요? 지금 순서는 없어져요.`;
   const loss =
     phase === "cooking"
@@ -876,9 +830,7 @@ export function actionBar(view) {
     if (line.place)
       return {
         status: `대기 ${line.place}번째`,
-        detail: view.elsewhere
-          ? `${view.elsewhere}에 빈 자리가 있어요 · 위쪽 서버 버튼으로 옮길 수 있어요`
-          : view.touch
+        detail: view.touch
           ? "자리가 나면 불러 드려요. 줄에서는 제자리에 서 있어요."
           : "자리가 나면 불러 드려요. 줄에서는 제자리에 서 있어요 · X 줄에서 나가기",
         actions: [{ id: "unwait", ...key("줄에서 나가기", "X") }],

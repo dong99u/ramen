@@ -1,12 +1,12 @@
 import "./style.css";
 import { createAnalytics, isTeam, wantsTracking, whenHuman } from "./analytics.js";
-import { publicNumber } from "../shared/carts.js";
+import { PUBLIC_ROOM, roomFor } from "../shared/carts.js";
 import { roomCodeFor } from "../shared/protocol.js";
 import { firstModels } from "./assets/lazy.js";
 import { disposeModel, loadModels } from "./assets/load.js";
 import { modules } from "./assets/modules.js";
 import { createAudio } from "./audio/audio.js";
-import { DEFAULT_ROOM, contract } from "./config.js";
+import { contract } from "./config.js";
 import { installDebug } from "./debug.js";
 import { createEngine } from "./engine/renderer.js";
 import {
@@ -20,7 +20,7 @@ import {
 } from "./engine/quality.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud/hud.js";
-import { serverRows, turnedAway } from "./present/tables.js";
+import { doorLine, turnedAway } from "./present/tables.js";
 
 const bootAt = performance.now();
 const params = new URLSearchParams(location.search);
@@ -48,17 +48,13 @@ try {
 if (muted) audio.setMuted(true);
 
 /**
- * The room a typed name leads to: the same code the room server makes of it,
- * so friends who type the same name meet however they typed it.
+ * The room the address leads to. A typed name becomes the same code the room
+ * server makes of it, so friends who type the same name meet however they
+ * typed it; no name is the public room.
  */
-function roomFor(typed) {
-  return roomCodeFor(typed) ?? DEFAULT_ROOM;
-}
-
-const room = roomFor(params.get("room"));
-/** A link to a private cart is the cart it invites to; a link to a public one only picks that one in the list. */
-const invite = params.has("room") && !publicNumber(room) ? room : null;
-const linked = params.has("room") && publicNumber(room) ? room : null;
+const room = roomFor(roomCodeFor(params.get("room")));
+/** The private cart an invite link leads to, or null in the public room. */
+const invite = room === PUBLIC_ROOM ? null : room;
 const boot = { stage: "loading", error: null };
 
 /** An HTTP path of the room server (/carts, /festival): the page's own, or the one `?server=` points at. */
@@ -71,30 +67,29 @@ function serverAddress(path) {
   url.search = "";
   return url.href;
 }
-const cartsAddress = () => serverAddress("/carts");
 
-/** 서버 고르기: the start card's list, fetched every few seconds while the card is up. */
-const CARTS_EVERY_MS = 3000;
-let cartsTimer = null;
+/** The start card's line about the door and the sky behind the card, asked for every few seconds while the card is up. */
+const DOOR_EVERY_MS = 3000;
+let doorTimer = null;
 let lobbyWeather = "rain";
-async function refreshCarts() {
-  let carts = null;
+async function refreshDoor() {
+  let world = null;
   try {
-    const response = await fetch(cartsAddress(), { cache: "no-store" });
+    const response = await fetch(serverAddress("/carts"), { cache: "no-store" });
     if (response.ok) {
       const listing = await response.json();
-      carts = listing.carts ?? null;
+      world = listing.world ?? null;
       lobbyWeather = listing.weather;
     }
   } catch {}
-  hud.setServers(serverRows({ carts, invite, chosen: hud.chosenServer ?? linked, fallback: DEFAULT_ROOM }));
+  hud.setDoor(doorLine({ world, invite }));
 }
-function watchCarts(on) {
-  clearInterval(cartsTimer);
-  cartsTimer = null;
+function watchDoor(on) {
+  clearInterval(doorTimer);
+  doorTimer = null;
   if (!on) return;
-  refreshCarts();
-  cartsTimer = setInterval(refreshCarts, CARTS_EVERY_MS);
+  refreshDoor();
+  doorTimer = setInterval(refreshDoor, DOOR_EVERY_MS);
 }
 
 function copyByHand(text) {
@@ -117,26 +112,26 @@ const hud = createHud({
   onLook(look) {
     game?.setPreview(look);
   },
-  async onStart({ name, look, room: picked, aff = null, affBefore = null }) {
+  async onStart({ name, look, aff = null, affBefore = null }) {
     if (!muted) audio.unlock().then(renderSound);
-    const code = picked ?? room;
-    watchCarts(false);
+    watchDoor(false);
     game.start({
       name,
       look,
-      room: code,
+      room,
       url: params.get("server") ?? undefined,
       calm: hud.calm,
       aff,
-      // The cart filled up before the guest got to its door: back to the list, which says so.
+      // The room filled up before the guest got to its door: back to the card, which says so.
       onFull() {
         boot.stage = "start";
-        hud.showStart({ message: turnedAway(code, publicNumber(code)) });
-        watchCarts(true);
+        hud.showStart({ message: turnedAway(invite) });
+        watchDoor(true);
       },
     });
     analytics.watch(game.client, game);
-    analytics.capture("entered", { invited: params.has("room"), cart: publicNumber(code) ?? "private", calm: hud.calm, affiliated: Boolean(aff) });
+    // `cart` is what the counts of the three public rooms were kept by: the public room is still its 1.
+    analytics.capture("entered", { invited: params.has("room"), cart: invite ? "private" : 1, calm: hud.calm, affiliated: Boolean(aff) });
     if (aff && (aff.campus !== affBefore?.campus || aff.cls !== affBefore?.cls))
       analytics.capture("affiliation_set", { campus: aff.campus });
     boot.stage = "play";
@@ -360,7 +355,7 @@ function filesFor(tier) {
 async function main() {
   // The card is up at once: the guest names themselves and picks a look while the alley loads behind it.
   hud.showStart();
-  watchCarts(true);
+  watchDoor(true);
   const formAt = performance.now();
   hud.setLoading(0, "골목을 짓는 중…");
   const start = quality.choice === "auto" ? guessTier(engine.renderer) : quality.choice;

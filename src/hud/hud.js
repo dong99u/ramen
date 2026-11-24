@@ -161,54 +161,12 @@ export function createHud({
   /** The start card is up while the alley loads; its button opens when `setReady` says the alley is built. */
   let ready = false;
   /**
-   * 서버 고르기 on the start card (present/tables.js serverRows). A row the guest
-   * picks stays theirs while the list refreshes; the room goes with the press.
+   * The start card's line about the door (present/tables.js doorLine). What a
+   * full room said when it turned the guest away stays until they try it again.
    */
-  let servers = null;
-  let chosenServer = null;
-  let serverKey = "";
-  /** The row "골목으로 들어가기" goes to: the guest's own pick while it may still be entered, else the one the list offers. */
-  const pickedServer = () =>
-    servers?.rows.find((row) => row.code === chosenServer && !row.full)?.code ?? servers?.picked ?? null;
-  function drawServers() {
-    if (!servers) return;
-    const list = $("servers");
-    const key = servers.rows.map((row) => row.code).join("|");
-    if (key !== serverKey) {
-      serverKey = key;
-      list.replaceChildren(
-        ...servers.rows.map((row) => {
-          const label = document.createElement("label");
-          label.className = "server";
-          const input = document.createElement("input");
-          Object.assign(input, { type: "radio", name: "server", value: row.code });
-          const title = document.createElement("b");
-          const text = document.createElement("span");
-          const note = document.createElement("small");
-          label.append(input, title, text, note);
-          return label;
-        }),
-      );
-    }
-    list.querySelectorAll("label.server").forEach((label, i) => {
-      const row = servers.rows[i];
-      const [input, title, text, note] = label.children;
-      input.disabled = row.full;
-      input.checked = row.code === pickedServer();
-      label.classList.toggle("best", row.best);
-      label.classList.toggle("full", row.full);
-      title.textContent = row.title;
-      text.textContent = row.text;
-      note.textContent = row.note ?? "";
-      input.setAttribute("aria-label", [row.title, row.text, row.note].filter(Boolean).join(" · "));
-    });
-    if (!$("servers-note").dataset.held) $("servers-note").textContent = servers.note ?? "";
-  }
-  $("servers").addEventListener("change", (event) => {
-    if (event.target.name !== "server") return;
-    chosenServer = event.target.value;
-    delete $("servers-note").dataset.held;
-  });
+  let door = null;
+  let turned = null;
+  const drawDoor = () => ($("door").textContent = turned ?? door ?? "");
 
   $("start").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -218,7 +176,9 @@ export function createHud({
       localStorage.setItem(STORE, JSON.stringify({ name, ...look, aff: affiliation }));
     } catch {}
     $("enter").disabled = true;
-    onStart({ name, look: { ...look }, room: pickedServer(), aff: affiliation, affBefore: readAffiliation(stored.aff) });
+    turned = null;
+    drawDoor();
+    onStart({ name, look: { ...look }, aff: affiliation, affBefore: readAffiliation(stored.aff) });
   });
 
   const narrow = matchMedia("(max-width: 720px)");
@@ -758,13 +718,13 @@ export function createHud({
       button.firstElementChild.textContent = row.text;
       button.lastElementChild.textContent = row.note ?? "";
     });
-    $("carts-title").textContent = sheet.title ?? PICK_CART;
+    $("carts-title").textContent = PICK_CART;
     $("carts-new").hidden = !sheet.open;
     $("carts-new").textContent = NEW_CART;
     $("carts").classList.toggle("asking", Boolean(asking));
     $("carts-confirm").hidden = !asking;
     $("carts-ask").textContent = asking
-      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase, named: sheet.named })
+      ? confirmMove({ cart: asking.cart ?? null, leaving: sheet.leaving, phase: sheet.phase })
       : "";
     placeToast();
   }
@@ -847,6 +807,7 @@ export function createHud({
     guests.dataset.status = pill.status;
     guests.toggleAttribute("data-lamps", model.lamps.length > 0);
     guests.setAttribute("aria-label", model.label);
+    $("servers-open").hidden = model.chain === false;
     $("servers-open").disabled = !model.pick;
     if (!model.pick) setCartsOpen(false);
     $("guests-text").innerHTML = model.parts
@@ -980,19 +941,15 @@ export function createHud({
       $("start").hidden = false;
       $("enter").disabled = !ready;
       if (message) {
-        $("servers-note").textContent = message;
-        $("servers-note").dataset.held = "1";
+        turned = message;
+        drawDoor();
         toast(message);
       }
     },
-    /** The start card's list of servers (present/tables.js serverRows). */
-    setServers(model) {
-      servers = model;
-      drawServers();
-    },
-    /** The server the guest picked on the start card, or null while they have picked none. */
-    get chosenServer() {
-      return chosenServer;
+    /** The start card's line about the door, or null for none. */
+    setDoor(text) {
+      door = text;
+      drawDoor();
     },
     showGame() {
       $("start").hidden = true;

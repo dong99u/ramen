@@ -54,7 +54,6 @@ import {
   greetingFor,
   hushed,
   leftBowl,
-  freeElsewhere,
   lineHold,
   lineOf,
   nameBadge,
@@ -1704,7 +1703,7 @@ export function createGame({
     joined = false;
     newRoom = true;
     lastOwnStool = null;
-    Object.assign(local, { started: false, linePlace: -1, steppedFor: undefined, elsewhere: null, glance: null, peek: null });
+    Object.assign(local, { started: false, linePlace: -1, steppedFor: undefined, glance: null, peek: null });
     play.focus = play.picked = play.request = play.offer = play.asking = null;
     loco.stop();
     labels.hushAll();
@@ -2111,14 +2110,6 @@ export function createGame({
         ahead = index >= 0 ? index + (busy ? 1 : 0) : 0;
       }
       const line = myLine();
-      // A guest in the line hears once of another public cart with a stool free right now.
-      const elsewhere = line.place ? freeElsewhere(client?.alley) : null;
-      if (elsewhere && elsewhere !== local.elsewhere) {
-        const hint = `${elsewhere}에 빈 자리가 있어요. 위쪽 서버 버튼으로 옮길 수 있어요.`;
-        hud.toast(hint);
-        hud.announce(hint);
-      }
-      local.elsewhere = elsewhere;
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       // A place in focus says what it is in the help box, as the box would have nothing better to say.
       const placeText = focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
@@ -2143,7 +2134,6 @@ export function createGame({
             local.glance === "left" && local.sides?.right.length,
           ),
           queueAhead: ahead,
-          elsewhere,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
           reviewed: festival.reviewed,
         }), own ? { offers: own.offers, text: own.text ?? placeText } : {}),

@@ -804,7 +804,7 @@ test("주소창에 적은 방 이름은 한글이든 길든 그 이름만의 방
   assert.equal(friend.client.room, minji.client.room);
   await minji.until(() => minji.client.state.guests.length === 2, "같은 이름으로 온 친구");
   assert.equal(plain.client.room, "bambi-1a2b", "쓸 수 있는 코드는 그대로 쓴다");
-  assert.equal(open.client.room, "bambi", "이름이 없으면 빈 자리가 있는 공개 서버");
+  assert.equal(open.client.room, "bambi", "이름이 없으면 공개 방");
   assert.equal(new Set([minji, ...others].map((p) => p.client.room)).size, 6);
   for (const p of others)
     assert.equal(p.client.state.guests.length, 1, p.client.room + "에는 혼자다");
