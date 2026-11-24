@@ -1,26 +1,12 @@
+import { KINDS, things } from "../../shared/loose.js";
 import { world as W } from "../config.js";
 import { onStreet } from "./colliders.js";
 
 const { vending } = W.play;
-/** The can of props.glb (can_hot): its origin is at its middle and it stands along its Y. Kilograms of an empty steel can. */
-const CAN = { radius: 0.033, half: 0.052, mass: 0.04 };
 /** Metres from the machine at which the cans are read and laid out: a guest walking down the alley has them before they get there. */
 const NEAR = 8;
 /**
- * Where the empty cans lie, [x, z, the heading of the can's length]: on the
- * paving to either side of the machine, by the left wall of the alley run,
- * clear of the spot a guest uses the machine from and of every col_ box.
- */
-const SPOTS = [
-  [-2.42, 11.95, 0.4],
-  [-2.18, 12.2, 1.9],
-  [-2.45, 12.4, 2.7],
-  [-2.36, 10.5, 1.2],
-  [-2.1, 10.3, 0.2],
-];
-
-/**
- * 빈 캔: a few empty cans on the ground by the vending machine that a guest
+ * 빈 캔: the empty cans of shared/loose.js on the ground by the vending machine that a guest
  * knocks about by walking or running into them (physics.js `addProp`). They
  * do not hold a guest up, and they are this page's own: no other guest sees
  * them move, and the room knows nothing of them. One that gets off the street
@@ -35,15 +21,16 @@ export function createLitter({ scene, physics, props }) {
   function scatter() {
     asked = true;
     props
-      .take("can_hot")
+      .take(KINDS.can.model)
       .then((model) => {
         if (gone) return;
-        for (const [x, z, yaw] of SPOTS) {
+        for (const { kind, at, rot } of Object.values(things)) {
+          const { radius, half, mass } = KINDS[kind];
           const object = model.clone();
-          object.position.set(x, CAN.radius, z);
-          object.rotation.set(Math.PI / 2, yaw, 0, "YXZ");
+          object.position.set(...at);
+          object.quaternion.set(...rot);
           scene.add(object);
-          const body = physics.addProp(object, { shape: { capsule: [CAN.radius, CAN.half] }, mass: CAN.mass, inside: onStreet });
+          const body = physics.addProp(object, { shape: { capsule: [radius, half] }, mass, inside: onStreet });
           cans.push({ object, body });
         }
       })
