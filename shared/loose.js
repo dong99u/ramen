@@ -84,9 +84,11 @@ export const lapsed = (thing, now) => thing.owner !== null && now - thing.t > LO
  * - "far": the guest is not moving it yet and stands out of reach of where it lies.
  * - "off": the place is off the street, under the ground or up in the air.
  * - "fast": it is further from where the room had it than a thing can roll in
- *   the time since (for a thing just set moving, in one report's time). Where
- *   the thing is laid is always near enough: one that left the street is put
- *   back there.
+ *   the time since the room last heard of it, which is never counted as more
+ *   than `ownerMs`: a page that stalls for a moment is still taken at its
+ *   word, and a thing that has lain a while may be found a kick's length away.
+ *   Where the thing is laid is always near enough: one that left the street
+ *   is put back there.
  */
 export function whyNotMove(id, thing, { by, pose, at, now }) {
   if (thing.owner !== null && thing.owner !== by && !lapsed(thing, now)) return "owned";
@@ -95,7 +97,7 @@ export function whyNotMove(id, thing, { by, pose, at, now }) {
   const [low, high] = LOOSE.height;
   if (!onStreet(at[0], at[2]) || !(at[1] >= low && at[1] <= high)) return "off";
   if (gap(at, things[id].at) <= LOOSE.near) return null;
-  const since = claim ? LOOSE.sendMs : Math.min(Math.max(now - thing.t, 0), LOOSE.ownerMs);
+  const since = Math.min(Math.max(now - thing.t, 0), LOOSE.ownerMs);
   if (gap(at, thing.at) > (LOOSE.topSpeed * (since + LOOSE.sendMs)) / 1000) return "fast";
   return null;
 }

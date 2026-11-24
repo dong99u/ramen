@@ -76,10 +76,15 @@ test("골목 밖, 땅 밑, 공중의 자리는 받지 않는다", () => {
 
 test("가장 빠른 캔보다 멀리 간 자리는 받지 않는다", () => {
   const step = (ms) => (LOOSE.topSpeed * ms) / 1000;
-  // Just set moving: one report's time, and one more for the link.
-  assert.equal(ask(laid("can_0"), { at: nudged("can_0", 0, -step(2 * LOOSE.sendMs) + 0.01) }), null);
-  assert.equal(ask(laid("can_0"), { at: nudged("can_0", 0, -step(2 * LOOSE.sendMs) - 0.01) }), "fast");
-  // Already moving: the time since the room last heard.
+  // Lying a long while: as far as a thing rolls before its mover would have lost it.
+  const far = step(LOOSE.ownerMs + LOOSE.sendMs);
+  const beside = (dz) => ({ x: things.can_0.at[0] + 0.5, z: things.can_0.at[2] + dz });
+  assert.equal(ask(laid("can_0"), { at: nudged("can_0", 0, -far + 0.01), pose: beside(-3) }), null);
+  assert.equal(ask(laid("can_0"), { at: nudged("can_0", 0, far + 0.01), pose: beside(3) }), "fast");
+  // Laid down a moment ago by another guest: only as far as it could have gone since.
+  const fresh = { ...laid("can_0"), t: NOW - 100 };
+  assert.equal(ask(fresh, { at: nudged("can_0", 0, -step(100 + LOOSE.sendMs) - 0.01) }), "fast");
+  // Moving: the time since the room last heard.
   const mine = { ...laid("can_0"), owner: "aaaaaaaaaa", t: NOW - 250 };
   assert.equal(ask(mine, { at: nudged("can_0", 0, -step(250 + LOOSE.sendMs) + 0.01) }), null);
   assert.equal(ask(mine, { at: nudged("can_0", 0, -step(250 + LOOSE.sendMs) - 0.01) }), "fast");
@@ -196,6 +201,7 @@ test("방: 골목 밖의 자리와 너무 멀리 뛴 자리는 받지 않고, �
   cart.say("kicker", spot(0, -0.1));
   assert.equal(cart.say("kicker", spot(-1.5, -0.1)), false, "왼쪽 벽 너머");
   assert.equal(cart.say("kicker", spot(0, -4)), false, "한 틱에 4 m");
+  assert.equal(cart.say("kicker", spot(0, -4), { id: "can_1" }), true, "오래 누워 있던 캔은 한 번 차인 거리만큼 떨어져 있어도 받는다");
   assert.equal(cart.say("kicker", spot(0, -0.2, 5)), false, "하늘 위");
   assert.deepEqual([cart.can().at, cart.can().owner], [spot(0, -0.1), "kicker"], "거절은 아무것도 바꾸지 않는다");
   assert.equal(cart.say("kicker", spot(0, -0.3)), true);
