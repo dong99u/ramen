@@ -167,6 +167,54 @@ test("광선은 상자에서 멈추고, 길이 비면 끝까지 간다", () => {
   });
 });
 
+test("구역의 상자는 들어와 있는 동안만 막고, 내려놓으면 그 자리를 지나간다", () => {
+  withPhysics([box("col_wall", [-6, -5.6], [-5, 5], [0, 3.4])], (physics) => {
+    const district = [box("col_park_bench", [2, 2.6], [-1, 1], [0, 0.42]), box("col_park_toilet", [4, 6], [-1, 1], [0, 2.6])];
+    const eye = { x: 0, y: 1.4, z: 0 };
+    assert.equal(physics.castRay(eye, { x: 1, y: 0, z: 0 }, 9), 9, "구역이 없을 때는 길이 비어 있다");
+    near(walk(physics, { x: 0, z: 0 }, WALK, 0, 300).x, 300 * WALK, 1e-6, "없는 구역은 걸음을 막지 않는다");
+
+    const set = physics.addBoxes(district);
+    assert.equal(set.length, 2);
+    physics.step(1 / 60);
+    near(physics.castRay(eye, { x: 1, y: 0, z: 0 }, 9), 4, 1e-4, "광선은 화장실 벽에서 멈춘다");
+    near(walk(physics, { x: 0, z: 0 }, WALK, 0, 300).x, 2 - RADIUS, 0.01, "걸음은 벤치 앞에서 멈춘다");
+    assert.equal(physics.floorUnder(2.3, 0, 0.5), 0.42, "벤치 위에는 올라설 수 있다");
+    near(walk(physics, { x: 3.2, z: 0 }, WALK, 0, 300).x, 4 - RADIUS, 0.01, "화장실은 벽이다");
+    near(walk(physics, { x: 0, z: 0 }, -WALK, 0, 300).x, -5.6 + RADIUS, 0.01, "처음부터 있던 벽은 그대로다");
+
+    // A can that leans on the bench falls to the ground when the bench is taken away.
+    const can = physics.addProp(thing(2.3, 0.6, 0), { shape: { capsule: [0.033, 0.052] }, mass: 0.04 });
+    const away = { x: -3, z: 3 };
+    for (let i = 0; i < 600 && !can.resting; i++) {
+      physics.slide(away, 0, 0, RADIUS, 0);
+      physics.step(1 / 60);
+    }
+    near(can.at[1], 0.42 + 0.033, 0.005, "캔은 벤치 위에 누워 있다");
+
+    physics.removeBoxes(set);
+    assert.equal(set.length, 0, "내려놓은 묶음은 비어 있다");
+    assert.equal(physics.castRay(eye, { x: 1, y: 0, z: 0 }, 9), 9, "내려놓자마자 길이 빈다");
+    near(walk(physics, { x: 0, z: 0 }, WALK, 0, 300).x, 300 * WALK, 1e-6, "벤치와 화장실이 있던 자리를 지나간다");
+    assert.equal(physics.floorUnder(2.3, 0, 0.5), 0, "벤치가 있던 자리는 땅이다");
+    for (let i = 0; i < 600; i++) {
+      physics.slide(away, 0, 0, RADIUS, 0);
+      physics.step(1 / 60);
+      if (i > 30 && can.resting) break;
+    }
+    near(can.at[1], 0.033, 0.005, "벤치에 놓였던 캔은 땅으로 내려온다");
+    near(walk(physics, { x: 0, z: 0 }, -WALK, 0, 300).x, -5.6 + RADIUS, 0.01, "골목의 벽은 남아 있다");
+
+    const again = physics.addBoxes(district);
+    physics.step(1 / 60);
+    near(walk(physics, { x: 0, z: 0 }, WALK, 0, 300).x, 2 - RADIUS, 0.01, "다시 들이면 다시 막는다");
+    // A guest whom the district comes in around is put outside its box by their next step.
+    const caught = walk(physics, { x: 5, z: 0.6 }, 0, WALK, 1);
+    assert.ok(caught.z >= 1 + RADIUS - 0.01, `화장실 안에 서 있던 손님은 밖으로 나온다: ${caught.z}`);
+    physics.removeBoxes(again);
+  });
+});
+
 /** A street 4 m wide and 8 m long with a wall on every side. */
 const STREET = [
   box("col_left", [-2.4, -2], [-4, 4], [0, 3.4]),
