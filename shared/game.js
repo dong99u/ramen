@@ -97,10 +97,13 @@ export function begin(room, games) {
 }
 
 /**
- * A guest is out of the game: they left the room or sat down at the cart.
- * Out of a gathering they are just off the roster, and the last one out ends
- * it. Once it runs, the 술래 leaving calls it off, and so does the last of
- * the others; anyone else leaving is the game's to judge (`left`).
+ * A guest is out of the game: they said so (the room's `game` input), left
+ * the room or sat down at the cart. Out of a gathering they are just off the
+ * roster, and the last one out ends it. Once it runs, the 술래 leaving calls
+ * it off, and so does the last of the others; anyone else leaving is the
+ * game's to judge (`left`). The leaving is told first whatever it does to the
+ * game: a call-off lists who is still in it, so that alone would tell the
+ * guest who left nothing.
  */
 export function leave(room, id, games) {
   const game = room.game;
@@ -108,14 +111,15 @@ export function leave(room, id, games) {
   game.players = game.players.filter((player) => player !== id);
   touch(room);
   if (game.phase === "over") return [];
+  const told = [news(room, "leave", id, { count: game.players.length })];
   if (game.phase === "gathering") {
-    if (game.players.length === 0) return callOff(room, "few");
+    if (game.players.length === 0) return [...told, ...callOff(room, "few")];
     if (game.by === id) game.by = game.players[0];
-    return [news(room, "leave", id, { count: game.players.length })];
+    return told;
   }
-  if (game.it === id) return callOff(room, "it");
-  if (game.players.length < GAME.min) return callOff(room, "few");
-  return [news(room, "leave", id, { count: game.players.length }), ...games[game.kind].left(room, game, id)];
+  if (game.it === id) return [...told, ...callOff(room, "it")];
+  if (game.players.length < GAME.min) return [...told, ...callOff(room, "few")];
+  return [...told, ...games[game.kind].left(room, game, id)];
 }
 
 /** Once a reduce: the gathering ends at its time, the result goes at its, and a running game is its own to move. */

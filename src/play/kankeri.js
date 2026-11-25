@@ -199,10 +199,11 @@ const RESULT = {
 
 /**
  * The banner over the scene while a game is on, for the guest `id`:
- * { title, detail, time, dark } or null. `time` is the seconds that count
- * down, written as the guest reads them; `dark` { count, line } is the
- * 술래's shut eyes. A guest who does not play sees the gathering only on the
- * park's ground (`near`), and the result wherever they are.
+ * { title, detail, time, dark, leave } or null. `time` is the seconds that
+ * count down, written as the guest reads them; `dark` { count, line } is the
+ * 술래's shut eyes; `leave` is whether the guest has a 나가기 to press, which
+ * is every player until the result. A guest who does not play sees the
+ * gathering only on the park's ground (`near`), and the result wherever they are.
  */
 export function banner(game, id, { now, names, near = false }) {
   if (!game || game.kind !== "kankeri") return null;
@@ -211,11 +212,11 @@ export function banner(game, id, { now, names, near = false }) {
   if (game.phase === "over") {
     const { winner, why } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "숨은 쪽의 승리!";
-    return { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, time: null, dark: null, result: winner };
+    return { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, time: null, dark: null, leave: false, result: winner };
   }
   if (!role && !(near && game.phase === "gathering")) return null;
   if (game.phase === "gathering")
-    return { title: `깡통차기 · ${game.players.length}명`, detail: role ? "친구를 모으는 중" : "원에서 끼면 같이 해요", time: String(secondsTo(game.until, now)), dark: null };
+    return { title: `깡통차기 · ${game.players.length}명`, detail: role ? "친구를 모으는 중" : "원에서 끼면 같이 해요", time: String(secondsTo(game.until, now)), dark: null, leave: Boolean(role) };
   const hiders = game.players.length - 1;
   const tally = `잡힘 ${game.caught.length}/${hiders}`;
   if (game.phase === "counting" || game.phase === "recount") {
@@ -226,6 +227,7 @@ export function banner(game, id, { now, names, near = false }) {
       detail: again ? "깡통이 차였어요 · 모두 풀려났어요" : "숨으세요!",
       time: String(count),
       dark: role === "it" ? { count: String(count), line: again ? "깡통이 차였어요. 다섯을 다시 세요." : "눈을 감고 열을 세요." } : null,
+      leave: true,
     };
   }
   return {
@@ -233,6 +235,7 @@ export function banner(game, id, { now, names, near = false }) {
     detail: game.phase === "racing" ? `${game.found.map((found) => named(names, found)).join(", ")} 들킴 · ${tally}` : tally,
     time: clock(secondsTo(game.endsAt, now)),
     dark: null,
+    leave: true,
   };
 }
 

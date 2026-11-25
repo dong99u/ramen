@@ -261,6 +261,11 @@ const parsers = {
     return ok({ type: "star" });
   },
 
+  /** 놀이터 놀이: the guest is out of the game on the field (shared/game.js `leave`). Leaving is all a page says of a game this way. */
+  game(raw) {
+    return raw.action === "leave" ? ok({ type: "game", action: "leave" }) : bad("game");
+  },
+
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
   go(raw) {
     if (raw.open === true && raw.cart === undefined)
@@ -415,6 +420,7 @@ export const inputFor = {
     ...(msg.rest ? { rest: true } : {}),
   }),
   star: (msg, id) => ({ type: "star", id }),
+  game: (msg, id) => ({ type: "game", id, action: msg.action }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -568,6 +574,7 @@ export const toServer = {
       : { type: "answer", n, pick: reply },
   calm: (on) => ({ type: "calm", on }),
   star: () => ({ type: "star" }),
+  leaveGame: () => ({ type: "game", action: "leave" }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */

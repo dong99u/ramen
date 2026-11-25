@@ -2311,6 +2311,10 @@ export function createGame({
     unfocus() {
       play.picked = null;
     },
+    /** 놀이터 놀이: 나가기 on the game's banner. The room tells everyone, this guest too, what came of it. */
+    leaveGame() {
+      if (!client?.leaveGame()) hud.toast(REFUSAL.connecting);
+    },
     /** E, or a press on the prompt: does what the prompt over the thing in focus offers. */
     use: useFocus,
     /** The wheel to open: of the guest in focus, or the guest's own with `self` (hud.js `openWheel`). */

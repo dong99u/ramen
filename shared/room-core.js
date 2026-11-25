@@ -1131,6 +1131,17 @@ const handlers = {
       putBack(room.loose, input.thing, room.now);
   },
 
+  /**
+   * 놀이터 놀이: a player says they are out of the game on the field, in any
+   * of its phases. What that does to the game is the session's to judge
+   * (shared/game.js `leave`), as when they leave the room. From a guest who
+   * is in no game it is nothing.
+   */
+  game(room, input, events) {
+    if (input.action !== "leave" || !room.guests.has(input.id)) return;
+    tellGame(events, room, leaveGame(room, input.id, games));
+  },
+
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */
   gaze(room, input) {
     const guest = room.guests.get(input.id);
