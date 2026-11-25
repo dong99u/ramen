@@ -2540,6 +2540,7 @@ async function kankeriRound() {
   const watching = await thumbs(c);
   assert.deepEqual([watching.shown, watching.out, watching.small, watching.inside], [["call-0"], [], [], true], `휴대폰: 응원 버튼은 하나이고 다른 것과 겹치지 않는다 ${JSON.stringify(watching)}`);
   assert.equal(await c.locator("#dash").isVisible(), false, "구경하는 손님에게는 대시가 없다");
+  assert.equal(await c.locator("#playground-hint").textContent(), "응원으로 힘을 보태요", "구경하는 손님의 띠가 할 일을 말한다");
   await c.locator("#call-0").tap();
   for (const page of all) await until(page, (id) => window.__game.events.some((event) => event.kind === "game" && event.what === "call" && event.call === "cheer" && event.id === id), c.guestId, { what: `${page.label}: 응원을 들음` });
   for (const page of [a, b]) await until(page, (id) => window.__game.state.stage.played.includes("clap") && window.__game.state.actors.find((actor) => actor.id === id)?.layer === "clap", c.guestId, { what: `${page.label}: 응원하는 손님이 박수를 친다` });
@@ -3339,6 +3340,18 @@ async function keidoroRound() {
     const jailedHands = await thumbs(second);
     assert.deepEqual([jailedHands.out, jailedHands.small, jailedHands.inside, jailedHands.shown], [[], [], true, ["call-0", "call-1"]], `휴대폰: 외침 버튼 둘이 다른 것과 겹치지 않는다 ${JSON.stringify(jailedHands)}`);
   }
+  // From the jail the camera is the guest's own: a drag looks round the field for where the police guest went.
+  const looked = await second.evaluate(async () => {
+    const canvas = document.getElementById("world");
+    const before = window.__game.game.director.heading;
+    const at = (type, x) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 41, clientX: x, clientY: innerHeight * 0.6, bubbles: true, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+    at("pointerdown", innerWidth * 0.5);
+    for (let n = 1; n <= 8; n += 1) at("pointermove", innerWidth * 0.5 + n * 14);
+    at("pointerup", innerWidth * 0.5 + 112);
+    await new Promise((done) => setTimeout(done, 400));
+    return Math.abs(Math.atan2(Math.sin(window.__game.game.director.heading - before), Math.cos(window.__game.game.director.heading - before)));
+  });
+  assert.ok(looked > 0.1, `갇힌 손님은 감옥에서 둘러볼 수 있다: ${looked.toFixed(2)} rad`);
   await press(second, "Digit1", "#call-0");
   await until(first, () => window.__game.state.stage.marks.some((mark) => mark.side === "alert" && !mark.id) && window.__game.state.stage.played.includes("flash"), null, { what: "잡히지 않은 도둑의 화면에 감옥 위의 표시" });
   assert.equal((await state(cop)).stage.marks.length, 0, "경찰의 화면에는 표시가 없다");

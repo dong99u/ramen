@@ -375,8 +375,19 @@ export function shoutsOf(rules, game, id, where, calling = null) {
   return rules.calls.filter((what) => CALLS[what].who === side).map(button);
 }
 
-/** A band with the shouts of the guest who reads it (`shoutsOf`), as `calls`. A chip has none. */
-export const shoutBand = (model, shouts) => (model && model.size !== "chip" && shouts.length ? { ...model, calls: shouts } : model);
+/** What the band of a guest who stands by a game says they can do about it. */
+const CHEER_HINT = "응원으로 힘을 보태요";
+
+/**
+ * A band with the shouts of the guest who reads it (`shoutsOf`), as
+ * `calls`. A chip has none. A guest who stands by is not left with nothing
+ * to do: their band says the one thing they have.
+ */
+export function shoutBand(model, shouts) {
+  if (!model || model.size === "chip" || !shouts.length) return model;
+  const cheers = model.size === "watch" && shouts.some((one) => one.what === "cheer");
+  return { ...model, calls: shouts, ...(cheers && !model.hint ? { hint: CHEER_HINT } : null) };
+}
 
 /**
  * What a guest reads and sees of a shout (a `call` event of the room), the

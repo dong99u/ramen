@@ -223,7 +223,7 @@ test("공원 문턱: 낀 손님의 발이 공원 가장자리에서 멈추면 �
   assert.equal(banner(hunt(), "a", { ...how, fenced: true }).hint, "놀이 중에는 공원 밖으로 나갈 수 없어요");
   assert.deepEqual([banner(hunt(), "a", { ...how, fenced: true }).step, banner(hunt(), "a", how).hint], ["들키지 않게 숨어요.", "술래 몰래 깡통을 원 밖으로 차면 잡힌 친구가 풀려나요."], "할 일은 그대로이고, 멈추지 않았으면 원래의 한 줄이다");
   assert.equal(banner(hunt(), "it", { ...how, fenced: true }).hint, "놀이 중에는 공원 밖으로 나갈 수 없어요", "술래에게도");
-  assert.equal(banner(hunt(), "w", { ...how, where: "near", fenced: true }).hint, null, "구경하는 손님은 드나든다");
+  assert.equal(banner(hunt(), "w", { ...how, where: "near", fenced: true }).hint, "응원으로 힘을 보태요", "구경하는 손님은 드나든다: 띠는 문턱이 아니라 제 할 일을 말한다");
 });
 
 test("마지막 10초: 도는 판의 남은 시간이 열 초 안이면 띠의 시계가 급해지고 초마다 똑딱인다. 세는 숫자는 그렇지 않다", () => {

@@ -52,6 +52,23 @@ test("띠의 외침: 낀 손님과 구경하는 손님의 띠에 지금 할 수 
   assert.deepEqual(banner(games.keidoro.chase, "w", { ...how, where: "far" }).calls, []);
 });
 
+test("잡힌 손님과 구경하는 손님: 띠가 가만히 기다리라고 하지 않고, 지금 누를 수 있는 외침으로 할 일을 말한다", () => {
+  const how = { now: NOW, names, where: "play" };
+  for (const [kind, game] of [["kankeri", games.kankeri.hunting], ["daruma", games.daruma.chant], ["keidoro", games.keidoro.chase]]) {
+    const caught = banner(game, "b", how);
+    assert.ok(caught.calls.length >= 1, `${kind}: 잡힌 손님에게 외침이 있다`);
+    for (const { label } of caught.calls) assert.ok(caught.hint.includes(label), `${kind}: 띠의 말 "${caught.hint}"이 버튼 "${label}"을 말한다`);
+    assert.doesNotMatch(`${caught.step} ${caught.hint}`, /기다려요/, `${kind}: 기다리라고만 하지 않는다`);
+    const watching = banner(game, "w", { ...how, where: "near" });
+    assert.deepEqual([watching.size, watching.calls.map((one) => one.label), watching.hint], ["watch", ["응원"], "응원으로 힘을 보태요"], `${kind}: 구경하는 손님의 띠`);
+  }
+  assert.match(banner(games.kankeri.hunting, "b", how).hint, /술래 자리를 알려 줘요/);
+  assert.match(banner(games.keidoro.chase, "b", how).hint, /경찰 자리를 알려 줘요/);
+  assert.doesNotMatch(banner(games.daruma.chant, "b", how).hint, /저기 있어/, "다루마상에는 없는 외침을 말하지 않는다");
+  const gathering = { kind: "keidoro", phase: "gathering", players: ["a"], by: "a", until: NOW + 90_000 };
+  assert.deepEqual([banner(gathering, "w", { ...how, where: "near" }).calls, banner(gathering, "w", { ...how, where: "near" }).hint], [[], null], "모으는 동안의 구경하는 띠는 끼는 법을 말할 뿐이다");
+});
+
 test("외침이 일어나면: 말은 외친 손님의 머리 위에 뜨고 알림으로는 뜨지 않으며, 무엇이 보이는지는 읽는 손님의 편마다 다르다", () => {
   const told = (game, call, id, reader, where = "play", more = {}) => newsOf({ kind: "game", game: game.kind, what: "call", call, id, t: NOW, at: { x: 12, z: 46 }, until: NOW + CALLS[call].showMs, ...more }, { myId: reader, names, game, where });
   const fx = (news) => news.stage.map((effect) => effect.fx);
