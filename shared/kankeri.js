@@ -154,16 +154,24 @@ export const kankeri = {
 
   /** Nothing a guest does with their own body is the game's to judge. */
   did: () => [],
+
+  /** Back to the gathering: nobody is found or caught, the round has no end, and the can stands in its circle. */
+  reset(room, game) {
+    const out = [...game.caught];
+    for (const kept of ["found", "caught", "endsAt"]) delete game[kept];
+    if (!isHome(KICK_CAN, room.loose[KICK_CAN])) putBack(room.loose, KICK_CAN, room.now);
+    return out;
+  },
 };
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
 export const kankeriKinds = {
   /**
    * 깡통차기: at the circle. With no game on, it opens the gathering; during
-   * the gathering it joins it; and the guest who opened it starts it early
-   * with the same key once someone has joined.
+   * the gathering it joins it; and the host starts it with the same key
+   * once someone has joined.
    */
-  kankeri: opening("kankeri", kankeri, { place: KANKERI.circle, metres: KANKERI.joinReach }),
+  kankeri: opening("kankeri", { place: KANKERI.circle, metres: KANKERI.joinReach }),
   /**
    * 찾았다!: the 술래 calls out a hider within `sight`. That catches nobody
    * yet: the 술래 has to get a foot on the can (`kankeri_step`) first.

@@ -145,14 +145,21 @@ export const keidoro = {
 
   /** Nothing a guest does with their own body is the game's to judge. */
   did: () => [],
+
+  /** Back to the gathering: nobody is jailed or safe, and the round has no end. */
+  reset(room, game) {
+    const out = [...game.jailed];
+    for (const kept of ["jailed", "safe", "endsAt"]) delete game[kept];
+    return out;
+  },
 };
 
 const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
 export const keidoroKinds = {
-  /** ケイドロ: at the jail's gate. It opens the gathering, joins it, and starts it early for the guest who opened it. */
-  keidoro: opening("keidoro", keidoro, { place: KEIDORO.gate, metres: KEIDORO.joinReach }),
+  /** ケイドロ: at the jail's gate. It opens the gathering, joins it, and starts it for its host. */
+  keidoro: opening("keidoro", { place: KEIDORO.gate, metres: KEIDORO.joinReach }),
   /**
    * 잡았다!: a police guest catches a free thief within reach, and the thief
    * stands in the jail. Not one who was just let out. With every thief in the

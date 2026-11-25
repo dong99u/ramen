@@ -249,14 +249,21 @@ export const daruma = {
     if (play !== "jump" || game.phase !== "look" || room.now < game.graceAt) return [];
     return roleIn(game, guest.id) === "runner" ? seen(room, game, guest.id, "jump") : [];
   },
+
+  /** Back to the gathering: nobody is caught, and nothing of a chant or a look is left. */
+  reset(room, game) {
+    const out = [...game.caught];
+    for (const kept of ["caught", "endsAt", "since", "turnAt", "rushAt", "pace", "graceAt", "marks"]) delete game[kept];
+    return out;
+  },
 };
 
 const turning = (game) => game.phase === "chant" || game.phase === "look";
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
 export const darumaKinds = {
-  /** だるまさんが転んだ: at the post. It opens the gathering, joins it, and starts it early for the guest who opened it. */
-  daruma: opening("daruma", daruma, { place: DARUMA.stand, metres: DARUMA.joinReach }),
+  /** だるまさんが転んだ: at the post. It opens the gathering, joins it, and starts it for its host. */
+  daruma: opening("daruma", { place: DARUMA.stand, metres: DARUMA.joinReach }),
   /**
    * The 술래's one key. In a chant it hurries it: what is left of the chant
    * comes out in `rushMs` and then they turn. In a look it ends it, and the

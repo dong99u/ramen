@@ -52,6 +52,11 @@ function park(spots = {}, rules = {}) {
     walk: (id, [x, z], wait = 100) => feed({ type: "move", id, x, z, yaw: 0, moving: false }, wait),
     leave: (id) => feed({ type: "leave", id }),
     wait: (ms) => feed({ type: "tick" }, ms),
+    /** The host starts the gathering and the beat goes by: the events of the game beginning. */
+    begin() {
+      feed({ type: "game", id: room.game.by, action: "start" });
+      return kit.wait(room.rules.gameStartMs);
+    },
     /** A play of the table, as the page's message would arrive `wait` ms on; the events it made. */
     play(id, kind, { wait = 600, ...detail } = {}) {
       const parsed = parseClientMessage(JSON.stringify(toServer.play(kind, detail)));
@@ -64,12 +69,18 @@ function park(spots = {}, rules = {}) {
       assert.equal(parsed.ok, true, parsed.code);
       return feed(inputFor.game(parsed.msg, id), 200).filter((event) => event.kind === "game");
     },
+    /** A key of the band that is the host's (시작, 다시 모으기), as the page's message would arrive; the game's events it made. */
+    host(id, action) {
+      const parsed = parseClientMessage(JSON.stringify(action === "start" ? toServer.startGame() : toServer.regatherGame()));
+      assert.equal(parsed.ok, true, parsed.code);
+      return feed(inputFor.game(parsed.msg, id), 0).filter((event) => event.kind === "game");
+    },
     told: (what) => log.filter((event) => event.kind === "game" && event.what === what),
     refusal: (events) => events.find((event) => event.kind === "refused")?.reason ?? null,
     /** The guests at the gate open a game and it begins: { police, thieves }, the police counting in the jail. */
     count(ids = Object.keys(spots)) {
       for (const id of ids) kit.play(id, "keidoro");
-      kit.wait(room.rules.gatherMs);
+      kit.begin();
       assert.equal(kit.game.phase, "counting");
       const police = [...kit.game.its];
       return { police, thieves: ids.filter((id) => !police.includes(id)) };
@@ -136,9 +147,9 @@ test("규칙: 시간과 거리는 모두 방의 규칙이라 ROOM_RULES로 바�
   assert.deepEqual([R.keidoroCountMs, R.keidoroRoundMs, R.keidoroSafeMs, R.keidoroReach, R.keidoroFreeReach, R.keidoroSlack], [10000, 180000, 3000, 1.3, 1, 0.8]);
   const seen = publicRules({ ...R, keidoroReach: 2, keidoroFreeReach: 1.5 });
   assert.deepEqual([seen.keidoroReach, seen.keidoroFreeReach, "keidoroSlack" in seen], [2, 1.5, false]);
-  const quick = park(three, { gatherMs: 1000, keidoroCountMs: 500, keidoroRoundMs: 2000, keidoroReach: 3, keidoroSlack: 0.1 });
+  const quick = park(three, { keidoroCountMs: 500, keidoroRoundMs: 2000, keidoroReach: 3, keidoroSlack: 0.1 });
   for (const id of Object.keys(three)) quick.play(id, "keidoro", { wait: 100 });
-  quick.wait(1000);
+  quick.begin();
   assert.equal(quick.game.phase, "counting");
   const [police] = quick.game.its;
   const [thief] = thievesOf(quick.game);
@@ -149,11 +160,11 @@ test("규칙: 시간과 거리는 모두 방의 규칙이라 ROOM_RULES로 바�
   assert.deepEqual(whats(quick.wait(2000)), [["over", null, "time"]], "줄인 판 시간이 지나면 끝난다");
 });
 
-test("모으기: 감옥의 문에서 열고 끼고, 연 손님이 바로 시작하며, 알림은 다른 두 놀이와 같다. 멀리서는 못 끼고 혼자면 접힌다", () => {
+test("모으기: 감옥의 문에서 열고 끼고, 연 손님이 시작하며, 알림은 다른 두 놀이와 같다. 멀리서는 못 끼고 오래 그대로면 접힌다", () => {
   const p = park({ ...three, faraway1: by(0, 6) });
   const [a, b, c] = Object.keys(three);
   assert.deepEqual(whats(p.play(a, "keidoro")), [["gather", a, null]]);
-  assert.deepEqual([p.game.kind, p.game.phase, p.game.players, p.game.by, p.game.until], ["keidoro", "gathering", [a], a, p.now + R.gatherMs]);
+  assert.deepEqual([p.game.kind, p.game.phase, p.game.players, p.game.by, p.game.until], ["keidoro", "gathering", [a], a, p.now + R.gatherIdleMs]);
   assert.equal(roleIn(p.game, a), "player");
   assert.equal(p.refusal(p.play(a, "keidoro")), "alone", "혼자서는 시작하지 못한다");
   assert.equal(p.refusal(p.play("faraway1", "keidoro")), "far", "문에서 먼 손님은 끼지 못한다");
@@ -161,8 +172,9 @@ test("모으기: 감옥의 문에서 열고 끼고, 연 손님이 바로 시작�
   assert.equal(p.refusal(p.play(b, "keidoro")), "joined");
   assert.deepEqual(whats(p.play(c, "keidoro")), [["join", c, 3]]);
   assert.deepEqual([running(p.game), playing(p.game, a)], [false, false], "모으는 동안은 아직 판이 아니다");
-  const begun = whats(p.play(a, "keidoro"));
-  assert.deepEqual(begun.map(([what]) => what), ["start"], "연 손님의 같은 키가 바로 시작한다");
+  assert.deepEqual(whats(p.play(a, "keidoro")), [["starting", a, null]], "연 손님의 같은 키가 시작을 센다");
+  assert.deepEqual([p.game.phase, p.game.startsAt], ["gathering", p.now + R.gameStartMs]);
+  assert.deepEqual(p.wait(R.gameStartMs).map((event) => event.what), ["start"], "3초 뒤에 벌어진다");
   assert.equal(p.game.phase, "counting");
   assert.equal(p.refusal(p.play("faraway1", "keidoro")), "far");
   p.walk("faraway1", by(0.5, 0.8));
@@ -171,7 +183,9 @@ test("모으기: 감옥의 문에서 열고 끼고, 연 손님이 바로 시작�
 
   const alone = park(three);
   alone.play(a, "keidoro");
-  assert.deepEqual(whats(alone.wait(R.gatherMs)), [["off", null, "few"]], "20초 동안 아무도 끼지 않으면 접힌다");
+  alone.wait(20_000);
+  assert.equal(alone.game.phase, "gathering", "예전의 20초가 지나도 그대로 모은다");
+  assert.deepEqual(whats(alone.wait(R.gatherIdleMs)), [["off", null, "idle"]], "아무도 끼거나 나가지 않은 채 2분이 지나면 접힌다");
   assert.equal(alone.game, null);
 });
 
@@ -186,6 +200,7 @@ test("한 번에 한 놀이: 케이도로를 모으거나 하는 동안에는 �
   assert.deepEqual(p.game.players, [a], "다른 놀이의 키로 끼지도 않는다");
   p.play(b, "keidoro");
   p.play(a, "keidoro");
+  p.wait(R.gameStartMs);
   assert.equal(p.game.phase, "counting");
   assert.equal(p.refusal(p.play("atcan11", "kankeri")), "otherGame", "벌어진 동안에도");
 
@@ -222,7 +237,7 @@ test("편 나누기: 둘이나 셋이면 경찰 하나, 넷에서 여섯이면 �
   const { circle } = KANKERI;
   const can = park({ cancan11: [circle.x + 1, circle.z], cancan22: [circle.x - 1, circle.z], cancan33: [circle.x, circle.z + 1] });
   for (const id of ["cancan11", "cancan22", "cancan33"]) can.play(id, "kankeri");
-  can.wait(R.gatherMs);
+  can.begin();
   assert.deepEqual([typeof can.game.it, "its" in can.game, itsOf(can.game)], ["string", false, [can.game.it]], "깡통차기의 술래는 그대로 it 하나다");
 });
 
@@ -369,7 +384,7 @@ test("울타리: 판이 벌어진 동안 낀 손님은 공원 밖 골목으로 �
       for (const id of Object.keys(three)) q.play(id, "keidoro");
       q.walk(walker, alley);
       assert.deepEqual([q.guest(walker).x, q.guest(walker).z], alley, "모으는 동안에는 어디든 간다");
-      const start = q.wait(R.gatherMs).find((event) => event.what === "start");
+      const start = q.begin().find((event) => event.what === "start");
       if (roleIn(q.game, walker) === want) found = { q, start };
     }
     assert.ok(found, `밖에 나가 있던 손님이 ${want}이 되는 판`);
@@ -454,4 +469,30 @@ test("놀이 중인 손님과 스냅숏: 하이파이브를 청하지도 받지�
   assert.deepEqual(["latecomer", cop, first, second].map((id) => roleIn(seen, id)), [null, "police", "thief", "jailed"]);
   assert.ok(seen.endsAt > p.now && !("it" in seen) && !("until" in seen), "없는 값은 싣지 않는다");
   assert.equal(p.refusal(p.play("latecomer", "keidoro_free")), "notThief", "구경하는 손님은 풀어 주지 못한다");
+});
+
+test("다시 모으기: 연 손님이 쫓는 판을 되돌리면 경찰도 갇힌 도둑도 무적 시간도 남지 않고, 감옥이 풀리며, 다시 시작하면 경찰을 새로 뽑는다", () => {
+  const p = park({ ...four, watcher1: by(0, 6) });
+  const ids = Object.keys(four);
+  const { police, thieves } = p.chase(ids);
+  p.seize(police[0], thieves[0]);
+  assert.deepEqual([p.game.phase, p.game.jailed, p.game.its], ["chase", [thieves[0]], police]);
+  const host = p.game.by;
+  assert.deepEqual(p.host(ids.find((id) => id !== host), "regather"), [], "연 손님이 아니면");
+  assert.deepEqual(p.host("watcher1", "regather"), [], "구경하는 손님");
+  const told = p.host(host, "regather");
+  assert.deepEqual(told, [{ kind: "game", id: host, t: p.now, game: "keidoro", what: "regather", again: false, players: ids, out: [thieves[0]] }]);
+  assert.deepEqual(p.game, { kind: "keidoro", phase: "gathering", players: ids, by: host, until: p.now + R.gatherIdleMs }, "판에 남은 것이 없다");
+  assert.deepEqual([itsOf(p.game), ...ids.map((id) => roleIn(p.game, id))], [[], "player", "player", "player", "player"]);
+  p.walk(thieves[0], out(3));
+  assert.deepEqual([p.guest(thieves[0]).x, p.guest(thieves[0]).z], out(3), "갇혔던 도둑이 걸어 나온다");
+  assert.deepEqual(p.begin().map((event) => event.what), ["start"]);
+  assert.deepEqual([p.game.phase, p.game.its.length, p.game.jailed, p.game.safe], ["counting", 2, [], {}]);
+
+  const over = park(three);
+  over.chase();
+  over.wait(R.keidoroRoundMs);
+  assert.equal(over.game.phase, "over");
+  assert.deepEqual(whats(over.host(over.game.by, "regather")), [["regather", over.game.by, null]]);
+  assert.deepEqual(over.game, { kind: "keidoro", phase: "gathering", players: Object.keys(three), by: over.game.by, until: over.now + R.gatherIdleMs });
 });

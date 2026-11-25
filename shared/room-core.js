@@ -2,7 +2,7 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
-import { advance as advanceGame, leave as leaveGame, playing, running, seen as gameSeen } from "./game.js";
+import { advance as advanceGame, leave as leaveGame, playing, regather as regatherGame, running, seen as gameSeen, start as startGame } from "./game.js";
 import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
@@ -69,7 +69,8 @@ export const defaultRules = Object.freeze({
   goldfishRestMs: 3000,
   shootRestMs: 3000,
   // 놀이터 놀이 (shared/game.js) and 깡통차기 (shared/kankeri.js).
-  gatherMs: 20000,
+  gatherIdleMs: 120000,
+  gameStartMs: 3000,
   gameOverMs: 8000,
   kankeriCountMs: 10000,
   kankeriRecountMs: 5000,
@@ -1160,14 +1161,18 @@ const handlers = {
   },
 
   /**
-   * 놀이터 놀이: a player says they are out of the game on the field, in any
-   * of its phases. What that does to the game is the session's to judge
-   * (shared/game.js `leave`), as when they leave the room. From a guest who
-   * is in no game it is nothing.
+   * 놀이터 놀이: what a player says of the game on the field with the keys of
+   * its band. "leave": they are out of it, in any of its phases, judged as
+   * when they leave the room. "start" and "regather" are its host's: the
+   * gathering begins a beat later, and a game that runs or is over goes back
+   * to its gathering. Each is the session's to judge (shared/game.js), and
+   * from a guest it is not for it is nothing.
    */
   game(room, input, events) {
-    if (input.action !== "leave" || !room.guests.has(input.id)) return;
-    tellGame(events, room, leaveGame(room, input.id, games));
+    if (!room.guests.has(input.id)) return;
+    if (input.action === "leave") tellGame(events, room, leaveGame(room, input.id, games));
+    else if (input.action === "start") tellGame(events, room, startGame(room, input.id));
+    else if (input.action === "regather") tellGame(events, room, regatherGame(room, input.id, games));
   },
 
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */

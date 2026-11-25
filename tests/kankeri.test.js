@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { GAME, playing, running } from "../shared/game.js";
 import { KANKERI, penSpot, roleIn } from "../shared/kankeri.js";
 import { KICK_CAN, KINDS, LOOSE, looseIn, things } from "../shared/loose.js";
-import { inputFor, parseClientMessage, sendable, toClient, toServer } from "../shared/protocol.js";
+import { inputFor, parseClientMessage, protocolVersion, sendable, toClient, toServer } from "../shared/protocol.js";
 import { plays } from "../shared/play.js";
 import { createRoom, defaultRules, reduce, snapshot, stoolSpots } from "../shared/room-core.js";
 import { onStreet } from "../shared/street.js";
@@ -48,6 +48,11 @@ function field(spots = {}, rules = {}) {
     walk: (id, [x, z], wait = 100) => feed({ type: "move", id, x, z, yaw: 0, moving: false }, wait),
     leave: (id) => feed({ type: "leave", id }),
     wait: (ms) => feed({ type: "tick" }, ms),
+    /** The host starts the gathering and the beat goes by: the events of the game beginning. */
+    begin() {
+      feed({ type: "game", id: room.game.by, action: "start" });
+      return kit.wait(room.rules.gameStartMs);
+    },
     /** A play of the table, as the page's message would arrive; the events it made. */
     play(id, kind, target) {
       const parsed = parseClientMessage(JSON.stringify(toServer.play(kind, target ? { target } : undefined)));
@@ -65,12 +70,18 @@ function field(spots = {}, rules = {}) {
       assert.equal(parsed.ok, true, parsed.code);
       return feed(inputFor.game(parsed.msg, id), 200).filter((event) => event.kind === "game");
     },
+    /** A key of the band that is the host's (시작, 다시 모으기), as the page's message would arrive; the game's events it made. */
+    host(id, action) {
+      const parsed = parseClientMessage(JSON.stringify(action === "start" ? toServer.startGame() : toServer.regatherGame()));
+      assert.equal(parsed.ok, true, parsed.code);
+      return feed(inputFor.game(parsed.msg, id), 0).filter((event) => event.kind === "game");
+    },
     told: (what) => log.filter((event) => event.kind === "game" && event.what === what),
     refusal: (events) => events.find((event) => event.kind === "refused")?.reason ?? null,
     /** Three at the circle open a game and it begins: { it, hiders } once the 술래 has counted. */
     hunt(ids = ["haruharu", "minamina", "dongdong"]) {
       for (const id of ids) kit.play(id, "kankeri");
-      kit.wait(room.rules.gatherMs);
+      kit.begin();
       const { it } = kit.game;
       const hiders = ids.filter((id) => id !== it);
       hiders.forEach((id, n) => kit.walk(id, off(4 + n, -3)));
@@ -112,9 +123,9 @@ test("모으기: 한 손님이 원에서 열면 방의 모두가 듣고, 원에 
   const park = field({ ...three, awayaway: off(6, 6) });
   assert.equal(park.game, null);
   const opened = park.play("haruharu", "kankeri");
-  assert.deepEqual(opened, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "gather", until: park.now + defaultRules.gatherMs }]);
+  assert.deepEqual(opened, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "gather", until: park.now + defaultRules.gatherIdleMs }]);
   assert.equal("only" in opened[0], false, "방의 모두에게 간다");
-  assert.deepEqual(park.game, { kind: "kankeri", phase: "gathering", players: ["haruharu"], by: "haruharu", until: park.now + 20_000 });
+  assert.deepEqual(park.game, { kind: "kankeri", phase: "gathering", players: ["haruharu"], by: "haruharu", until: park.now + 120_000 });
   assert.equal(running(park.game), false);
   assert.equal(park.refusal(park.play("awayaway", "kankeri")), "far");
   assert.deepEqual(park.play("minamina", "kankeri").map((event) => [event.what, event.id, event.count]), [["join", "minamina", 2]]);
@@ -123,14 +134,25 @@ test("모으기: 한 손님이 원에서 열면 방의 모두가 듣고, 원에 
   assert.equal(roleIn(park.game, "minamina"), "player");
 });
 
-test("모으기: 20초가 지나도 혼자면 없던 일이 되고, 누구든 다시 열 수 있다", () => {
+test("모으기: 저절로 시작하지 않는다. 아무도 끼거나 나가지 않은 채 2분이 지나면 접히고, 끼거나 나가면 그 2분을 다시 센다", () => {
+  const idle = defaultRules.gatherIdleMs;
+  assert.deepEqual([idle, GAME.idleMs, "gatherMs" in defaultRules], [120_000, 120_000, false]);
   const park = field(three);
   park.play("haruharu", "kankeri");
   assert.equal(park.refusal(park.play("haruharu", "kankeri")), "alone", "혼자서는 시작하지 못한다");
-  park.wait(defaultRules.gatherMs - 800);
+  park.play("minamina", "kankeri");
+  park.wait(20_000);
+  assert.deepEqual([park.game.phase, park.game.players, park.told("start")], ["gathering", ["haruharu", "minamina"], []], "예전의 20초가 지나도 둘이 모인 판은 시작하지 않는다");
+  park.wait(80_000);
+  park.play("dongdong", "kankeri");
+  assert.equal(park.game.until, park.now + idle, "끼면 접히는 때가 미뤄진다");
+  park.wait(idle - 1000);
+  park.quit("dongdong");
+  assert.equal(park.game.until, park.now + idle, "나가도 미뤄진다");
+  park.wait(idle - 200);
   assert.equal(park.game.phase, "gathering");
   const ended = park.wait(200);
-  assert.deepEqual(ended, [{ kind: "game", id: null, t: park.now, game: "kankeri", what: "off", why: "few", players: ["haruharu"], begun: false }]);
+  assert.deepEqual(ended, [{ kind: "game", id: null, t: park.now, game: "kankeri", what: "off", why: "idle", players: ["haruharu", "minamina"], begun: false }]);
   assert.equal(park.game, null);
   assert.equal("game" in park.view, false, "놀이가 없으면 스냅숏에 한 글자도 싣지 않는다");
   assert.equal(park.play("minamina", "kankeri")[0].what, "gather");
@@ -150,7 +172,7 @@ test("모으기: 모으던 손님이 나가면 다음 손님이 이어받고, �
 test("시작: 둘 이상이 모이면 방이 그중 하나를 술래로 뽑고, 술래는 깡통 곁에서 열을 세는 동안 움직이지 못한다", () => {
   const park = field({ ...three, watcher1: off(5, 5) });
   for (const id of ["haruharu", "minamina", "dongdong"]) park.play(id, "kankeri");
-  const begun = park.wait(defaultRules.gatherMs);
+  const begun = park.begin();
   const { it, until } = park.game;
   assert.ok(["haruharu", "minamina", "dongdong"].includes(it), "술래는 낀 손님 가운데 하나다");
   assert.deepEqual(begun, [{ kind: "game", id: it, t: park.now, game: "kankeri", what: "start", it, players: ["haruharu", "minamina", "dongdong"], until, stood: [] }]);
@@ -172,14 +194,57 @@ test("시작: 둘 이상이 모이면 방이 그중 하나를 술래로 뽑고, 
   assert.equal(roleIn(park.game, "watcher1"), null, "끼지 않은 손님은 놀이 밖이다");
 });
 
-test("시작: 연 손님은 누가 끼고 나면 같은 키로 바로 시작한다", () => {
+test("시작: 연 손님이 시작을 누르면 3초 뒤에 벌어지고, 그 3초 동안에도 끼고 나갈 수 있다", () => {
+  const beat = defaultRules.gameStartMs;
+  assert.deepEqual([beat, GAME.startMs], [3000, 3000]);
+  const park = field(four);
+  park.play("haruharu", "kankeri");
+  assert.deepEqual(park.host("haruharu", "start"), [], "혼자서는 시작하지 못한다");
+  park.play("minamina", "kankeri");
+  assert.deepEqual(park.host("minamina", "start"), [], "연 손님이 아니면 시작하지 못한다");
+  assert.equal("startsAt" in park.game, false);
+  const pressed = park.play("haruharu", "kankeri");
+  const startsAt = park.now + beat;
+  assert.deepEqual(pressed, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "starting", startsAt }]);
+  assert.deepEqual([park.game.phase, park.game.startsAt, running(park.game)], ["gathering", startsAt, false], "세는 동안은 아직 모으는 판이다");
+  assert.deepEqual(park.host("haruharu", "start"), [], "두 번 누른다고 다시 세지 않는다");
+  assert.equal(park.refusal(park.play("haruharu", "kankeri")), "starting");
+  assert.deepEqual(whats(park.play("dongdong", "kankeri")), [["join", "dongdong", 3]], "1초 늦은 손님도 낀다");
+  assert.deepEqual(whats(park.quit("minamina")), [["leave", "minamina", 2]], "둘이 남으면 세던 것은 그대로다");
+  assert.equal(park.game.startsAt, startsAt);
+  park.wait(startsAt - park.now - 100);
+  assert.equal(park.game.phase, "gathering");
+  const begun = park.wait(100);
+  assert.deepEqual(begun.map((event) => [event.what, event.players]), [["start", ["haruharu", "dongdong"]]]);
+  assert.deepEqual([park.game.phase, "startsAt" in park.game], ["counting", false]);
+  assert.equal(park.refusal(park.play("yunayuna", "kankeri")), "running", "시작한 판에는 끼지 못한다");
+
+  const band = field(three);
+  band.play("haruharu", "kankeri");
+  band.play("minamina", "kankeri");
+  assert.deepEqual(whats(band.host("haruharu", "start")), [["starting", "haruharu", null]], "띠의 시작도 같은 일이다");
+});
+
+test("시작: 세는 3초 사이에 둘보다 적어지면 멈추고, 다시 모으는 판이 된다", () => {
   const park = field(three);
   park.play("haruharu", "kankeri");
   park.play("minamina", "kankeri");
-  const begun = park.play("haruharu", "kankeri");
-  assert.deepEqual(begun.map((event) => event.what), ["start"]);
-  assert.equal(park.game.phase, "counting");
-  assert.equal(park.refusal(park.play("dongdong", "kankeri")), "running", "시작한 판에는 끼지 못한다");
+  park.host("haruharu", "start");
+  const left = park.quit("minamina");
+  assert.deepEqual(left, [{ kind: "game", id: "minamina", t: park.now, game: "kankeri", what: "leave", count: 1, stopped: true }]);
+  assert.deepEqual([park.game.phase, "startsAt" in park.game, park.game.until], ["gathering", false, park.now + defaultRules.gatherIdleMs]);
+  park.wait(defaultRules.gameStartMs * 2);
+  assert.deepEqual([park.game.phase, park.told("start"), park.told("off")], ["gathering", [], []], "시작하지도 접히지도 않는다");
+  park.play("minamina", "kankeri");
+  park.host("haruharu", "start");
+  assert.deepEqual(park.wait(defaultRules.gameStartMs).map((event) => event.what), ["start"], "다시 모이면 다시 시작한다");
+
+  const host = field(three);
+  for (const id of Object.keys(three)) host.play(id, "kankeri");
+  host.host("haruharu", "start");
+  assert.deepEqual(whats(host.quit("haruharu")), [["leave", "haruharu", 2]]);
+  assert.deepEqual([host.game.by, typeof host.game.startsAt], ["minamina", "number"], "세는 동안 연 손님이 나가도 둘이 남으면 그대로 시작하고, 판은 다음 손님의 것이다");
+  assert.deepEqual(host.wait(defaultRules.gameStartMs).map((event) => event.what), ["start"]);
 });
 
 test("찾았다: 술래가 8 m 안의 손님을 부르는 것만으로는 잡히지 않고, 술래가 먼저 깡통을 밟아야 잡혀 우리에 선다", () => {
@@ -278,7 +343,7 @@ test("깡통 차기: 술래의 발에 채인 것, 잡힌 손님이 찬 것, 놀�
 test("깡통 차기: 술래가 처음 세는 동안에는 누구도 깡통을 원 밖으로 내보내지 못한다", () => {
   const park = field(three);
   for (const id of ["haruharu", "minamina", "dongdong"]) park.play(id, "kankeri");
-  park.wait(defaultRules.gatherMs);
+  park.begin();
   const hider = ["haruharu", "minamina", "dongdong"].find((id) => id !== park.game.it);
   assert.deepEqual(park.roll(hider, [2, 0]), []);
   assert.deepEqual([park.game.phase, park.can().at], ["counting", [circle.x, canY, circle.z]]);
@@ -372,7 +437,7 @@ test("나가기 버튼: 모으는 동안 낀 손님이 나가면 명단이 줄�
   assert.deepEqual(whats(park.quit("haruharu")), [["leave", "haruharu", 1]]);
   assert.deepEqual([park.game.players, park.game.by], [["dongdong"], "dongdong"], "모으기는 남은 손님의 것이 된다");
   assert.deepEqual(whats(park.play("minamina", "kankeri")), [["join", "minamina", 2]], "나간 손님은 모으는 동안 다시 낄 수 있다");
-  assert.equal(park.play("dongdong", "kankeri")[0].what, "start", "이어받은 손님이 바로 시작한다");
+  assert.equal(park.play("dongdong", "kankeri")[0].what, "starting", "이어받은 손님이 시작한다");
   const alone = field(three);
   alone.play("haruharu", "kankeri");
   assert.deepEqual(whats(alone.quit("haruharu")), [["leave", "haruharu", 0], ["off", null, "few"]], "혼자 열었다 나가도 나갔다는 말은 듣는다");
@@ -383,7 +448,7 @@ test("나가기 버튼: 모으는 동안 낀 손님이 나가면 명단이 줄�
 test("나가기 버튼: 술래가 세는 동안 숨을 손님이 나가면 판은 이어지고, 술래가 나가면 없던 일이 되어 묶였던 발이 풀린다", () => {
   const park = field(four);
   for (const id of fourIds) park.play(id, "kankeri");
-  park.wait(defaultRules.gatherMs);
+  park.begin();
   const { it } = park.game;
   const hiders = fourIds.filter((id) => id !== it);
   assert.equal(park.game.phase, "counting");
@@ -427,17 +492,21 @@ test("나가기 버튼: 찾는 동안 불린 손님이 나가면 술래는 다�
   assert.equal(pen2.game, null);
 });
 
-test("나가기 버튼: 놀이에 끼지 않은 손님과 놀이가 없는 방에서는 아무 일도 아니고, 예전 화면이 모르는 새 메시지 하나뿐이다", () => {
+test("띠의 키: 놀이에 끼지 않은 손님과 놀이가 없는 방에서는 아무 일도 아니고, 예전 화면이 모르는 메시지 하나의 세 가지 말뿐이다", () => {
   const park = field({ ...three, watcher1: off(5, 5) });
   assert.deepEqual(park.quit("watcher1"), [], "놀이가 없다");
   const { it, hiders } = park.hunt();
   const before = park.game;
   assert.deepEqual(park.quit("watcher1"), [], "구경하는 손님");
   assert.deepEqual(reduce(park.room, { type: "game", id: "nobody00", action: "leave" }, park.now), [], "방에 없는 손님");
-  assert.deepEqual(reduce(park.room, { type: "game", id: it, action: "start" }, park.now), [], "나가기 말고는 받지 않는다");
+  assert.deepEqual(reduce(park.room, { type: "game", id: it, action: "begin" }, park.now), [], "모르는 말은 받지 않는다");
+  assert.deepEqual(park.host(it, "start"), [], "벌어진 판은 시작할 것이 없다");
   assert.deepEqual(park.game, before);
   assert.deepEqual(park.game.players.length, hiders.length + 1);
   assert.deepEqual(parseClientMessage(JSON.stringify(toServer.leaveGame())), { ok: true, msg: { type: "game", action: "leave" } });
+  assert.deepEqual(parseClientMessage(JSON.stringify(toServer.startGame())), { ok: true, msg: { type: "game", action: "start" } });
+  assert.deepEqual(parseClientMessage(JSON.stringify(toServer.regatherGame())), { ok: true, msg: { type: "game", action: "regather" } });
+  assert.equal(protocolVersion, 1, "프로토콜 판은 그대로다");
   for (const raw of [{ type: "game" }, { type: "game", action: "begin" }, { type: "game", leave: true }])
     assert.deepEqual(parseClientMessage(JSON.stringify(raw)), { ok: false, code: "game" });
   assert.deepEqual(inputFor.game({ type: "game", action: "leave" }, "g1"), { type: "game", id: "g1", action: "leave" });
@@ -502,7 +571,7 @@ test("울타리: 판이 벌어진 동안 낀 손님은 공원 밖 골목으로 �
   park.walk("minamina", alley);
   assert.deepEqual([park.guest("minamina").x, park.guest("minamina").z], alley, "모으는 동안에는 어디든 간다");
   park.walk("minamina", off(-1, 0.5));
-  park.wait(defaultRules.gatherMs);
+  park.begin();
   const { it } = park.game;
   const hiders = Object.keys(three).filter((id) => id !== it);
   // While the 술래 counts a hider runs for the alley, and stops at the park's gate.
@@ -537,7 +606,7 @@ test("울타리: 판이 벌어진 동안 낀 손님은 공원 밖 골목으로 �
       q.wait(late);
       for (const id of Object.keys(three)) q.play(id, "kankeri");
       q.walk(walker, alley);
-      const start = q.wait(defaultRules.gatherMs).find((event) => event.what === "start");
+      const start = q.begin().find((event) => event.what === "start");
       if (roleIn(q.game, walker) === want) found = { q, start };
     }
     assert.ok(found, `밖에 나가 있던 손님이 ${want}이 되는 판`);
@@ -553,4 +622,101 @@ test("울타리: 판이 벌어진 동안 낀 손님은 공원 밖 골목으로 �
   cart.walk("minamina", [stoolSpots[0].x, 1.9]);
   const sat = reduce(cart.room, { type: "act", id: "minamina", action: "sit", stool: 0 }, cart.now);
   assert.deepEqual(sat.filter((event) => event.kind === "game").map((event) => [event.what, event.id, event.count]), [["leave", "minamina", 2]], "모으는 동안 의자에 앉은 손님은 빠진다");
+});
+
+/** A game of four that is hunting, in which the host (the guest who opened it) is not the 술래: the room picks by its clock, so it is begun a little later until that is so. */
+function hostHides() {
+  for (let late = 0; late < 40; late += 1) {
+    const park = field({ ...four, latecome: off(-0.5, 1.2), watcher1: off(5, 5) });
+    park.wait(late);
+    const round = park.hunt(fourIds);
+    if (round.it !== "haruharu") return { park, ...round };
+  }
+  throw new Error("no such round in forty tries");
+}
+/** The session as a gathering of `players` that `by` hosts has it, from `now`: nothing of a game that ran is left on it. */
+const gathered = (players, by, now) => ({ kind: "kankeri", phase: "gathering", players, by, until: now + defaultRules.gatherIdleMs });
+
+test("다시 모으기: 연 손님만 벌어진 판을 모으는 판으로 되돌리고, 술래도 잡힌 손님도 없이 같은 손님이 그대로 남아 못 낀 친구가 낀다", () => {
+  const { park, it, hiders } = hostHides();
+  park.catch(it, hiders[0]);
+  assert.deepEqual([park.game.phase, park.game.caught, park.game.by], ["hunting", [hiders[0]], "haruharu"]);
+  const before = park.game;
+  assert.deepEqual(park.host(it, "regather"), [], "연 손님이 아닌 술래");
+  assert.deepEqual(park.host("watcher1", "regather"), [], "구경하는 손님");
+  assert.deepEqual(park.game, before);
+  const told = park.host("haruharu", "regather");
+  assert.deepEqual(told, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "regather", again: false, players: fourIds, out: [hiders[0]] }]);
+  assert.equal("only" in told[0], false, "방의 모두에게 간다");
+  assert.deepEqual(park.game, gathered(fourIds, "haruharu", park.now), "술래, 잡힌 손님, 판의 시간이 남지 않는다");
+  assert.deepEqual([running(park.game), ...fourIds.map((id) => roleIn(park.game, id))], [false, "player", "player", "player", "player"]);
+  park.walk(hiders[0], off(6, 5));
+  assert.deepEqual([park.guest(hiders[0]).x, park.guest(hiders[0]).z], off(6, 5), "우리에 있던 손님이 걸어 나온다");
+  assert.deepEqual(park.host("haruharu", "regather"), [], "모으는 판은 되돌릴 것이 없다");
+  assert.deepEqual(whats(park.play("latecome", "kankeri")), [["join", "latecome", 5]], "못 꼈던 손님이 낀다");
+  park.host("haruharu", "start");
+  const [start] = park.wait(defaultRules.gameStartMs);
+  assert.deepEqual([start.what, start.players], ["start", [...fourIds, "latecome"]], "같은 손님에 한 명을 더해 다시 시작한다");
+  assert.deepEqual([park.game.phase, park.game.caught, park.game.found, park.game.endsAt], ["counting", [], [], undefined]);
+});
+
+test("다시 모으기: 세는 동안, 불린 손님이 있는 동안, 깡통이 차인 뒤 어느 단계에서든 되돌리고, 묶인 술래가 풀리며 깡통은 원으로 돌아온다", () => {
+  const counting = field(four);
+  for (const id of fourIds) counting.play(id, "kankeri");
+  counting.begin();
+  const first = counting.game.it;
+  counting.walk(first, off(5, 5));
+  assert.ok(far(counting.guest(first), post) < 0.01, "세는 술래는 깡통 곁에 묶여 있다");
+  assert.deepEqual(whats(counting.host("haruharu", "regather")), [["regather", "haruharu", null]]);
+  assert.deepEqual(counting.game, gathered(fourIds, "haruharu", counting.now));
+  counting.walk(first, off(5, 5));
+  assert.deepEqual([counting.guest(first).x, counting.guest(first).z], off(5, 5), "술래였던 손님이 걸어 나간다");
+  counting.wait(defaultRules.kankeriCountMs + defaultRules.kankeriRoundMs);
+  assert.deepEqual([counting.game?.phase ?? null, counting.told("hunt"), counting.told("over")], [null, [], []], "되돌린 판의 시계는 돌지 않고, 오래 그대로면 접힌다");
+  assert.equal(counting.told("off").at(-1).why, "idle");
+
+  const racing = hostHides();
+  racing.park.walk(racing.it, off(2, -3));
+  racing.park.play(racing.it, "kankeri_find", racing.hiders[0]);
+  assert.deepEqual([racing.park.game.phase, racing.park.game.found], ["racing", [racing.hiders[0]]]);
+  assert.deepEqual(racing.park.host("haruharu", "regather")[0].out, [], "불렸을 뿐인 손님은 우리에 없었다");
+  assert.deepEqual(racing.park.game, gathered(fourIds, "haruharu", racing.park.now));
+
+  const kicked = hostHides();
+  kicked.park.catch(kicked.it, kicked.hiders[0]);
+  assert.equal(kicked.park.roll(kicked.hiders[1], [-2, 0])[0].what, "kicked");
+  assert.equal(kicked.park.game.phase, "recount");
+  assert.notDeepEqual(kicked.park.can().at, [circle.x, canY, circle.z]);
+  kicked.park.host("haruharu", "regather");
+  assert.deepEqual(kicked.park.game, gathered(fourIds, "haruharu", kicked.park.now));
+  assert.deepEqual(kicked.park.can().at, [circle.x, canY, circle.z], "깡통이 원 한가운데에 다시 선다");
+});
+
+test("한 판 더: 결과가 떠 있는 동안 연 손님이 같은 손님으로 다시 모으고, 그 판은 결과의 시간이 지나도 사라지지 않는다", () => {
+  const { park, it, hiders } = hostHides();
+  for (const id of hiders) park.catch(it, id);
+  assert.deepEqual([park.game.phase, park.game.result.winner], ["over", "it"]);
+  assert.deepEqual(park.host(it, "regather"), [], "연 손님이 아니면");
+  const told = park.host("haruharu", "regather");
+  assert.deepEqual(told, [{ kind: "game", id: "haruharu", t: park.now, game: "kankeri", what: "regather", again: true, players: fourIds, out: [] }]);
+  assert.deepEqual(park.game, gathered(fourIds, "haruharu", park.now), "결과도 술래도 남지 않는다");
+  park.wait(defaultRules.gameOverMs);
+  assert.equal(park.game.phase, "gathering");
+  assert.deepEqual(park.begin().map((event) => event.what), ["start"]);
+});
+
+test("연 손님: 벌어진 판에서도 결과가 뜬 뒤에도, 연 손님이 나가면 다음 손님이 이어받아 다시 모을 수 있다", () => {
+  const { park, it, hiders } = hostHides();
+  assert.deepEqual(whats(park.quit("haruharu")), [["leave", "haruharu", 3]]);
+  assert.deepEqual([park.game.phase, park.game.by], ["hunting", "minamina"], "판은 이어지고 다음 손님의 것이 된다");
+  assert.deepEqual(park.host("haruharu", "regather"), [], "나간 손님은 되돌리지 못한다");
+  const rest = hiders.filter((id) => id !== "haruharu");
+  for (const id of rest) park.catch(it, id);
+  assert.equal(park.game.phase, "over");
+  park.quit("minamina");
+  assert.equal(park.game.by, "dongdong", "결과가 뜬 뒤에 나가도 이어받는다");
+  assert.deepEqual(whats(park.host("dongdong", "regather")), [["regather", "dongdong", null]]);
+  assert.deepEqual(park.game, gathered(["dongdong", "yunayuna"], "dongdong", park.now));
+  park.leave("dongdong");
+  assert.equal(park.game.by, "yunayuna", "방을 나가도 같다");
 });
