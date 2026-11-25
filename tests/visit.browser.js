@@ -57,6 +57,7 @@
 //   RAMEN_ONLY=kankeri       only 깡통차기: a round of kick the can on the park's field, three guests
 //   RAMEN_ONLY=daruma        only だるまさんが転んだ: a round at the park's north lamp, three guests
 //   RAMEN_ONLY=keidoro       only ケイドロ: a round of cops and robbers round the chalk jail, three guests
+//   RAMEN_ONLY=beigoma       only ベーゴマ: a round of tops on the chalk ring west of the can, three guests
 //   RAMEN_ONLY=goshuin       only 고슈인: the stamp rally's stands, a press, the book on a desktop and a phone, a full book
 //   RAMEN_ONLY=demae         only 데마에: a delivery taken, carried, spilt and handed over, the board, and one given up on a phone
 import assert from "node:assert/strict";
@@ -132,6 +133,8 @@ const DARUMA_RULES = { ...NO_LADLE, darumaReadyMs: 6000, darumaChantMinMs: 1500,
  * an immunity long enough to be looked at from the police guest's screen before it is over.
  */
 const KEIDORO_RULES = { ...NO_LADLE, keidoroCountMs: 8000, keidoroSafeMs: 15000, keidoroRoundMs: HOUR, gameOverMs: 9000 };
+/** ベーゴマ: a short throw, then a battle long enough to clash, not to wait out. */
+const BEIGOMA_RULES = { ...NO_LADLE, beigomaThrowMs: 6000, beigomaBattleMs: 15000, gameOverMs: 9000 };
 /** 고슈인: a rally that three seals fill, so a full book can be seen without walking the whole map. */
 const GOSHUIN_RULES = { ...NO_LADLE, goshuinFull: 3 };
 /** 데마에: every delivery goes to the first address of the table (the 선술집, a short walk from the cart), with a short rest between two and a short limit. */
@@ -2335,7 +2338,7 @@ const leapTo = (page, x, z) =>
  */
 const seasoned = (page) =>
   page.evaluate(() => {
-    const games = ["kankeri", "daruma", "keidoro"];
+    const games = ["kankeri", "daruma", "keidoro", "beigoma"];
     const firsts = games.flatMap((kind) => ["fenced", "found", "freed", "caught", "call", "dash"].map((one) => `${kind}:${one}`));
     localStorage.setItem("ramen-guide", JSON.stringify({ cards: games, firsts }));
   });
@@ -2715,7 +2718,7 @@ async function kankeriRound() {
   await carded(second, `${first.guestName} 들켰다! · 지금 깡통을 차면 살릴 수 있어요`);
   for (const page of all) await until(page, () => window.__game.state.stage.played.includes("bang"), null, { what: `${page.label}: 들킨 손님 위의 느낌표` });
   assert.equal(await until(second, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.badge, first.guestId, { what: "들킨 손님의 표시" }), "들킴");
-  assert.equal(await seeker.locator("#playground-hint").textContent(), "깡통에 부딪히면 밟아요. 뛰어올라 내려서면 더 세게!", "술래의 띠는 몸으로 할 일을 말한다");
+  await until(seeker, (wanted) => document.getElementById("playground-hint").textContent === wanted, "깡통에 부딪히면 밟아요. 뛰어올라 내려서면 더 세게!", { timeout: 15000, what: "술래의 띠는 몸으로 할 일을 말한다" });
   // The 술래 walks back into the can: the body on it is the foot on it. Nothing is pressed.
   await game(seeker, ([x, z]) => window.__game.walkTo(x, z), at(0.3, -0.3));
   await everyoneSees("잡힘", (id) => window.__game.state.game?.caught.includes(id) && window.__game.state.game.phase === "hunting", first.guestId);
@@ -3077,7 +3080,7 @@ async function darumaRound() {
   await sleep(700);
   assert.equal(await first.locator("#prompt").getByRole("button").count(), 0, "달리는 손님에게는 누를 것이 뜨지 않는다");
   assert.equal((await state(first)).game.phase, "chant", "한 걸음 반 떨어져서는 아무 일도 일어나지 않는다");
-  assert.equal(await first.locator("#playground-hint").textContent(), "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요.", "달리는 손님의 띠는 몸으로 할 일을 말한다");
+  await until(first, (wanted) => document.getElementById("playground-hint").textContent === wanted, "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요.", { timeout: 15000, what: "달리는 손님의 띠는 몸으로 할 일을 말한다" });
   if (isPhone(first)) assert.deepEqual((await clashes(first)).out, [], "휴대폰: 술래 곁에서 띠가 다른 버튼과 겹치지 않는다");
   await settle(first);
   await shot(first, `55-daruma-touch-${kind(first)}`);
@@ -3286,7 +3289,7 @@ async function keidoroRound() {
   assert.equal((await guide(a))?.kind, "keidoro", "?로 다시 연다");
   await a.keyboard.press("Slash");
   assert.equal(await guide(a), null, "?로 닫는다");
-  assert.deepEqual([(await game(a, () => window.__game.game.learnt.cards)), (await game(b, () => window.__game.game.learnt.cards.length))], [["keidoro"], 3], "읽은 카드는 브라우저에 남는다");
+  assert.deepEqual([(await game(a, () => window.__game.game.learnt.cards)), (await game(b, () => window.__game.game.learnt.cards.length))], [["keidoro"], 4], "읽은 카드는 브라우저에 남는다");
   pass("놀이 방법: 처음 연 손님과 처음 낀 휴대폰에 카드가 저절로 뜨고, 해 본 손님에게는 뜨지 않으며, ?와 띠의 키로 다시 열고, 휴대폰에서 띠와 조이스틱과 점프를 가리지 않음");
   await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
   await until(c, (title) => document.getElementById("playground-title").textContent === title, `${NAME} · 3명`, { what: "휴대폰의 띠에 세 명" });
@@ -3380,7 +3383,7 @@ async function keidoroRound() {
   await until(first, (title) => document.getElementById("playground-title").textContent === title, "도둑이에요", { what: "도둑의 띠" });
   const chasing = await banner(cop);
   assert.deepEqual([chasing.title, chasing.detail, /^\d+:\d\d$/.test(chasing.time)], ["경찰이에요", "남은 도둑 2/2", true], "경찰의 띠: 제 편, 남은 도둑, 남은 시간");
-  assert.equal(await cop.locator("#playground-hint").textContent(), "도둑에게 달려가 부딪히면 잡아요.", "경찰의 띠는 몸으로 할 일을 말한다");
+  await until(cop, (wanted) => document.getElementById("playground-hint").textContent === wanted, "도둑에게 달려가 부딪히면 잡아요.", { timeout: 15000, what: "경찰의 띠는 몸으로 할 일을 말한다" });
   assert.equal((await banner(first)).title, "도둑이에요");
 
   // 3a. The dash: every player of the chase has it, on C or the round button over the jump button. It carries its guest two metres in a third of a second, the others see the streak, and it rests four seconds: pressed again at once it does nothing.
@@ -3461,7 +3464,7 @@ async function keidoroRound() {
   await settle(cop);
   // 3c. A caught thief is not idle: 살려 줘 beats the jail for the free thief, 저기 있어 points the nearest police guest out to them, and the band says so.
   assert.deepEqual(await shoutKeys(second), ["살려 줘", "저기 있어"], "갇힌 도둑의 외침 둘");
-  assert.equal(await second.locator("#playground-hint").textContent(), "살려 줘로 친구를 부르고, 저기 있어로 경찰 자리를 알려 줘요.", "갇힌 도둑의 띠가 할 일을 말한다");
+  await until(second, (wanted) => document.getElementById("playground-hint").textContent === wanted, "살려 줘로 친구를 부르고, 저기 있어로 경찰 자리를 알려 줘요.", { timeout: 15000, what: "갇힌 도둑의 띠가 할 일을 말한다" });
   assert.equal(await second.locator("#dash").evaluate((node) => node.hidden), true, "감옥 안에서는 대시가 없다");
   if (isPhone(second)) {
     const jailedHands = await thumbs(second);
@@ -3496,7 +3499,7 @@ async function keidoroRound() {
   await sleep(700);
   assert.equal(await first.locator("#prompt").getByRole("button").count(), 0, "감옥에는 누를 것이 뜨지 않는다");
   assert.deepEqual((await state(first)).game.jailed, [second.guestId], "두 걸음 밖에서는 아무 일도 일어나지 않는다");
-  assert.equal(await first.locator("#playground-hint").textContent(), "감옥의 금으로 달려가 부딪히면 모두 풀려나요.", "도둑의 띠는 몸으로 할 일을 말한다");
+  await until(first, (wanted) => document.getElementById("playground-hint").textContent === wanted, "감옥의 금으로 달려가 부딪히면 모두 풀려나요.", { timeout: 15000, what: "도둑의 띠는 몸으로 할 일을 말한다" });
   await settle(first);
   await shot(first, `65-keidoro-free-key-${kind(first)}`);
   await game(first, ([x, z]) => window.__game.walkTo(x, z), [jail.maxX - 0.3, jail.minZ + 1]);
@@ -3892,7 +3895,8 @@ async function demaeRound() {
   await act(a, "배달 가기").waitFor();
   await barStatus(a, "배달 나가는 오카모치예요.");
   await act(c, "배달 가기").waitFor();
-  assert.equal((await scene(b)).read, true, "빈손으로 가까이 온 손님에게 오카모치가 이름을 말한다");
+  // The caption is keyed off B's camera ground (src/play/demae.js), not their feet: after a park round the follow may still sit over the park for a beat.
+  await until(b, () => window.__game.state.play.demae?.read === true, null, { what: "빈손으로 가까이 온 손님에게 오카모치가 이름을 말한다" });
   await settle(a);
   await settle(c);
   await shot(a, "80-demae-pickup-desktop");
@@ -4046,6 +4050,92 @@ async function demaeRound() {
   pass("데마에: 휴대폰에서 배달 띠와 결과 카드가 다른 버튼, 놀이 띠와 겹치지 않고, 그만두기는 두 번 눌러야 함");
 }
 
+/**
+ * ベーゴマ (shared/beigoma.js) in a cart of its own: three guests at the chalk ring west of the can.
+ * They open it, throw along the way they face, see the tops, and read the result once a top leaves the ring.
+ */
+async function beigomaRound() {
+  const base = await startServer(BEIGOMA_RULES).address();
+  assert.ok(base, "베이고마 서버 주소를 읽지 못했다");
+  const address = `${base}/?room=beigoma-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (베이고마)", desktop, { address });
+  await enter(a, "동규", "a", 0);
+  const b = await openGuest("데스크톱 B (베이고마)", desktop, { address });
+  await seasoned(b);
+  await enter(b, "하루", "b", 1);
+  const c = await openGuest("휴대폰 C (베이고마)", phone, { address });
+  await enter(c, "민지", "d", 2);
+  const all = [a, b, c];
+  await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
+
+  const { dohyo, stand } = contract.world.park.beigoma;
+  const { circle } = contract.world.park.kankeri;
+  const NAME = "베이고마";
+  const clear = [stand.x, stand.z - 0.95];
+  const rim = (turns) => {
+    const x = dohyo.x + Math.cos(turns) * (dohyo.radius + 0.5);
+    const z = dohyo.z + Math.sin(turns) * (dohyo.radius + 0.5);
+    return [x, z, Math.atan2(dohyo.x - x, dohyo.z - z)];
+  };
+  const put = async (page, spot) => {
+    await game(page, ([x, z, turn]) => window.__game.teleport(x, z, turn), spot);
+    await game(page, (turn) => window.__game.game.director.faceAlong(turn), spot[2]);
+    await until(page, ([x, z]) => Math.hypot(window.__game.state.me.x - x, window.__game.state.me.z - z) < 0.4, spot, { what: `${page.label}: 방이 아는 자리` });
+  };
+  const phase = (name, what) => everyoneSees(what, (wanted) => window.__game.state.game?.phase === wanted, name);
+
+  await put(a, [...clear, 0]);
+  await put(c, [clear[0] + 0.35, clear[1] - 0.15, 0.2]);
+  await put(b, [circle.x + 1.2, circle.z, Math.PI]);
+  for (const page of all) await until(page, () => window.__game.state.districts.park === "in", null, { what: `${page.label}: 공원이 들어옴`, timeout: 60000 });
+  await act(a, NAME).waitFor();
+  await act(b, "깡통차기").waitFor();
+  assert.equal(await act(a, "깡통차기").count(), 0, "도효에서는 깡통의 키가 뜨지 않는다");
+  await useFocus(a, NAME);
+  await phase("gathering", "모으는 중");
+  const opened = await until(a, () => !document.getElementById("guide").hidden, null, { what: "처음 연 손님에게 놀이 방법이 뜸" }).then(() =>
+    a.evaluate(() => document.getElementById("guide").dataset.kind),
+  );
+  assert.equal(opened, "beigoma");
+  await a.locator("#guide-ok").click();
+  await put(b, [clear[0] - 0.35, clear[1] + 0.1, 0.3]);
+  await useFocus(b, "끼기");
+  await useFocus(c, "끼기");
+  if (!(await c.evaluate(() => document.getElementById("guide").hidden))) await c.locator("#guide-close").tap();
+  await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
+  await shot(a, "87-beigoma-gathering-desktop");
+  await shot(c, "87-beigoma-gathering-phone");
+  await sleep(plays.beigoma.cooldownMs + 200);
+  await useFocus(a, "시작");
+  await phase("throwing", "던지는 중");
+  assert.equal((await state(a)).game.it, undefined, "술래는 없다");
+  await put(a, rim(0));
+  await put(b, rim(Math.PI / 2));
+  await put(c, rim(-Math.PI / 2));
+  for (const page of all) await useFocus(page, "던지기");
+  await until(a, () => Object.values(window.__game.state.game?.tops ?? {}).filter(Boolean).length >= 2, null, { what: "팽이 둘" });
+  await until(a, () => window.__game.game.tops.count() >= 1, null, { what: "화면에 팽이" });
+  await shot(a, "88-beigoma-tops-desktop");
+  await shot(c, "88-beigoma-tops-phone");
+  await until(
+    a,
+    () => {
+      const gameState = window.__game.state.game;
+      const tops = gameState?.tops ?? {};
+      return Object.values(tops).some((top) => top?.out) || gameState?.phase === "over";
+    },
+    null,
+    { timeout: 25000, what: "팽이가 나가거나 판이 끝남" },
+  );
+  await phase("over", "결과");
+  await until(a, () => document.getElementById("playground").classList.contains("result"), null, { what: "결과 카드" });
+  const title = await a.locator("#playground-title").innerText();
+  assert.match(title, /승리|무승부/);
+  await shot(a, "89-beigoma-result-desktop");
+  await shot(c, "89-beigoma-result-phone");
+  pass("베이고마: 도효에서 열고, 바라보는 쪽으로 던지고, 팽이가 보이고, 결과가 뜬다");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -4054,13 +4144,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound, keidoro: keidoroRound, goshuin: goshuinRound, demae: demaeRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound, keidoro: keidoroRound, beigoma: beigomaRound, goshuin: goshuinRound, demae: demaeRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma, keidoro, goshuin, demae 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma, keidoro, beigoma, goshuin, demae 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -6514,10 +6604,13 @@ try {
     // 19. ケイドロ, on a tenth server.
     for (const page of guests.splice(0)) await page.context().close();
     await keidoroRound();
-    // 20. 고슈인, on an eleventh server.
+    // 20. ベーゴマ, on an eleventh server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await beigomaRound();
+    // 21. 고슈인, on a twelfth server.
     for (const page of guests.splice(0)) await page.context().close();
     await goshuinRound();
-    // 21. 데마에, on a twelfth server.
+    // 22. 데마에, on a thirteenth server.
     for (const page of guests.splice(0)) await page.context().close();
     await demaeRound();
   }

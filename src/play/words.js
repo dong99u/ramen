@@ -81,6 +81,11 @@ export const PLAY_REFUSAL = {
   police: "같은 편 경찰이에요.",
   safe: "방금 풀려난 도둑이에요. 조금만 더 있다가요.",
   notThief: "도둑만 풀어 줄 수 있어요.",
+  // ベーゴマ (shared/beigoma.js).
+  noThrow: "지금은 던지는 때가 아니에요.",
+  thrown: "이미 던졌어요.",
+  inside: "도효 밖에서 던져요.",
+  miss: "도효를 바라보고 던져요.",
 };
 
 /** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
@@ -155,6 +160,13 @@ export const KIND_REFUSAL = {
   },
   keidoro_catch: { far: "더 바짝 붙어야 잡을 수 있어요.", caught: "이미 감옥에 있는 도둑이에요." },
   keidoro_free: { far: "감옥에 닿아야 풀어 줄 수 있어요.", caught: "잡혀 있어요. 친구가 풀어 줘야 해요.", nobody: "잡힌 친구가 없어요." },
+  beigoma: {
+    pose: { me: "일어서서 공원 운동장 서쪽 도효로 가 주세요." },
+    phase: { me: "일어서서 공원 운동장 서쪽 도효로 가 주세요." },
+    far: "운동장 서쪽 도효 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
+  },
+  beigoma_throw: { far: "도효 가장자리에서 던져요.", inside: "도효 밖에서 던져요.", miss: "도효를 바라보고 던져요.", thrown: "이미 던졌어요." },
   kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
   kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
   // 데마에 (shared/demae.js).

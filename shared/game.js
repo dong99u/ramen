@@ -30,7 +30,8 @@
  * kind's `apply` can answer the same list. No clock but `room.now`.
  *
  * A game's rules: {
- *   its(count)               absent in a game of one 술래; how many of `count` players are 술래 in a game of several
+ *   its(count)               absent in a game of one 술래; how many of `count` players are 술래 in a game of several.
+ *                            0: the game has no 술래 (ベーゴマ). `it` stays null, and a player who leaves is `left`'s to judge
  *   begin(room, game)        the gathering is over and `game.it` (or `game.its`) is picked: its first phase, and the news
  *   reset(room, game)        the game is called back to its gathering: whatever the game kept on the session is taken off it
  *                            and its things stand where they start; answers the ids of the guests it had in its box
@@ -347,14 +348,18 @@ function pick(players, turn, count) {
  * The beat after the host's start is over: the room picks the 술래 out of the
  * players, by its own count so every run of the reducer picks the same ones,
  * and the game begins. A game says how many it has (`its`); most have one.
+ * A game whose `its` answers 0 has none, and `it` stays null.
  */
 function begin(room, games) {
   const game = room.game;
   const rules = games[game.kind];
   game.startsAt = null;
-  const picked = pick(game.players, Math.floor(room.now) + room.rev, rules.its?.(game.players.length) ?? 1);
-  if (rules.its) game.its = picked;
-  else [game.it] = picked;
+  const count = rules.its?.(game.players.length) ?? 1;
+  if (count > 0) {
+    const picked = pick(game.players, Math.floor(room.now) + room.rev, count);
+    if (rules.its) game.its = picked;
+    else [game.it] = picked;
+  }
   touch(room);
   return rules.begin(room, game);
 }
@@ -366,7 +371,8 @@ function begin(room, games) {
  * with too few is off (`stopped`). The host leaving hands the game to the
  * next player, in any phase. Once it runs, the last 술래 leaving
  * calls it off, and so does the last of the others; anyone else leaving is
- * the game's to judge (`left`). The leaving is told first whatever it does to the
+ * the game's to judge (`left`). A game with no 술래 (ベーゴマ) judges every
+ * leaving itself. The leaving is told first whatever it does to the
  * game: a call-off lists who is still in it, so that alone would tell the
  * guest who left nothing.
  */
@@ -385,6 +391,7 @@ export function leave(room, id, games) {
     if (stopped) game.startsAt = null;
     return told;
   }
+  if (game.it == null && !game.its) return [...told, ...games[game.kind].left(room, game, id)];
   const its = itsOf(game).filter((it) => it !== id);
   if (its.length === 0) return [...told, ...callOff(room, "it")];
   if (game.its) game.its = its;

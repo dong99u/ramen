@@ -80,6 +80,7 @@ import { createDistricts } from "./world/districts.js";
 import { createLitter } from "./world/litter.js";
 import { createGameFx } from "./vfx/gamefx.js";
 import { createGameMarks } from "./vfx/gamemarks.js";
+import { createTops } from "./vfx/tops.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
@@ -867,6 +868,8 @@ export function createGame({
   }
   /** 놀이터 놀이: the game's chalk lit on the ground while one is on (play/playground.js `marksOf`), where this page has the ground. */
   const gamemarks = createGameMarks({ scene, shown: (x, z) => !districts.unread(x, z), still: reducedMotion });
+  /** ベーゴマ: the tops the room steps, drawn for anyone who can see the park. */
+  const tops = createTops({ scene, shown: (x, z) => !districts.unread(x, z) });
   /** 놀이터 놀이: what the world does about a game's event (play/session.js `EFFECTS`). */
   const gamefx = createGameFx({
     scene,
@@ -2162,6 +2165,7 @@ export function createGame({
     const drawnAt = serverNow() - defaultTuning.delayMs;
     gamefx.update(dt);
     gamemarks.update(marksOf(snapshot?.game ?? null, serverNow()), dt, t);
+    tops.update(snapshot?.game?.kind === "beigoma" ? snapshot.game.tops : null, dt);
     for (const guest of list) {
       const actor = actors.get(guest.id);
       if (!actor) continue;
@@ -2673,6 +2677,7 @@ export function createGame({
     fx,
     gamefx,
     gamemarks,
+    tops,
     world,
     materials,
     owner,
@@ -2737,6 +2742,7 @@ export function createGame({
       fx.dispose();
       gamefx.dispose();
       gamemarks.dispose();
+      tops.dispose();
       splashes.dispose();
       weather.dispose();
       steam.dispose();
