@@ -34,24 +34,25 @@ test("움직임을 줄인 손님: 호도 흔들림도 없이, 같은 시간 동�
   assert.deepEqual([steps[0].fade, steps[0].along, steps.at(-1).along], [1, 0, 1]);
   assert.ok(Math.min(...steps.map((step) => step.fade)) < 0.06 && steps.at(-1).fade > 0.9, "자리가 바뀌는 순간에는 보이지 않는다");
   assert.equal(bodyAt("whisk", seconds, { still: true }), null);
-  for (const fx of ["stomp", "hop"]) assert.deepEqual(bodyAt(fx, BODY[fx].seconds / 2, { still: true }), { along: 1, lift: 0, wide: 1, tall: 1, spin: 0, fade: 1 }, `${fx}: 제자리의 몸은 그대로 서 있다`);
+  for (const fx of ["stomp", "hop", "cheer"]) assert.deepEqual(bodyAt(fx, BODY[fx].seconds / 2, { still: true }), { along: 1, lift: 0, wide: 1, tall: 1, spin: 0, fade: 1 }, `${fx}: 제자리의 몸은 그대로 서 있다`);
 });
 
 test("밟는 발과 뛰는 몸: 제자리에서 떴다가 내려오고, 어디로도 가지 않는다", () => {
-  for (const fx of ["stomp", "hop"]) {
+  for (const fx of ["stomp", "hop", "cheer"]) {
     const { seconds, off, down, height } = BODY[fx];
     assert.ok(near(bodyAt(fx, (seconds * (off + down)) / 2).lift, height), fx);
     assert.equal(bodyAt(fx, seconds * down + 1e-6).lift, 0, fx);
     assert.equal(bodyAt(fx, seconds), null, fx);
   }
   assert.ok(bodyAt("stomp", BODY.stomp.seconds * BODY.stomp.down + 1e-6).tall < bodyAt("hop", BODY.hop.seconds * BODY.hop.down + 1e-6).tall, "밟는 발이 더 세게 내려온다");
+  assert.ok(BODY.cheer.height > BODY.hop.height && bodyAt("cheer", (BODY.cheer.seconds * (BODY.cheer.off + BODY.cheer.down)) / 2).spin > 3, "이긴 손님은 더 높이, 한 바퀴 돌며 뛴다");
   assert.equal(bodyAt("burst", 0.1), null, "몸을 쓰지 않는 효과");
 });
 
 test("순간의 색과 소리: 톤마다 편의 색과 길이가 있고, 톤의 소리는 모두 만들어 둔 것이다", () => {
   for (const [tone, { side, seconds, sound }] of Object.entries(TONES)) {
     assert.ok(SIDES[side], `${tone}: 편의 색`);
-    assert.ok(seconds >= 1.4 && seconds <= 2.2, `${tone}: ${seconds}초`);
+    assert.ok(seconds >= 1.4 && seconds <= (TONES[tone].result ? 3.5 : 2.2), `${tone}: ${seconds}초`);
     assert.ok(sound === null || typeof STINGERS[sound] === "function", `${tone}: ${sound}`);
   }
   for (const name of ["whistle", "tick", "alarm", "thud", "whisk", "pop", "fanfare", "win", "lose"]) assert.equal(typeof STINGERS[name], "function", name);

@@ -9,12 +9,14 @@
  * (`carries`): it crouches until `off` (the share of its time at which the feet leave the
  * ground), flies `height` high, turning once, and is down at `down`, where
  * it squashes and springs back. A stomp and a hop rise `height` and come
- * down at `down`; a stomp comes down hard.
+ * down at `down`; a stomp comes down hard. A cheer is a winner's jump: higher
+ * than a hop, with a turn in the air.
  */
 export const BODY = Object.freeze({
   whisk: { seconds: 0.95, off: 0.2, down: 0.76, height: 1.7, crouch: 0.32, land: 0.42, turns: 1, carries: true },
   stomp: { seconds: 0.6, off: 0.12, down: 0.5, height: 0.34, crouch: 0.14, land: 0.34, turns: 0 },
   hop: { seconds: 0.55, off: 0.14, down: 0.72, height: 0.5, crouch: 0.16, land: 0.2, turns: 0 },
+  cheer: { seconds: 0.8, off: 0.16, down: 0.74, height: 0.78, crouch: 0.22, land: 0.24, turns: 1 },
 });
 
 const REST = Object.freeze({ along: 1, lift: 0, wide: 1, tall: 1, spin: 0, fade: 1 });

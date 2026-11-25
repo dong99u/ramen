@@ -7,11 +7,13 @@
 import { itsOf, keepIn, running } from "../../shared/game.js";
 import { KEIDORO, freeOf, fromJail, keidoroOf, roleIn, safeUntil, thievesOf } from "../../shared/keidoro.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, secondsTo, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { jail, gate, ground } = KEIDORO;
 const NAME = "케이도로";
+/** The police's side, as the game's result names the winner. */
+const SEEKERS = "police";
 /** The game's words for its gathering (play/session.js). */
 const WORDS = {
   name: NAME,
@@ -132,12 +134,13 @@ export default [open, seize, release];
  * The mark a guest wears while a game is on, { badge, side }: 경찰, 도둑,
  * 잡힘, and 참가 while it gathers. A thief who was just let out wears the
  * seconds they still cannot be caught for, which is how the police read it.
- * Null for a guest who does not play.
+ * Once it is over, 승리 for the side that won and the last part of the
+ * others, dimmed. Null for a guest who does not play.
  */
 export function markOf(game, id, now = 0) {
   const role = roleIn(game, id);
-  const safe = role === "thief" ? safeSeconds(game, id, now) : 0;
-  const mark = markIn(ROLES, game, safe > 0 ? "safe" : role);
+  const safe = role === "thief" && running(game) ? safeSeconds(game, id, now) : 0;
+  const mark = markIn(ROLES, game, safe > 0 ? "safe" : role, wonBy(game, id, SEEKERS));
   return safe > 0 && mark ? { ...mark, badge: `${mark.badge} ${safe}` } : mark;
 }
 /** The word of that mark, on the name tag. */
@@ -163,14 +166,10 @@ export function heldBy(game, id) {
 }
 
 /** A place kept where the game keeps guest `id`, for their own page: inside the jail, or on the park's ground. */
-export const inPen = (pose, game, id) => (roleIn(game, id) === "jailed" ? keepIn(jail, pose) : keepIn(ground, pose, 0));
+export const inPen = (pose, game, id) => (roleIn(game, id) === "jailed" ? keepIn(jail, pose) : keptOn(ground, pose));
 
 /** Where this guest's own page stands them when the room says it stood them back on the park's ground, or null. */
-export function placedBy(event, myId, pose) {
-  if (event.what !== "start" || !event.stood?.includes(myId)) return null;
-  const kept = keepIn(ground, pose, 0);
-  return kept === pose ? null : { ...kept, yaw: pose.yaw };
-}
+export const placedBy = (event, myId, pose) => stoodOn(ground, event, myId, pose);
 
 /**
  * What the band reads for a guest in a game, { status, detail }: the one
@@ -201,6 +200,10 @@ export function nextStep(game, id, { touch = false, now = 0 } = {}) {
 }
 
 const SIDE = { police: "경찰이에요", thief: "도둑이에요", jailed: "잡혔어요" };
+/** Which side won, as the band and the card of a result say it. */
+const SIDE_WON = { police: "경찰의 승리!", thieves: "도둑의 승리!" };
+/** How a game ended, as its band and the card of its result say it. */
+const ENDED = { caught: "도둑이 모두 잡혔어요", time: "끝까지 달아났어요" };
 
 /**
  * The band over the scene while a game is on, for the guest `id` who is
@@ -212,23 +215,20 @@ const SIDE = { police: "경찰이에요", thief: "도둑이에요", jailed: "잡
 export function banner(game, id, { now, names, where = "far", touch = false }) {
   if (!game || game.kind !== "keidoro") return null;
   const role = roleIn(game, id);
+  const roster = rosterOf(game, id, names, (player) => markOf(game, player, now));
   if (game.phase === "over") {
     const { winner, why } = game.result;
-    return band("full", {
-      title: winner === "police" ? "경찰의 승리!" : "도둑의 승리!",
-      detail: `${NAME} · ${why === "caught" ? "도둑을 모두 잡았어요" : "끝까지 달아났어요"}`,
-      result: winner,
-    });
+    return resultBanner(WORDS, where, { winner, title: SIDE_WON[winner], why: ENDED[why], roster });
   }
   if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  const roster = rosterOf(game, id, names, (player) => markOf(game, player, now));
   if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
   const counting = game.phase === "counting";
-  const time = counting ? String(secondsTo(game.until, now)) : clock(secondsTo(game.endsAt, now));
+  const clocked = counting ? countClock(game.until, now) : roundClock(game.endsAt, now);
+  const { time } = clocked;
   const tally = `남은 도둑 ${freeOf(game).length}/${thievesOf(game).length}`;
-  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `경찰 ${itsOf(game).length}명 · ${tally}`, time, roster });
+  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `경찰 ${itsOf(game).length}명 · ${tally}`, ...clocked, roster });
   const next = nextStep(game, id, { touch, now });
-  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, time, leave: "ask", roster };
+  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, ...clocked, leave: "ask", roster };
   if (counting) {
     const police = role === "police";
     return band("full", {
@@ -283,8 +283,6 @@ function sentenceOf(event, how) {
   }
 }
 
-/** How a game ended, as the card of its result says it. */
-const ENDED = { caught: "도둑이 모두 잡혔어요", time: "끝까지 달아났어요" };
 /**
  * The moments of the game (play/session.js `momentOf`): a row an event, a
  * cell the reader's part in it. `who` is the guest the event is about,
@@ -312,8 +310,11 @@ const MOMENTS = {
     player: ({ seeker, who }) => (seeker ? ["alarm", "도둑이 풀려났다!", `${who} 님이 감옥을 열었어요`] : ["freed", "풀어 줬다!", `${who} 님이 감옥을 열었어요`]),
   },
   over: {
-    player: ({ seeker, event }) => [(event.winner === "police") === seeker ? "win" : "lose", (event.winner === "police") === seeker ? "이겼다!" : "졌다…", ENDED[event.why]],
-    watcher: ({ event }) => ["win", event.winner === "police" ? "경찰의 승리!" : "도둑의 승리!", NAME],
+    player: ({ seeker, event }) => {
+      const won = (event.winner === SEEKERS) === seeker;
+      return [won ? "win" : "lose", SIDE_WON[event.winner], `${ENDED[event.why]} · ${won ? "이겼어요" : "졌어요"}`];
+    },
+    watcher: ({ event }) => ["win", SIDE_WON[event.winner], `${NAME} · ${ENDED[event.why]}`],
   },
 };
 
@@ -330,13 +331,33 @@ function castOf(event, { names, game = null }) {
 const JAIL = { x: (jail.minX + jail.maxX) / 2, z: (jail.minZ + jail.maxZ) / 2 };
 /**
  * The stages of the game (play/session.js `stageOf`): the thief a police
- * guest lays a hand on is whisked into the jail, and the jail bursts open
- * when a thief lets them out.
+ * guest lays a hand on is whisked into the jail, the jail bursts open when
+ * a thief lets them out, and the result (`resultStage`).
  */
 const STAGES = {
   caught: ({ id, to }) => [{ fx: "pulse", ids: [id] }, { fx: "bang", ids: [to] }, { fx: "whisk", ids: [to], side: "out" }],
-  freed: ({ freed }) => [{ fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
+  freed: ({ freed }) => [{ fx: "flash", mark: "jail", side: "run" }, { fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
+  over: (event) => resultStage(event, winnersOf(event, SEEKERS), JAIL),
 };
+
+/** How far the door's mark lies outside the jail's north line, and how long it is, in metres. */
+const DOOR = { out: 0.5, half: 0.6 };
+/** The game's chalk (play/session.js `marksIn`): the jail, and the door on its north side where a game is opened. */
+const PLACES = [
+  { id: "jail", shape: "box", box: jail },
+  { id: "door", shape: "line", from: { x: gate.x - DOOR.half, z: gate.z + DOOR.out }, to: { x: gate.x + DOOR.half, z: gate.z + DOOR.out } },
+];
+/**
+ * How the chalk is lit while a game runs: the jail in the police's colour
+ * while they count in it, then grey, bright once a thief is in it, and
+ * then the door beats in the thieves' colour: someone can be let out.
+ */
+const LIT = {
+  counting: () => ({ jail: ["it", "lit", true], door: ["it", "soft"] }),
+  chase: (game) => (game.jailed.length ? { jail: ["out", "bright"], door: ["run", "lit", true] } : { jail: ["out", "soft"], door: ["out", "soft"] }),
+};
+/** The game's marks on the ground right now (play/session.js `marksIn`). */
+export const marksOf = (game) => marksIn(game, PLACES, LIT);
 
 /**
  * What a guest reads and sees of one thing that happened in a game (a `game`

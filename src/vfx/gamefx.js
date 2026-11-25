@@ -7,7 +7,7 @@ const STARS = { count: 14, speed: 3.4, size: 0.34, seconds: 0.75, gravity: 7.5, 
 /** A ring that spreads on the ground: from and to which radius (m), for how long (s), and how high it lies. */
 const RIPPLE = { from: 0.3, to: 1.9, seconds: 0.6, lift: 0.045 };
 /** How big the ring of each beat is, in the radius it spreads to. */
-const REACH = { burst: 2.1, stomp: 1.9, land: 1.4 };
+const REACH = { burst: 2.1, stomp: 1.9, land: 1.4, cheer: 1.1 };
 /** Metres over the ground a body's stars come from: about its middle. */
 const WAIST = 0.9;
 
@@ -47,6 +47,8 @@ let rippleShape = null;
  *   unseen(id)  whether this page's guest is not to read where that guest is: no effect is played on them
  *   bang(id)    puts a "!" over that guest's head
  *   press(thing) squashes a loose thing of the alley (world/litter.js)
+ *   flash(mark, side)
+ *               flashes the game's mark on the ground of that name (vfx/gamemarks.js)
  *   sound(name, at, by)
  *               a stinger (audio/stingers.js) at [x, y, z], the listener's own when it is `by` them
  *   still       the guest asked for less motion: bodies fade from place to place, and nothing flies
@@ -55,15 +57,18 @@ let rippleShape = null;
  * frame loop: `bodyOf(id, pose)` answers where that body is this frame and
  * how it is squashed, over the pose the room has it at.
  */
-export function createGameFx({ scene, actors, unseen, bang, press, sound, still = false }) {
+export function createGameFx({ scene, actors, unseen, bang, press, flash, sound, still = false }) {
   /** The bodies an effect has: id → { fx, age, from, side, at, thing, trail }. */
   const acts = new Map();
   /** The stars in the air, a burst an entry: { paints, stars: [{ sprite, vx, vy, vz, size }], age, seconds, gravity }. */
   const bursts = [];
   /** The rings spreading on the ground: { mesh, age, to }. */
   const ripples = [];
-  /** The effects played so far, for the browser test. */
+  /** The effects that hold off (`wait`): { effect, left }, `left` the seconds until each is played. */
+  const waiting = [];
+  /** The effects played so far, for the browser test: the last forty by name, and how many there have been. */
   const played = [];
+  let staged = 0;
   const seen = (id) => actors.has(id) && !unseen(id);
   const feet = (id) => actors.get(id).rig.object.position;
 
@@ -121,7 +126,17 @@ export function createGameFx({ scene, actors, unseen, bang, press, sound, still 
     },
     bang: ({ ids }) => ids.filter(seen).forEach(bang),
     pulse: ({ ids }) => ids.filter(seen).forEach((id) => actors.get(id).pulse()),
+    cheer: ({ ids }) => ids.filter(seen).forEach((id) => take(id, "cheer")),
+    flash: ({ mark, side }) => flash(mark, side),
   };
+
+  /** Plays one effect now. */
+  function stage(effect) {
+    PLAY[effect.fx](effect);
+    staged += 1;
+    played.push(effect.fx);
+    if (played.length > 40) played.splice(0, played.length - 40);
+  }
 
   /** What a body's effect sets off as its feet leave the ground ("off") and come back down ("down"). */
   const BEATS = {
@@ -143,16 +158,22 @@ export function createGameFx({ scene, actors, unseen, bang, press, sound, still 
       },
     },
     hop: { off() {}, down() {} },
+    cheer: {
+      off(act, at) {
+        stars([at.x, at.y + WAIST, at.z], "win", { count: 12, speed: STARS.speed * 0.85 });
+        sound("pop", [at.x, 0.3, at.z], null);
+      },
+      down: (act, at) => ripple(at, at.y, "win", REACH.cheer),
+    },
   };
 
   return {
-    /** Plays the stage of an event: a list of effects, each a row of play/session.js `EFFECTS`. */
-    play(stage) {
-      for (const effect of stage) {
-        PLAY[effect.fx](effect);
-        played.push(effect.fx);
+    /** Plays the stage of an event: a list of effects, each a row of play/session.js `EFFECTS`; one that says `wait` is played that many seconds on. */
+    play(effects) {
+      for (const effect of effects) {
+        if (effect.wait > 0) waiting.push({ effect, left: effect.wait });
+        else stage(effect);
       }
-      if (played.length > 40) played.splice(0, played.length - 40);
     },
     /**
      * Where guest `id`'s body is this frame while an effect has it, over the
@@ -172,6 +193,10 @@ export function createGameFx({ scene, actors, unseen, bang, press, sound, still 
     },
     /** Once a frame, before the bodies are drawn. */
     update(dt) {
+      for (const held of waiting.splice(0)) {
+        if ((held.left -= dt) > 0) waiting.push(held);
+        else stage(held.effect);
+      }
       for (const [id, act] of acts) {
         const before = act.age;
         act.age += dt;
@@ -224,9 +249,9 @@ export function createGameFx({ scene, actors, unseen, bang, press, sound, still 
         one.mesh.material.opacity = 0.95 * (1 - k);
       }
     },
-    /** What is being played, for the browser test: the bodies effects have, what is in the air and on the ground, and every effect so far. */
+    /** What is being played, for the browser test: the bodies effects have, what is in the air and on the ground, the last effects by name and how many have been played in all. */
     describe() {
-      return { acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played] };
+      return { acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played], count: staged };
     },
     dispose() {
       for (const burst of bursts.splice(0)) {
@@ -238,6 +263,7 @@ export function createGameFx({ scene, actors, unseen, bang, press, sound, still 
         one.mesh.material.dispose();
       }
       acts.clear();
+      waiting.length = 0;
     },
   };
 }

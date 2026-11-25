@@ -6,10 +6,12 @@
 import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
-const { post, stand, box, syllables } = DARUMA;
+const { post, stand, line, box, ground, syllables } = DARUMA;
+/** The 술래's side, as the game's result names the winner. */
+const SEEKERS = "it";
 const NAME = "다루마상가 코론다";
 /** The game's words for its gathering (play/session.js): the key has room for a short name only. */
 const WORDS = {
@@ -113,26 +115,35 @@ const touch = {
 
 export default [open, turn, touch];
 
-/** The mark a guest wears while a game is on, { badge, side }: 술래, 달리는 중, 잡힘, and 참가 while it gathers. Null for a guest who does not play. */
-export const markOf = (game, id) => markIn(ROLES, game, roleIn(game, id));
+/**
+ * The mark a guest wears while a game is on, { badge, side }: 술래, 달리는 중,
+ * 잡힘, and 참가 while it gathers; once it is over 승리 for the side that
+ * won and the last part of the others, dimmed. Null for a guest who does not play.
+ */
+export const markOf = (game, id) => markIn(ROLES, game, roleIn(game, id), wonBy(game, id, SEEKERS));
 /** The word of that mark, on the name tag. */
 export const gameBadge = (game, id) => markOf(game, id)?.badge ?? null;
 
 /** Nobody hides in this game: the 술래 reads every name. */
 export const hidesFrom = () => false;
 
-/** Whether the game keeps this guest's feet: "post" (the 술래, from the start to the end), "pen" (caught, in the box), or null. */
+/**
+ * Whether the game keeps this guest's feet: "post" (the 술래, from the start
+ * to the end), "pen" (caught, in the box), "ground" (a runner: on the park's
+ * ground, wherever they like on it), or null.
+ */
 export function heldBy(game, id) {
   if (!running(game)) return null;
   const role = roleIn(game, id);
-  return role === "it" ? "post" : role === "caught" ? "pen" : null;
+  if (!role) return null;
+  return role === "it" ? "post" : role === "caught" ? "pen" : "ground";
 }
 
 /** Where the 술래 stands, turned as the game has them. */
 export const postOf = (game) => ({ x: stand.x, z: stand.z, yaw: facingOf(game) ?? stand.yaw });
 
-/** A place kept inside the box, for the caught guest's own page. */
-export const inPen = (pose) => keepIn(box, pose);
+/** A place kept where the game keeps guest `id`, for their own page: inside the box, or on the park's ground. */
+export const inPen = (pose, game, id) => (roleIn(game, id) === "caught" ? keepIn(box, pose) : keptOn(ground, pose));
 
 /**
  * Which way the game turns guest `id`'s body, { yaw, watch }, or null for a
@@ -155,8 +166,9 @@ export function chantOf(game, now) {
   return n > 0 ? { id: game.it, n, text: said(n), seconds: game.pace / 1000 + 0.6 } : null;
 }
 
-/** Where this guest's own page stands them when the room says it put them on the start line, or null. */
+/** Where this guest's own page stands them when the room says it put them back on the park's ground or on the start line, or null. */
 export function placedBy(event, myId, pose) {
+  if (event.what === "start") return stoodOn(ground, event, myId, pose);
   if (event.what !== "chant" || !event.lined?.includes(myId) || behindLine(pose)) return null;
   return lineSpot(pose);
 }
@@ -190,6 +202,9 @@ export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
   return status ? { status, detail } : null;
 }
 
+/** How a game the 술래 won ended, as its band and the card of its result say it. */
+const ENDED = { time: "시간이 다 됐어요", caught: "모두 잡혔어요" };
+
 /**
  * The band over the scene while a game is on, for the guest `id` who is
  * `where`: { size, title, detail, step, hint, time, dark, leave, roster,
@@ -202,20 +217,20 @@ export function banner(game, id, { now, names, where = "far", touch: thumb = fal
   if (!game || game.kind !== "daruma") return null;
   const role = roleIn(game, id);
   const it = game.it ? named(names, game.it) : null;
+  const roster = rosterOf(game, id, names, (player) => markOf(game, player));
   if (game.phase === "over") {
     const { winner, why, by } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "달린 쪽의 승리!";
-    const how = winner === "it" ? (why === "time" ? "시간이 다 됐어요" : "모두 잡았어요") : by === id ? "기둥에 닿았어요" : `${named(names, by)}이 기둥에 닿았어요`;
-    return band("full", { title, detail: `${NAME} · ${how}`, result: winner });
+    const how = winner === "it" ? ENDED[why] : by === id ? "기둥에 닿았어요" : `${named(names, by)}이 기둥에 닿았어요`;
+    return resultBanner(WORDS, where, { winner, title, why: how, roster });
   }
   if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  const roster = rosterOf(game, id, names, (player) => markOf(game, player));
   if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch: thumb, roster }, WORDS);
   const tally = `잡힘 ${game.caught.length}/${game.players.length - 1}`;
-  const time = game.phase === "ready" ? String(secondsTo(game.until, now)) : clock(secondsTo(game.endsAt, now));
-  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, time, roster });
+  const clocked = game.phase === "ready" ? countClock(game.until, now) : roundClock(game.endsAt, now);
+  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, ...clocked, roster });
   const next = nextStep(game, id, { touch: thumb, now });
-  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, detail: tally, time, leave: "ask", roster };
+  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, detail: tally, ...clocked, leave: "ask", roster };
   if (game.phase === "ready") return band("full", { ...mine, title: role === "it" ? "술래예요" : `술래 ${it}` });
   if (game.phase === "chant") {
     const text = said(chanted(game, now));
@@ -269,8 +284,8 @@ function sentenceOf(event, how) {
   }
 }
 
-/** How a game the 술래 won ended, as the card of its result says it. */
-const WON = { time: "시간이 다 됐어요", caught: "모두 잡혔어요" };
+/** Which side won, as the card of a result says it. */
+const SIDE_WON = { it: "술래의 승리!", runners: "달린 쪽의 승리!" };
 /**
  * The moments of the game (play/session.js `momentOf`): a row an event, a
  * cell the reader's part in it. `who` is the guest the event is about and
@@ -293,12 +308,12 @@ const MOMENTS = {
     player: ({ seeker, who }) => [seeker ? "got" : "caught", `${who} 움직였다!`, seeker ? "기둥 옆에 세웠어요" : "술래가 볼 때는 멈춰요"],
   },
   over: {
-    doer: ({ event }) => (event.winner === "runners" ? ["win", "끊었다!", "달린 쪽의 승리"] : null),
+    doer: ({ event }) => ["win", SIDE_WON[event.winner], "내가 끊었어요 · 이겼어요"],
     player: ({ seeker, event, by }) => {
-      if (event.winner === "runners") return seeker ? ["lose", "끊겼다…", `${by} 님이 기둥에 닿았어요`] : ["win", `${by} 끊었다!`, "달린 쪽의 승리"];
-      return seeker ? ["win", "이겼다!", WON[event.why]] : ["lose", "졌다…", WON[event.why]];
+      const won = (event.winner === SEEKERS) === seeker;
+      return [won ? "win" : "lose", SIDE_WON[event.winner], `${by ? `${by} 님이 끊었어요` : ENDED[event.why]} · ${won ? "이겼어요" : "졌어요"}`];
     },
-    watcher: ({ event }) => ["win", event.winner === "it" ? "술래의 승리!" : "달린 쪽의 승리!", NAME],
+    watcher: ({ event, by }) => ["win", SIDE_WON[event.winner], `다루마상 · ${by ? `${by} 님이 끊었어요` : ENDED[event.why]}`],
   },
 };
 
@@ -308,14 +323,38 @@ function castOf(event, { names, myId }) {
   return { ...(event.what === "over" ? { doers: event.by ? [event.by] : [] } : null), words: { event, who: name(event.id), by: name(event.by), lined: Boolean(event.lined?.includes(myId)) } };
 }
 
+const POST = { x: stand.x, z: stand.z };
+const BOX = { x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 };
 /**
  * The stages of the game (play/session.js `stageOf`): a "!" over the runner
- * who moved, whisked into the box, and a burst at the post a runner reached.
+ * who moved, whisked into the box, a burst at the post a runner reached, and
+ * the result (`resultStage`).
  */
 const STAGES = {
   moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
-  over: ({ winner, by }) => (winner === "runners" ? [{ fx: "burst", at: { x: stand.x, z: stand.z }, side: "run" }, { fx: "hop", ids: [by] }] : []),
+  over: (event) => [...(event.winner === "runners" ? [{ fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
 };
+
+/** The game's chalk (play/session.js `marksIn`): the start line, the ground round the post a runner has to reach, and the box of the caught. */
+const PLACES = [
+  { id: "line", shape: "line", from: { x: line.minX, z: line.z }, to: { x: line.maxX, z: line.z } },
+  { id: "post", shape: "ring", at: POST, radius: DARUMA.touchReach },
+  { id: "box", shape: "box", box },
+];
+/** The box: there while it is empty, bright once someone waits in it. */
+const boxLit = (game) => ["out", game.caught.length ? "bright" : "soft"];
+/**
+ * How the chalk is lit while a game runs: the line beats while the runners
+ * are to get behind it, and the post is the game's light, the runners'
+ * colour while the 술래 chants (go) and the 술래's while they look (stop).
+ */
+const LIT = {
+  ready: (game) => ({ line: ["run", "bright", true], post: ["it", "lit"], box: boxLit(game) }),
+  chant: (game) => ({ line: ["wait", "soft"], post: ["run", "lit", true], box: boxLit(game) }),
+  look: (game) => ({ line: ["wait", "soft"], post: ["it", "bright"], box: boxLit(game) }),
+};
+/** The game's marks on the ground right now (play/session.js `marksIn`). */
+export const marksOf = (game) => marksIn(game, PLACES, LIT);
 
 /**
  * What a guest reads and sees of one thing that happened in a game (a `game`

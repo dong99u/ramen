@@ -40,11 +40,15 @@ const SETTLE = { in: 0.45, out: 0.35 };
 const RING = { inner: 0.4, outer: 0.54, lift: 0.03, seconds: 0.22, beat: { seconds: 0.5, grow: 0.6 } };
 let ringShape = null;
 const ringPaints = new Map();
-/** One ring for every guest, and one paint a side: unlit, so it reads the same under a lamp and in the dark, and behind a wall it is not seen. */
-function ringPaint(side) {
-  if (!ringPaints.has(side))
-    ringPaints.set(side, new THREE.MeshBasicMaterial({ color: SIDES[side].colour, transparent: true, opacity: 0.92, depthWrite: false, fog: false, toneMapped: false }));
-  return ringPaints.get(side);
+/**
+ * One ring for every guest, and one paint a side: unlit, so it reads the same under a lamp and in the dark, and
+ * behind a wall it is not seen. A `dim` one is faint: the side of a guest whose game is over and who did not win it.
+ */
+function ringPaint(side, dim = false) {
+  const key = dim ? `${side}:dim` : side;
+  if (!ringPaints.has(key))
+    ringPaints.set(key, new THREE.MeshBasicMaterial({ color: SIDES[side].colour, transparent: true, opacity: dim ? 0.34 : 0.92, depthWrite: false, fog: false, toneMapped: false }));
+  return ringPaints.get(key);
 }
 let lessMotion = null;
 /** Whether the guest of this page asked for less motion: the ring is then there or not, with no opening. */
@@ -80,7 +84,7 @@ function angleLerp(a, b, k) {
  *        here along the jumps `leap` was told of
  *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge, mark, hideMark, staged, now }
  *        badge is what the name tag carries about the line (present/tables.js lineBadge),
- *        mark { badge, side } what a guest in a 놀이터 놀이 wears (play/playground.js markOf): the
+ *        mark { badge, side, dim } what a guest in a 놀이터 놀이 wears (play/playground.js markOf): the
  *        word and its colour on the tag, and a ring of that colour under the feet, which
  *        hideMark takes away with the tag (a hider the 술래 does not see),
  *        staged { lift, spin, wide, tall, fade } how an effect of the game has the body this frame
@@ -114,7 +118,7 @@ export function createGuestActor({ guest, model, ctx }) {
   breath.setActive(false);
   const ring = createRing();
   rig.object.add(ring);
-  /** How far open the ring is, 0 to 1, and the side it was last painted for. */
+  /** How far open the ring is, 0 to 1, and the paint it was last given. */
   let ringOpen = 0;
   let ringSide = null;
   let ringFloor = 0;
@@ -730,12 +734,13 @@ export function createGuestActor({ guest, model, ctx }) {
         tag.setVisible(!hideTag);
       }
       rig.shadow.material.opacity = 0.5 - 0.2 * seat;
-      tag.setBadge(env.mark?.badge ?? env.badge ?? null, env.mark?.side ?? null);
+      tag.setBadge(env.mark?.badge ?? env.badge ?? null, env.mark?.side ?? null, Boolean(env.mark?.dim));
       // The ring opens and closes; a guest who asked for less motion has it there or not.
       const marked = env.mark && !env.hideMark && !firstPerson ? env.mark.side : null;
-      if (marked && marked !== ringSide) {
-        ringSide = marked;
-        ring.material = ringPaint(marked);
+      const paint = marked ? ringPaint(marked, Boolean(env.mark.dim)) : null;
+      if (paint && paint !== ringSide) {
+        ringSide = paint;
+        ring.material = paint;
       }
       ringOpen = stillRing() ? (marked ? 1 : 0) : Math.min(1, Math.max(0, ringOpen + (marked ? dt : -dt) / RING.seconds));
       ring.visible = ringOpen > 0.01;

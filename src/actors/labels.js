@@ -27,9 +27,10 @@ const TAG_FAR = 15;
  * after the name, and `mark` a short word in an outlined plate after that:
  * 단골 for a guest the server seats itself. `side` (a row of play/session.js
  * `SIDES`) is the side of a guest in a game: the plate takes its colour and
- * the whole tag is drawn larger. `pixel` is how many canvas pixels a CSS pixel is.
+ * the whole tag is drawn larger; `dim` fades the plate, for a guest whose
+ * game is over and who did not win it. `pixel` is how many canvas pixels a CSS pixel is.
  */
-function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null) {
+function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null, dim = false) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const plateOf = side ? SIDES[side] : null;
@@ -64,7 +65,9 @@ function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side =
   if (badge) {
     roundRect(context, 4 * scale, 4 * scale, plate, plateHeight, plateHeight / 2);
     context.fillStyle = plateOf?.colour ?? "#ffb267";
+    context.globalAlpha = dim ? 0.5 : 1;
     context.fill();
+    context.globalAlpha = 1;
     context.font = badgeFont;
     context.fillStyle = plateOf?.ink ?? "#2a1206";
     context.textAlign = "center";
@@ -278,20 +281,23 @@ export function createLabels({ overlay, camera, engine }) {
       });
       let badge = null;
       let side = null;
+      let faded = false;
       return {
         setVisible(value) {
           item.visible = value;
         },
         /**
          * Puts a short word at the head of the tag, or takes it off with null. With `of`, the side of a guest in a
-         * game, the plate is that side's colour and the tag is drawn larger and read from across the field.
+         * game, the plate is that side's colour and the tag is drawn larger and read from across the field; `dim`
+         * fades that plate.
          */
-        setBadge(value, of = null) {
-          if (value === badge && of === side) return;
+        setBadge(value, of = null, dim = false) {
+          if (value === badge && of === side && dim === faded) return;
           badge = value;
           side = of;
+          faded = dim;
           item.far = side ? PLAYER_TAG.far : TAG_FAR;
-          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side);
+          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side, dim);
           item.texture.dispose();
           item.texture = spriteTexture(item.drawn.canvas);
           item.sprite.material.map = item.texture;

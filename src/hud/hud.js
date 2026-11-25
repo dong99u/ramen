@@ -633,11 +633,11 @@ export function createHud({
     leaveGame();
     focusWorld();
   };
-  /** One chip of the band's roster: the side's dot (for the 술래, the side's word in its colour) and the name. */
-  function rosterChip({ name, side, badge, me }) {
+  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost. */
+  function rosterChip({ name, side, badge, me, dim = false }) {
     const { colour, ink, lead = false, struck = false } = SIDES[side];
     const chip = document.createElement("li");
-    chip.className = ["chip", lead ? "lead" : "", struck ? "struck" : "", me ? "me" : ""].filter(Boolean).join(" ");
+    chip.className = ["chip", lead ? "lead" : "", struck ? "struck" : "", me ? "me" : "", dim ? "dim" : ""].filter(Boolean).join(" ");
     chip.style.setProperty("--side", colour);
     chip.style.setProperty("--side-ink", ink);
     chip.title = badge ? `${name} · ${badge}` : name;
@@ -968,16 +968,18 @@ export function createHud({
     setCount,
     /**
      * 놀이터 놀이: the card of a moment (play/session.js `moment`), { tone, title, sub }: the big word of what just
-     * happened over the middle of the scene, in the colour and for the seconds of its tone (`TONES`). It takes no
-     * press and is read by nobody's screen reader: the sentence of the same event is announced.
+     * happened over the middle of the scene, in the colour and for the seconds of its tone (`TONES`); the card of
+     * a result is larger and stays longer. It takes no press and is read by nobody's screen reader: the sentence
+     * of the same event is announced.
      */
     moment({ tone, title, sub }) {
-      const { side, seconds, big = false } = TONES[tone];
+      const { side, seconds, big = false, result = false } = TONES[tone];
       const card = $("moment");
       $("moment-title").textContent = title;
       $("moment-sub").textContent = sub;
       card.dataset.tone = tone;
       card.classList.toggle("big", big);
+      card.classList.toggle("result", result);
       card.style.setProperty("--moment-colour", SIDES[side].colour);
       card.style.setProperty("--moment-ink", SIDES[side].ink);
       card.style.setProperty("--moment-seconds", `${seconds}s`);
@@ -992,9 +994,10 @@ export function createHud({
     },
     /**
      * 놀이터 놀이: the band of the game that is on (play/session.js `band`), { size, title, detail, step, hint, time,
-     * dark, leave, roster, result }, or null for none. `size` is how much of it there is: "full" for a guest who
+     * last, dark, leave, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
+     * in the alarm colour. `size` is how much of it there is: "full" for a guest who
      * plays, "watch" for one who stands by, "chip" for one elsewhere in the room. `step` is the one thing to do
-     * next and `hint` how; `roster` [{ name, side, badge, me }] is a chip a player. `dark` { count, line, words } shuts
+     * next and `hint` how; `roster` [{ name, side, badge, me, dim }] is a chip a player. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
      * `count` is a second of the last of a gathering, big over the middle of the scene (`setCount`).
      */
@@ -1003,9 +1006,9 @@ export function createHud({
       if (count !== bandCount) setCount((bandCount = count));
       $("playground").hidden = !model;
       $("dark").hidden = !model?.dark;
-      // What the rest of the screen does about it (style.css): the prompt's keys grow beside a band, and a phone's help box is put away while its guest plays.
+      // What the rest of the screen does about it (style.css): the prompt's keys grow beside a band, and a phone's help box is put away while its guest plays and while a result is up.
       if ((game.dataset.band ?? "") !== (model?.size ?? "")) game.dataset.band = model?.size ?? "";
-      game.classList.toggle("playing", Boolean(model?.leave));
+      game.classList.toggle("playing", Boolean(model?.leave || model?.result));
       if (!model) return settleBand(null);
       $("playground").dataset.size = model.size;
       // Behind shut eyes the count is the whole screen: the banner would say it twice, and keeps only its 나가기.
@@ -1015,6 +1018,7 @@ export function createHud({
       $("playground-leave").hidden = !model.leave;
       leaveAsks = model.leave === "ask";
       $("playground").classList.toggle("result", Boolean(model.result));
+      $("playground").classList.toggle("last", Boolean(model.last));
       const texts = {
         "playground-title": model.title,
         "playground-detail": model.detail,

@@ -3,14 +3,16 @@
 // they wear (on the name tag and round their feet), the band with the next
 // thing to do, its count and its roster, and of each thing that happens the
 // sentence, the moment and the stage. Nothing here keeps state.
-import { running } from "../../shared/game.js";
+import { keepIn, running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
 import { KICK_CAN, KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
-const { circle, pen } = KANKERI;
+const { circle, pen, ground } = KANKERI;
+/** The 술래's side, as the game's result names the winner. */
+const SEEKERS = "it";
 /** Over the can: where its prompt floats, and what a tap on it means. */
 const CAN_AT = [circle.x, KINDS.kick.half * 2 + 0.35, circle.z];
 /** The game's words for its gathering (play/session.js). */
@@ -105,8 +107,12 @@ const find = {
 
 export default [open, find, step];
 
-/** The mark a guest wears while a game is on, { badge, side }: 술래, 숨는 중, 들킴, 잡힘, and 참가 while it gathers. Null for a guest who does not play. */
-export const markOf = (game, id) => markIn(ROLES, game, roleIn(game, id));
+/**
+ * The mark a guest wears while a game is on, { badge, side }: 술래, 숨는 중,
+ * 들킴, 잡힘, and 참가 while it gathers; once it is over 승리 for the side
+ * that won and the last part of the others, dimmed. Null for a guest who does not play.
+ */
+export const markOf = (game, id) => markIn(ROLES, game, roleIn(game, id), wonBy(game, id, SEEKERS));
 /** The word of that mark, on the name tag. */
 export const gameBadge = (game, id) => markOf(game, id)?.badge ?? null;
 
@@ -119,20 +125,22 @@ export function hidesFrom(game, viewer, id) {
 
 /**
  * Whether the game keeps this guest's feet: "post" (the 술래 counts at the
- * can), "pen" (caught), or null. The room holds them there too.
+ * can), "pen" (caught), "ground" (anyone else who plays: on the park's
+ * ground, wherever they like on it), or null. The room holds them there too.
  */
 export function heldBy(game, id) {
   if (!running(game)) return null;
   const role = roleIn(game, id);
+  if (!role) return null;
   if (role === "it" && (game.phase === "counting" || game.phase === "recount")) return "post";
-  return role === "caught" ? "pen" : null;
+  return role === "caught" ? "pen" : "ground";
 }
 
-/** A place kept inside the pen, for the caught guest's own page. */
-export const inPen = ({ x, z }) => ({
-  x: Math.min(pen.maxX - 0.15, Math.max(pen.minX + 0.15, x)),
-  z: Math.min(pen.maxZ - 0.15, Math.max(pen.minZ + 0.15, z)),
-});
+/** A place kept where the game keeps guest `id`, for their own page: inside the pen, or on the park's ground. */
+export const inPen = (pose, game, id) => (roleIn(game, id) === "caught" ? keepIn(pen, pose) : keptOn(ground, pose));
+
+/** Where this guest's own page stands them when the room says it stood them back on the park's ground, or null. */
+export const placedBy = (event, myId, pose) => stoodOn(ground, event, myId, pose);
 
 /**
  * What the band reads for a guest in a game, { status, detail }: the one
@@ -145,7 +153,7 @@ export function nextStep(game, id, { touch = false } = {}) {
     gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       it: ["술래예요 · 눈을 감고 세는 중", "다 세면 숨은 친구를 찾으러 가요."],
-      hider: ["숨으세요!", "술래가 세는 동안 보이지 않는 곳으로."],
+      hider: ["숨으세요!", "술래가 세는 동안 보이지 않는 곳으로. 공원 밖으로는 나갈 수 없어요."],
     },
     hunting: {
       it: ["숨은 친구를 찾아요.", touch ? "보이는 친구 위의 찾았다!를 누르세요." : "8 m 안에서 바라보고 E · 찾았다!"],
@@ -167,10 +175,8 @@ export function nextStep(game, id, { touch = false } = {}) {
   return status ? { status, detail } : null;
 }
 
-const RESULT = {
-  it: { caught: "모두 잡았어요" },
-  hiders: { time: "끝까지 버텼어요" },
-};
+/** How a game ended, as its band and the card of its result say it. */
+const ENDED = { caught: "모두 잡혔어요", time: "끝까지 버텼어요" };
 
 /**
  * The band over the scene while a game is on, for the guest `id`, as
@@ -184,27 +190,31 @@ const RESULT = {
  * every player with their side. `leave` is the guest's 나가기: true while
  * gathering, where a guest can come back, "ask" once the game runs, where
  * they cannot and the key wants a second press, false for a guest who does
- * not play or a result. The result is the whole band wherever the guest is.
+ * not play or a result. `last` and `tick` are the last ten seconds of the
+ * round's clock (play/session.js `roundClock`). The result
+ * (`resultBanner`) is the whole band, with the roster and its winners, for
+ * a guest who played or stands by, and a chip for one elsewhere in the room.
  */
 export function banner(game, id, { now, names, where = "far", touch = false }) {
   if (!game || game.kind !== "kankeri") return null;
   const role = roleIn(game, id);
   const it = game.it ? named(names, game.it) : null;
+  const roster = rosterOf(game, id, names, (player) => markOf(game, player));
   if (game.phase === "over") {
     const { winner, why } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "숨은 쪽의 승리!";
-    return band("full", { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, result: winner });
+    return resultBanner(WORDS, where, { winner, title, why: ENDED[why], roster });
   }
   if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  const roster = rosterOf(game, id, names, (player) => markOf(game, player));
   if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
   const hiders = game.players.length - 1;
   const tally = `잡힘 ${game.caught.length}/${hiders}`;
   const counting = game.phase === "counting" || game.phase === "recount";
-  const time = counting ? String(secondsTo(game.until, now)) : clock(secondsTo(game.endsAt, now));
-  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, time, roster });
+  const clocked = counting ? countClock(game.until, now) : roundClock(game.endsAt, now);
+  const { time } = clocked;
+  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, ...clocked, roster });
   const next = nextStep(game, id, { touch });
-  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, time, leave: "ask", roster };
+  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, ...clocked, leave: "ask", roster };
   if (counting) {
     const again = game.phase === "recount";
     return band("full", {
@@ -274,6 +284,8 @@ function sentenceOf(event, how) {
   }
 }
 
+/** Which side won, as the card of a result says it. */
+const SIDE_WON = { it: "술래의 승리!", hiders: "숨은 쪽의 승리!" };
 /**
  * The moments of the game (play/session.js `momentOf`): a row an event, a
  * cell the reader's part in it. `who` is the guest the event is about and
@@ -305,9 +317,11 @@ const MOMENTS = {
     player: ({ seeker, who }) => (seeker ? ["alarm", "깡통이 차였다!", "원에서 다섯을 다시 세요"] : ["freed", "깡!", `${who} 님이 깡통을 찼어요`]),
   },
   over: {
-    player: ({ seeker, event }) =>
-      (event.winner === "it") === seeker ? ["win", "이겼다!", seeker ? "모두 잡았어요" : "끝까지 버텼어요"] : ["lose", "졌다…", seeker ? "끝까지 다 잡지 못했어요" : "모두 잡혔어요"],
-    watcher: ({ event }) => ["win", event.winner === "it" ? "술래의 승리!" : "숨은 쪽의 승리!", "깡통차기"],
+    player: ({ seeker, event }) => {
+      const won = (event.winner === SEEKERS) === seeker;
+      return [won ? "win" : "lose", SIDE_WON[event.winner], `${ENDED[event.why]} · ${won ? "이겼어요" : "졌어요"}`];
+    },
+    watcher: ({ event }) => ["win", SIDE_WON[event.winner], `깡통차기 · ${ENDED[event.why]}`],
   },
 };
 
@@ -323,13 +337,36 @@ const PEN = { x: (pen.minX + pen.maxX) / 2, z: (pen.minZ + pen.maxZ) / 2 };
 /**
  * The stages of the game (play/session.js `stageOf`): a "!" over the guest
  * the 술래 calls out, the stamp on the can that whisks the caught into the
- * pen, and the kick that bursts the can out of its circle and the pen open.
+ * pen, the kick that bursts the can out of its circle and the pen open, and
+ * the result (`resultStage`).
  */
 const STAGES = {
   found: ({ id, to }) => [{ fx: "bang", ids: [to] }, { fx: "pulse", ids: [id, to] }],
   caught: ({ id, caught }) => [{ fx: "stomp", id, at: CAN, thing: KICK_CAN }, { fx: "whisk", ids: caught, side: "out" }],
-  kicked: ({ freed }) => [{ fx: "burst", at: CAN, side: "alert" }, ...(freed.length ? [{ fx: "burst", at: PEN, side: "run" }, { fx: "hop", ids: freed }] : [])],
+  kicked: ({ freed }) => [{ fx: "flash", mark: "circle", side: "alert" }, { fx: "burst", at: CAN, side: "alert" }, ...(freed.length ? [{ fx: "burst", at: PEN, side: "run" }, { fx: "hop", ids: freed }] : [])],
+  over: (event) => resultStage(event, winnersOf(event, SEEKERS), PEN),
 };
+
+/** The game's chalk (play/session.js `marksIn`): the circle the can stands in and the pen beside it. */
+const PLACES = [
+  { id: "circle", shape: "ring", at: CAN, radius: circle.radius },
+  { id: "pen", shape: "box", box: pen },
+];
+/** The pen: there while it is empty, bright once someone waits in it. */
+const penLit = (game) => ["out", game.caught.length ? "bright" : "soft"];
+/**
+ * How the chalk is lit while a game runs: the circle in the 술래's colour
+ * while they count at it, in the hiders' while it is theirs to kick, and
+ * beating yellow while someone called out races the 술래 to it.
+ */
+const LIT = {
+  counting: (game) => ({ circle: ["it", "lit", true], pen: penLit(game) }),
+  recount: (game) => ({ circle: ["it", "lit", true], pen: penLit(game) }),
+  hunting: (game) => ({ circle: ["run", "lit"], pen: penLit(game) }),
+  racing: (game) => ({ circle: ["alert", "bright", true], pen: penLit(game) }),
+};
+/** The game's marks on the ground right now (play/session.js `marksIn`). */
+export const marksOf = (game) => marksIn(game, PLACES, LIT);
 
 /**
  * What a guest reads and sees of one thing that happened in a game (a

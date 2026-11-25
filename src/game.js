@@ -35,7 +35,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
+import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -74,6 +74,7 @@ import { sceneLights } from "./vfx/lights.js";
 import { createDistricts } from "./world/districts.js";
 import { createLitter } from "./world/litter.js";
 import { createGameFx } from "./vfx/gamefx.js";
+import { createGameMarks } from "./vfx/gamemarks.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
@@ -116,6 +117,8 @@ const STOOL_REACH = 0.34;
 const PICK_FAR = 16;
 /** Metres over a guest's head where a request bubble's point is, clear of the name tag. */
 const ASK_OVER = 0.42;
+/** 놀이터 놀이: how long the band of a player says why their feet stopped at the edge of the game's ground, in ms after they last walked into it. */
+const FENCED_MS = 2500;
 /** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
 const MARK_GRACE = 0.12;
 /** Metres as centimetres to a millimetre, for what the browser test reads. */
@@ -810,6 +813,8 @@ export function createGame({
   function sting(name, at = null, by = null) {
     audio.sting(name, { at: at && by !== client?.id ? new THREE.Vector3().fromArray(at) : null });
   }
+  /** 놀이터 놀이: the game's chalk lit on the ground while one is on (play/playground.js `marksOf`), where this page has the ground. */
+  const gamemarks = createGameMarks({ scene, shown: (x, z) => !districts.unread(x, z), still: reducedMotion });
   /** 놀이터 놀이: what the world does about a game's event (play/session.js `EFFECTS`). */
   const gamefx = createGameFx({
     scene,
@@ -817,6 +822,7 @@ export function createGame({
     unseen: (id) => hidden.has(id) || unseen(snapshot?.guests.find((guest) => guest.id === id)),
     bang: (id) => labels.bubble(actors.get(id).headTop, "!", { seconds: 1.3, tone: "bang" }),
     press: (thing) => litter.press(thing),
+    flash: (mark, side) => gamemarks.flash(mark, side),
     sound: sting,
     still: reducedMotion,
   });
@@ -1943,7 +1949,12 @@ export function createGame({
       if (turned) loco.pose.yaw = turned.yaw;
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, counting ? NO_STEP : holdStill(intent), director.heading, { ...leap, may: mayJump() && !counting });
-      if (local.gameHold === "pen" || local.gameHold === "ground") Object.assign(loco.pose, inPen(snapshot?.game ?? null, loco.pose, mine.id));
+      if (local.gameHold === "pen" || local.gameHold === "ground") {
+        const kept = inPen(snapshot?.game ?? null, loco.pose, mine.id);
+        // The edge of the game's ground stopped this guest's feet: the band says why for a moment (`FENCED_MS`).
+        if (local.gameHold === "ground" && kept !== loco.pose) local.fencedUntil = performance.now() + FENCED_MS;
+        Object.assign(loco.pose, kept);
+      }
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1982,6 +1993,7 @@ export function createGame({
     // The room's clock as the other guests are drawn: their poses play this far behind it.
     const drawnAt = serverNow() - defaultTuning.delayMs;
     gamefx.update(dt);
+    gamemarks.update(marksOf(snapshot?.game ?? null, serverNow()), dt, t);
     for (const guest of list) {
       const actor = actors.get(guest.id);
       if (!actor) continue;
@@ -2241,12 +2253,12 @@ export function createGame({
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
       hud.setTools(offers("tool", view));
-      const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch });
+      const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch, fenced: performance.now() < (local.fencedUntil ?? 0) });
       hud.setGame(band);
-      // 놀이터 놀이: each of the last seconds of a gathering is ticked off for its players.
-      const count = band?.count ?? null;
-      if (count && count !== local.gameCount) sting("tick");
-      local.gameCount = count;
+      // 놀이터 놀이: each of the last seconds of a gathering, and of a round, is ticked off for those who read its band.
+      const tick = band?.tick ?? null;
+      if (tick && tick !== local.gameTick) sting("tick");
+      local.gameTick = tick;
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
       if (mine && snapshot) {
@@ -2439,6 +2451,7 @@ export function createGame({
     litter,
     fx,
     gamefx,
+    gamemarks,
     world,
     materials,
     owner,
@@ -2500,6 +2513,7 @@ export function createGame({
       labels.dispose();
       fx.dispose();
       gamefx.dispose();
+      gamemarks.dispose();
       splashes.dispose();
       weather.dispose();
       steam.dispose();

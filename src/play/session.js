@@ -22,8 +22,12 @@
 // a row an event and a cell a reader's part in it (`momentOf`), and its
 // stages as another (`stageOf`).
 //
+// The ground says a game is on as well (`marksIn`): a game names its chalk
+// as `places` and how each is lit in each of its phases, and every game's
+// chalk gathers and ends alike.
+//
 // Nothing here keeps state.
-import { GAME, itsOf, running } from "../../shared/game.js";
+import { GAME, itsOf, keepIn, running } from "../../shared/game.js";
 import { allowed } from "./emote.js";
 import { named } from "./words.js";
 
@@ -35,7 +39,8 @@ export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds 
  * The sides of a game, as every game's parts are coloured: `colour` is the
  * plate of the name tag, the ring on the ground and the dot of the roster,
  * `ink` what is written on it. `lead` has the roster say the part by its
- * word (the 술래, the police), `struck` has it cross the name out.
+ * word (the 술래, the police), `struck` has it cross the name out. `win`
+ * is the side of whoever won, while the result is up.
  */
 export const SIDES = Object.freeze({
   it: { colour: "#ff5340", ink: "#2a0905", lead: true },
@@ -43,29 +48,93 @@ export const SIDES = Object.freeze({
   alert: { colour: "#ffd84d", ink: "#2b2100" },
   out: { colour: "#9298a8", ink: "#14161c", struck: true },
   wait: { colour: "#f3ece0", ink: "#1c1610" },
+  win: { colour: "#ffb224", ink: "#2c1700", lead: true },
 });
 
-/** The mark of a guest whose part in `game` is `role`, { badge, side } out of the game's `roles`: null for a guest who does not play, and once it is over. */
-export const markIn = (roles, game, role) => (game && game.phase !== "over" && role ? (roles[role] ?? null) : null);
+/** The mark of a guest on the side that won, while the result is up. */
+const WON = Object.freeze({ badge: "승리", side: "win" });
+
+/**
+ * Whether guest `id` is on the side that won a game that is over. `seekers`
+ * is the game's word for the 술래's side as its result names the winner
+ * ("it", "police"): a 술래 won when that side did, anyone else when it did not.
+ */
+export const wonBy = (game, id, seekers) => game?.phase === "over" && game.players.includes(id) && itsOf(game).includes(id) === (game.result.winner === seekers);
+
+/**
+ * The mark of a guest whose part in `game` is `role`, { badge, side } out
+ * of the game's `roles`: null for a guest who does not play. While the
+ * result is up a guest who `won` wears 승리 on the gold side, and anyone
+ * else the part they ended in, dimmed (`dim`).
+ */
+export function markIn(roles, game, role, won = false) {
+  const mark = game && role ? (roles[role] ?? null) : null;
+  if (!mark || game.phase !== "over") return mark;
+  return won ? WON : { ...mark, dim: true };
+}
 
 /** How much of the band a guest sees, by where they are: one who plays, one on the game's ground who does not, one anywhere else in the room. */
 export const SIZES = Object.freeze({ play: "full", near: "watch", far: "chip" });
 
 /** A band as the HUD draws it (hud.js `setGame`): `parts` over a band that says nothing. */
-export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, count: null, dark: null, leave: false, roster: [], ...parts });
+export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, last: false, tick: null, count: null, dark: null, leave: false, roster: [], ...parts });
 
-/** The roster row of a band: every player with their side, the 술래 first; `mark(id)` is the game's `markOf` for them. */
+/** The seconds a game's clock has left when it turns to the alarm colour and each one is ticked off. */
+const LAST = 10;
+
+/** The clock of a count (a 술래's shut eyes, the time to get to the line), as a band has it: the seconds to `until`. */
+export const countClock = (until, now) => ({ time: String(secondsTo(until, now)) });
+
+/**
+ * The clock of a round that ends at `endsAt`, as a band has it: `time` as
+ * minutes and seconds, and in its last ten seconds `last` (the HUD beats
+ * it in the alarm colour) and `tick`, the second that is up, which game.js
+ * ticks off once.
+ */
+export function roundClock(endsAt, now) {
+  const left = secondsTo(endsAt, now);
+  const last = left > 0 && left <= LAST;
+  return { time: clock(left), last, tick: last ? String(left) : null };
+}
+
+/** What a player who walks into the edge of the game's ground reads as the band's hint. */
+const FENCED = "놀이 중에는 공원 밖으로 나갈 수 없어요";
+
+/** A player's band while the edge of the game's ground has just stopped their feet (`fenced`): its hint says why. Any other band as it is. */
+export const fencedBand = (model, fenced) => (fenced && model?.leave && !model.dark ? { ...model, hint: FENCED } : model);
+
+/** A place kept on a game's `ground` { minX, maxX, minZ, maxZ }, for the own page of a player the game keeps on it. */
+export const keptOn = (ground, pose) => keepIn(ground, pose, 0);
+
+/** Where this guest's own page stands them when the room says it stood them back on the game's ground as it began (`stood` of its `start`), or null. */
+export function stoodOn(ground, event, myId, pose) {
+  if (event.what !== "start" || !event.stood?.includes(myId)) return null;
+  const kept = keptOn(ground, pose);
+  return kept === pose ? null : { ...kept, yaw: pose.yaw };
+}
+
+/** The roster row of a band: every player with their side, the 술래 first (of a result, whoever won); `mark(id)` is the game's `markOf` for them. */
 export function rosterOf(game, me, names, mark) {
   const rows = game.players.map((id) => ({ id, name: names.get(id) ?? "손님", me: id === me, ...(mark(id) ?? { badge: null, side: "wait" }) }));
-  return [...rows.filter((row) => SIDES[row.side].lead), ...rows.filter((row) => !SIDES[row.side].lead)];
+  // Of a result the winners come first: a 술래 who lost (`dim`) leads nothing.
+  const leads = (row) => Boolean(SIDES[row.side].lead) && !row.dim;
+  return [...rows.filter(leads), ...rows.filter((row) => !leads(row))];
 }
 
 /** The chip of a guest elsewhere in the room: that a game gathers or runs in the park, and how many are in it. */
 export const chipBanner = (game, now, { name }) =>
   band("chip", { title: game.phase === "gathering" ? `공원에서 ${name} 모으는 중 · ${secondsTo(game.until, now)}초 · ${game.players.length}명` : `공원에서 ${name} 중 · ${game.players.length}명` });
 
-/** The band of a guest who stands by a game that runs: its name, `who` (the 술래 and the tally), the clock and the roster, and no 나가기. */
-export const watchBanner = ({ name }, { who, time, roster }) => band("watch", { title: `${name} 진행 중`, detail: who, time, roster });
+/** The band of a guest who stands by a game that runs: its name, `who` (the 술래 and the tally), the clock (`countClock`, `roundClock`) and the roster, and no 나가기. */
+export const watchBanner = ({ name }, { who, roster, ...clocked }) => band("watch", { title: `${name} 진행 중`, detail: who, roster, ...clocked });
+
+/**
+ * The band of a game that is over: for a guest who played or stands by,
+ * who won (`title`), how (`why`) and the roster with the winners marked;
+ * for one elsewhere in the room a chip of one line.
+ */
+export const resultBanner = ({ name }, where, { winner, title, why, roster }) =>
+  SIZES[where] === "chip" ? band("chip", { title: `공원의 ${name} · ${title}` }) : band("full", { title, detail: `${name} · ${why}`, roster, result: winner });
 
 /** How near where they would stand to press a game's key a guest who does not play reads why it is not there, in metres. */
 const AT_THE_PLACE = 1;
@@ -137,8 +206,10 @@ const COUNT_FROM = 3;
 export const gatheringBanner = (game, id, { now, touch = false, roster }, words) => {
   const mine = game.players.includes(id);
   const left = secondsTo(game.until, now);
+  const count = mine && game.players.length >= GAME.min && left >= 1 && left <= COUNT_FROM ? String(left) : null;
   return band(mine ? "full" : "watch", {
-    count: mine && game.players.length >= GAME.min && left >= 1 && left <= COUNT_FROM ? String(left) : null,
+    count,
+    tick: count,
     title: `${words.name} · ${game.players.length}명`,
     detail: mine ? "친구를 모으는 중" : `${words.place}에서 끼면 같이 해요`,
     step: mine ? gatheringStep(game, id, touch, words)[1] : null,
@@ -163,9 +234,10 @@ export function tellers(event, { myId, game = null }) {
 /**
  * The tones of a moment, as every game's moments are shown and heard: `side`
  * is the row of `SIDES` the card is coloured by, `seconds` how long it is
- * up, `big` sets it a size larger (a start, a result), and `sound` is the
- * stinger of audio/stingers.js the reader hears with it, or null when the
- * world makes the sound (a stage).
+ * up, `big` sets it a size larger (a start), `result` makes it the card
+ * of a result (larger again, and up long enough to be read), and `sound`
+ * is the stinger of audio/stingers.js the reader hears with it, or null
+ * when the world makes the sound (a stage).
  */
 export const TONES = Object.freeze({
   start: { side: "wait", seconds: 2.2, big: true, sound: "whistle" },
@@ -174,8 +246,8 @@ export const TONES = Object.freeze({
   got: { side: "it", seconds: 1.6, sound: null },
   caught: { side: "out", seconds: 1.8, sound: null },
   freed: { side: "run", seconds: 1.8, sound: "fanfare" },
-  win: { side: "alert", seconds: 2.2, big: true, sound: "win" },
-  lose: { side: "out", seconds: 2.2, big: true, sound: "lose" },
+  win: { side: "win", seconds: 3.2, result: true, sound: "win" },
+  lose: { side: "out", seconds: 3.2, result: true, sound: "lose" },
 });
 
 /** A moment as the HUD's card shows it (hud.js `moment`): the tone, the big word and the line under it. */
@@ -227,10 +299,66 @@ export function momentOf(table, event, how, { words = {}, ...cast } = {}) {
  *   { fx: "burst", at, side }    stars fly up from `at` { x, z } and a ring of `side` spreads on the ground
  *   { fx: "bang", ids }          a "!" over each guest's head
  *   { fx: "pulse", ids }         the ring under each guest's feet beats once
+ *   { fx: "cheer", ids }         each guest jumps for joy where they stand, and gold stars fly from them
+ *   { fx: "flash", mark, side }  the game's mark on the ground of that name (`marksIn`) flashes in the colour of `side`
  *
- * An effect on a guest the reader is not to see (`hidesFrom`) is not played for that guest.
+ * Any of them may say `wait`, the seconds it holds off: what follows a
+ * catch (the winners' cheer, the caught let out of the box) waits for the
+ * catch to land. An effect on a guest the reader is not to see
+ * (`hidesFrom`) is not played for that guest.
  */
-export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse"]);
+export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse", "cheer", "flash"]);
+
+/** Seconds the end of a game waits for what ended it (a stamp on the can, a body on its way to the box) before its own stage. */
+const AFTER_THE_LAST = 1.05;
+
+/**
+ * The stage of a result, the same in every game: whoever won jumps for
+ * joy, and whoever was in the box when it ended (`event.out`) hops out of
+ * it, the box bursting open in the colour of the side that is free again.
+ * `winners` are the ids of the side that won and `box` { x, z } the middle
+ * of the game's box.
+ */
+export const resultStage = (event, winners, box) => [
+  { fx: "cheer", ids: winners, wait: AFTER_THE_LAST },
+  ...(event.out?.length ? [{ fx: "burst", at: box, side: "run", wait: AFTER_THE_LAST }, { fx: "hop", ids: event.out.filter((id) => !winners.includes(id)), wait: AFTER_THE_LAST }] : []),
+];
+
+/** The players of a game that is over who won it, by its `over` event: the 술래 when `seekers` (the game's word for their side) won, everyone else when it did not. */
+export function winnersOf(event, seekers) {
+  const its = event.its ?? (event.it ? [event.it] : []);
+  return event.players.filter((id) => its.includes(id) === (event.winner === seekers));
+}
+
+/** How bright a mark on the ground is: `soft` (it is there), `lit` (it matters now), `bright` (look here). */
+export const GLOWS = Object.freeze({ soft: 0.34, lit: 0.72, bright: 1 });
+
+/**
+ * A game's marks on the ground at this moment, as vfx/gamemarks.js draws
+ * them over the chalk: each { id, shape, …, side, glow, pulse }. `places`
+ * is the game's chalk, a row a mark:
+ *
+ *   { id, shape: "ring", at: { x, z }, radius }
+ *   { id, shape: "box", box: { minX, maxX, minZ, maxZ } }
+ *   { id, shape: "line", from: { x, z }, to: { x, z } }
+ *
+ * and `lit` how each is lit in each phase of the game while it runs: a row
+ * a phase, a function of the game that answers { [id]: [side, glow, pulse] }
+ * (`side` a row of `SIDES`, `glow` one of `GLOWS`, `pulse` whether it
+ * breathes). Every game's chalk gathers alike, soft white and breathing,
+ * and is gold while the result is up. Nothing with no game on.
+ */
+export function marksIn(game, places, lit) {
+  if (!game) return [];
+  const all = (side, glow, pulse) => places.map((place) => ({ ...place, side, glow, pulse }));
+  if (game.phase === "gathering") return all("wait", "lit", true);
+  if (game.phase === "over") return all("win", "lit", false);
+  const now = lit[game.phase]?.(game) ?? {};
+  return places.map((place) => {
+    const [side, glow = "lit", pulse = false] = now[place.id] ?? ["wait", "soft"];
+    return { ...place, side, glow, pulse };
+  });
+}
 
 /** The stage of an event out of a game's table, a row an event: a function of the event that answers its effects. */
 export const stageOf = (table, event) => table[event.what]?.(event) ?? [];
