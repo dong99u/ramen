@@ -92,12 +92,12 @@ test("도움말 상자의 한 줄과 화면 위의 띠: 누구에게나 지금 �
   assert.equal(nextStep(hunt(), "w"), null, "구경하는 손님의 상자는 그대로다");
   assert.equal(nextStep(null, "a"), null);
   const how = { now: NOW, names };
-  assert.deepEqual(banner(hunt({ caught: ["b"] }), "a", how), { title: "술래 동규 님", detail: "잡힘 1/2", time: "1:35", dark: null, leave: true });
-  assert.deepEqual(banner(hunt(), "it", how), { title: "술래예요", detail: "잡힘 0/2", time: "1:35", dark: null, leave: true });
+  assert.deepEqual(banner(hunt({ caught: ["b"] }), "a", how), { title: "술래 동규 님", detail: "잡힘 1/2", time: "1:35", dark: null, leave: "ask" });
+  assert.deepEqual(banner(hunt(), "it", how), { title: "술래예요", detail: "잡힘 0/2", time: "1:35", dark: null, leave: "ask" });
   assert.equal(banner(hunt({ phase: "racing", found: ["a"] }), "b", how).detail, "하루 님 들킴 · 잡힘 0/2");
   assert.deepEqual(banner(hunt({ phase: "counting", until: NOW + 6200 }), "it", how).dark, { count: "7", line: "눈을 감고 열을 세요." }, "술래의 눈");
-  assert.deepEqual(banner(hunt({ phase: "counting", until: NOW + 6200 }), "a", how), { title: "술래 동규 님이 세는 중", detail: "숨으세요!", time: "7", dark: null, leave: true });
-  assert.equal(banner(hunt({ phase: "counting", until: NOW + 6200 }), "it", how).leave, true, "눈을 감은 술래도 나갈 수 있다");
+  assert.deepEqual(banner(hunt({ phase: "counting", until: NOW + 6200 }), "a", how), { title: "술래 동규 님이 세는 중", detail: "숨으세요!", time: "7", dark: null, leave: "ask" });
+  assert.equal(banner(hunt({ phase: "counting", until: NOW + 6200 }), "it", how).leave, "ask", "눈을 감은 술래도 나갈 수 있고, 도는 판에서는 한 번 더 묻는다");
   assert.equal(banner(hunt({ phase: "recount", until: NOW + 2000 }), "it", how).dark.line, "깡통이 차였어요. 다섯을 다시 세요.");
   assert.equal(banner(hunt(), "w", how), null, "구경하는 손님에게는 띠가 없다");
   const gathering = { kind: "kankeri", phase: "gathering", players: ["a", "b"], by: "a", until: NOW + 11_500 };

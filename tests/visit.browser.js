@@ -2435,6 +2435,10 @@ async function kankeriRound() {
     return [document.elementFromPoint(left + width / 2, top + height / 2)?.closest("button")?.id ?? null, getComputedStyle(document.getElementById("playground-title")).display];
   });
   assert.deepEqual(shut, ["playground-leave", "none"], "눈을 감은 술래의 화면에는 띠의 글 없이 나가기만 남는다");
+  // A game that runs cannot be come back to: one press only asks.
+  await leaveKey(first).click();
+  await until(first, () => document.getElementById("playground-leave").innerText.includes("한 번 더"), null, { what: "벌어진 판의 나가기는 한 번 더 묻는다" });
+  assert.equal((await state(first)).game.players.length, 3, "한 번 누른 것으로는 빠지지 않는다");
   const veil = await seeker.evaluate(() => {
     const dark = document.getElementById("dark").getBoundingClientRect();
     return [Math.round(dark.width) === innerWidth, Math.round(dark.height) === innerHeight, getComputedStyle(document.getElementById("dark")).backgroundColor];

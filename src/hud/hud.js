@@ -329,7 +329,7 @@ export function createHud({
     // 놀이터 놀이: X is the banner's 나가기, unless the help box has an X of its own (a place in the line).
     if (event.code === "KeyX" && !$("playground").hidden && !$("playground-leave").hidden) {
       event.preventDefault();
-      onLeaveGame();
+      leaveGame();
       return;
     }
     if (!TALK_KEYS.includes(event.code) || (onButton && hint === "Enter")) return;
@@ -604,8 +604,27 @@ export function createHud({
     if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
     float($("ask"), model, "head");
   }
-  $("playground-leave").onclick = () => {
+  // A game that runs cannot be come back to: its 나가기 wants a second press within three seconds.
+  const LEAVE_SURE_MS = 3000;
+  let leaveAsks = false;
+  let leaveSure = 0;
+  const leaveLabel = (text) => {
+    const label = $("playground-leave").querySelector("span");
+    if (label.textContent !== text) label.textContent = text;
+  };
+  function leaveGame() {
+    if (leaveAsks && performance.now() > leaveSure) {
+      leaveSure = performance.now() + LEAVE_SURE_MS;
+      leaveLabel("한 번 더");
+      setTimeout(() => performance.now() >= leaveSure && leaveLabel("나가기"), LEAVE_SURE_MS + 20);
+      return;
+    }
+    leaveSure = 0;
+    leaveLabel("나가기");
     onLeaveGame();
+  }
+  $("playground-leave").onclick = () => {
+    leaveGame();
     focusWorld();
   };
   $("ask-yes").onclick = () => askN !== null && onAnswer(askN, true);
@@ -913,7 +932,7 @@ export function createHud({
     /**
      * 놀이터 놀이: the banner of the game that is on, { title, detail, time,
      * dark, leave, result }, or null for none. `dark` { count, line } shuts
-     * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it.
+     * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
      */
     setGame(model) {
       $("playground").hidden = !model;
@@ -922,6 +941,7 @@ export function createHud({
       // Behind shut eyes the count is the whole screen: the banner would say it twice, and keeps only its 나가기.
       $("playground").classList.toggle("blind", Boolean(model.dark));
       $("playground-leave").hidden = !model.leave;
+      leaveAsks = model.leave === "ask";
       $("playground").classList.toggle("result", Boolean(model.result));
       const texts = { "playground-title": model.title, "playground-detail": model.detail, "playground-time": model.time ?? "", "dark-count": model.dark?.count ?? "", "dark-line": model.dark?.line ?? "" };
       for (const [id, text] of Object.entries(texts)) if ($(id).textContent !== text) $(id).textContent = text;

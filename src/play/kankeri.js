@@ -201,8 +201,9 @@ const RESULT = {
  * The banner over the scene while a game is on, for the guest `id`:
  * { title, detail, time, dark, leave } or null. `time` is the seconds that
  * count down, written as the guest reads them; `dark` { count, line } is the
- * 술래's shut eyes; `leave` is whether the guest has a 나가기 to press, which
- * is every player until the result. A guest who does not play sees the
+ * 술래's shut eyes; `leave` is the guest's 나가기: true while gathering, where a
+ * guest can come back, "ask" once the game runs, where they cannot and the
+ * key wants a second press, false for a guest who does not play or a result. A guest who does not play sees the
  * gathering only on the park's ground (`near`), and the result wherever they are.
  */
 export function banner(game, id, { now, names, near = false }) {
@@ -227,7 +228,7 @@ export function banner(game, id, { now, names, near = false }) {
       detail: again ? "깡통이 차였어요 · 모두 풀려났어요" : "숨으세요!",
       time: String(count),
       dark: role === "it" ? { count: String(count), line: again ? "깡통이 차였어요. 다섯을 다시 세요." : "눈을 감고 열을 세요." } : null,
-      leave: true,
+      leave: "ask",
     };
   }
   return {
@@ -235,7 +236,7 @@ export function banner(game, id, { now, names, near = false }) {
     detail: game.phase === "racing" ? `${game.found.map((found) => named(names, found)).join(", ")} 들킴 · ${tally}` : tally,
     time: clock(secondsTo(game.endsAt, now)),
     dark: null,
-    leave: true,
+    leave: "ask",
   };
 }
 
