@@ -1247,7 +1247,7 @@ button.said:hover,
   top: calc(112px + var(--safe-t));
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   column-gap: 14px;
   row-gap: 3px;
   align-items: center;
@@ -1293,8 +1293,15 @@ button.said:hover,
   font-variant-numeric: tabular-nums;
 }
 #playground-leave {
-  grid-column: 3;
+  grid-column: 4;
   pointer-events: auto;
+}
+/* the key of the guest whose game it is (시작, 다시 모으기, 한 판 더), beside 나가기 */
+#playground-host {
+  grid-column: 3;
+  grid-row: 1;
+  pointer-events: auto;
+  border-color: rgba(255, 178, 103, 0.75);
 }
 #playground-step {
   grid-column: 1 / -1;
@@ -1310,6 +1317,23 @@ button.said:hover,
   line-height: 1.4;
   color: rgba(255, 244, 228, 0.78);
   word-break: keep-all;
+}
+/* the line of a situation a guest is in for the first time (play/guide.js `firstOf`): larger than a hint, and in its place */
+#playground-first {
+  grid-column: 1 / -1;
+  margin-top: 3px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(255, 216, 77, 0.14);
+  border: 1px solid rgba(255, 216, 77, 0.4);
+  font-size: 17px;
+  line-height: 1.4;
+  color: #ffe9a8;
+  word-break: keep-all;
+}
+#playground-first:empty,
+#playground.teaching #playground-hint {
+  display: none;
 }
 #playground-roster {
   grid-column: 1 / -1;
@@ -1355,6 +1379,14 @@ button.said:hover,
   color: var(--side-ink);
   font-size: 12.5px;
 }
+/* the guest whose game it is: the one who starts it and calls it back */
+#playground-roster .chip em {
+  margin-left: -2px;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1;
+  color: #ffb224;
+}
 #playground-roster .chip.struck {
   opacity: 0.6;
 }
@@ -1388,16 +1420,18 @@ button.said:hover,
 #playground-hint:empty,
 #playground-roster:empty,
 #playground-leave[hidden],
-#playground.blind > :not(#playground-leave) {
+#playground-host[hidden],
+#playground.blind > :not(.key) {
   display: none;
 }
-/* behind the 술래's shut eyes the banner is its 나가기 alone */
+/* behind the 술래's shut eyes the banner is its keys alone */
 #playground.blind {
-  column-gap: 0;
+  display: flex;
+  gap: 8px;
   padding: 8px;
 }
-#playground.blind #playground-leave {
-  grid-column: 1;
+#playground.blind #playground-host {
+  order: -1;
 }
 /* a guest who stands by reads a smaller band, and one elsewhere in the room a chip of one line */
 #playground[data-size="watch"] #playground-title {
@@ -1442,6 +1476,13 @@ button.said:hover,
   }
   #playground-title {
     font-size: 20px;
+  }
+  /* beside a clock and 나가기 a phone has no room for 다시 모으기: it hangs under the roster */
+  #playground:not(.blind) #playground-host.ask {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: end;
+    margin-top: 6px;
   }
   #game[data-band]:not([data-band=""]) #help {
     top: calc(var(--band-b, 118px) + 8px);
@@ -1589,8 +1630,9 @@ button.said:hover,
   }
 }
 @media (max-width: 720px) {
+  /* under the band, however tall it is (hud.js measures it into --band-b): a card covers none of its keys */
   #moment {
-    top: 45%;
+    top: max(45%, calc(var(--band-b, 0px) + 76px));
   }
   #dark:not([hidden]) ~ #moment {
     top: 29%;
@@ -1830,6 +1872,426 @@ button.said:hover,
 #jump[hidden],
 #game.wheeling #jump {
   display: none;
+}
+
+/*
+ * 놀이터 놀이의 몸짓 (hud.js `setMoves`): the dash, and on a phone the shouts, in a column over the jump button for
+ * the same thumb. The dash is round and fills round its rim as it comes back; a shout is a pill with its word.
+ * With a mouse the dash sits in the corner with its key, and the shouts are keys of the band.
+ */
+#moves {
+  position: absolute;
+  right: calc(26px + var(--safe-r));
+  bottom: calc(144px + var(--safe-b));
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+#moves[hidden],
+#moves .move[hidden],
+#game.wheeling #moves,
+#game.shooting #moves,
+#game.closeup #moves {
+  display: none;
+}
+.move {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font: inherit;
+  color: rgba(255, 240, 220, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+#dash {
+  --ready: 1;
+  position: relative;
+  width: 68px;
+  height: 68px;
+  /* its middle over the jump button's */
+  margin-right: 8px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(rgba(255, 178, 103, 0.72) calc(var(--ready) * 1turn), rgba(13, 15, 24, 0.7) 0);
+}
+/* the rim is the clock: the middle is the button's own face */
+#dash::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: rgba(22, 25, 38, 0.92);
+}
+#dash .icon,
+#dash kbd {
+  position: relative;
+}
+#dash .icon {
+  width: 30px;
+  height: 30px;
+}
+#dash kbd {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  min-width: 22px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  font: 800 12px/1.2 inherit;
+  color: #1c1610;
+  background: #ffe7c7;
+}
+#dash:not(.ready) {
+  color: rgba(255, 240, 220, 0.45);
+}
+#dash.ready {
+  box-shadow: 0 0 0 3px rgba(255, 178, 103, 0.28);
+}
+#dash.go {
+  transform: scale(0.9);
+}
+.move.call {
+  min-height: 48px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 24px;
+  font-size: 16px;
+  font-weight: 800;
+  background: rgba(13, 15, 24, 0.82);
+}
+.move.call .icon {
+  width: 20px;
+  height: 20px;
+}
+.move.call.wait,
+#playground-keys .key.wait {
+  opacity: 0.45;
+}
+/* the keys of the band that are a guest's shouts (and, under them, how the game is played), in a row at its foot */
+#playground-keys {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+  pointer-events: auto;
+}
+#playground-keys:not(:has(.key:not([hidden]))) {
+  display: none;
+}
+#playground-keys .key[hidden] {
+  display: none;
+}
+#playground-keys .key {
+  min-height: 38px;
+  padding-right: 13px;
+  font-size: 15px;
+  font-weight: 700;
+}
+#playground-keys .key span,
+.move.call span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#playground-keys .key .icon {
+  width: 17px;
+  height: 17px;
+}
+
+/*
+ * 놀이 방법 (hud.js `showGuide`): the card that teaches a game, drawn from any game's GUIDE. A panel at the right
+ * with a mouse, and on a phone a sheet between the band and the thumbs' controls (hud.js measures both into
+ * --guide-top and --guide-bottom), so the band's keys, the stick and the jump button stay in reach. It scrolls
+ * when the screen is short. Its titles are 20 px and more, its words 16 px.
+ */
+#guide {
+  position: absolute;
+  top: calc(var(--guide-top, 60px) + var(--safe-t));
+  right: calc(12px + var(--safe-r));
+  bottom: calc(108px + var(--safe-b));
+  width: min(400px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: rgba(13, 15, 24, 0.96);
+  border: 1px solid var(--panel-line);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+#guide[hidden] {
+  display: none;
+}
+.guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 12px 10px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#guide-title {
+  margin: 0;
+  font-family: var(--title);
+  font-size: 26px;
+  line-height: 1.2;
+  color: #ffe2bf;
+}
+#guide-intro {
+  margin: 5px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  word-break: keep-all;
+}
+#guide-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 20px 6px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+#guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+#guide-steps li {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 2px 13px;
+  align-items: start;
+}
+#guide-steps .guide-icon {
+  grid-row: 1 / 3;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 178, 103, 0.16);
+  color: #ffb267;
+}
+#guide-steps .guide-icon .icon {
+  width: 25px;
+  height: 25px;
+}
+/* the order they are played in */
+#guide-steps .guide-icon em {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffb267;
+  color: #2a1206;
+  font: 800 12px/1 var(--body);
+}
+#guide-steps strong {
+  font-size: 20px;
+  line-height: 1.3;
+  color: #fff4e4;
+  word-break: keep-all;
+}
+#guide-steps span.guide-text {
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgba(255, 244, 228, 0.86);
+  word-break: keep-all;
+}
+#guide h3 {
+  margin: 20px 0 8px;
+  font-size: 20px;
+  color: #ffd9ad;
+}
+#guide-win {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgba(255, 244, 228, 0.9);
+  word-break: keep-all;
+}
+#guide-controls {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+#guide-controls dt {
+  font-weight: 800;
+  color: #ffe7c7;
+  white-space: nowrap;
+}
+#guide-controls dd {
+  margin: 0;
+  color: rgba(255, 244, 228, 0.86);
+  word-break: keep-all;
+}
+.guide-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 16px 14px;
+}
+#guide-ok {
+  min-height: 46px;
+  padding: 0 24px;
+  font-size: 16px;
+  font-weight: 800;
+  border-color: rgba(255, 178, 103, 0.75);
+}
+@media (max-width: 720px) {
+  #guide {
+    left: calc(10px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    top: var(--guide-top, 120px);
+    bottom: var(--guide-bottom, 168px);
+    width: auto;
+  }
+  .guide-head {
+    padding: 12px 10px 8px 16px;
+  }
+  #guide-title {
+    font-size: 22px;
+  }
+  #guide-body {
+    padding: 12px 16px 4px;
+  }
+  /* a phone's card is short: the close button at its head and a press outside put it away, and the room goes to the words */
+  .guide-foot {
+    display: none;
+  }
+  #guide-body {
+    padding-bottom: 14px;
+    /* the last line fades: there is more under it */
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  }
+  /* the card has the screen between the band and the thumbs: the dash and the shouts make room for it while it is read */
+  #game.guiding #moves {
+    display: none;
+  }
+}
+
+/*
+ * 내 역할 (play/guide.js `briefOf`): what a guest's part is, read while the game counts in. A card at the side
+ * of the scene, clear of its middle; behind the 술래's shut eyes the same words stand under the count.
+ */
+.brief {
+  display: grid;
+  gap: 6px;
+  word-break: keep-all;
+}
+.brief-badge {
+  justify-self: start;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--side, #f3ece0);
+  color: var(--side-ink, #1c1610);
+  font-size: 14px;
+  font-weight: 800;
+}
+.brief-goal {
+  font-size: 19px;
+  line-height: 1.35;
+  color: #fff4e4;
+}
+.brief-watch,
+.brief-how {
+  font-size: 16px;
+  line-height: 1.45;
+  color: rgba(255, 244, 228, 0.84);
+}
+.brief-how {
+  color: #ffd9ad;
+}
+#brief {
+  position: absolute;
+  left: calc(16px + var(--safe-l));
+  top: calc(236px + var(--safe-t));
+  width: min(330px, calc(100vw - 32px));
+  padding: 14px 44px 15px 16px;
+  border-radius: 16px;
+  background: rgba(13, 15, 24, 0.9);
+  border: 1px solid var(--panel-line);
+  z-index: 3;
+}
+#brief[hidden],
+#dark-brief[hidden] {
+  display: none;
+}
+#brief-close {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+}
+#dark-brief {
+  justify-items: center;
+  max-width: min(460px, calc(100vw - 40px));
+  margin-top: 10px;
+  text-align: center;
+}
+#dark-brief .brief-badge {
+  justify-self: center;
+}
+@media (max-width: 720px) {
+  /* over the stick, and short of the column the dash has over the jump button */
+  #brief {
+    left: calc(12px + var(--safe-l));
+    right: calc(112px + var(--safe-r));
+    top: auto;
+    bottom: calc(166px + var(--safe-b));
+    width: auto;
+    padding: 11px 40px 12px 13px;
+  }
+  .brief-goal {
+    font-size: 17px;
+  }
+}
+@media (pointer: fine) {
+  #moves {
+    right: calc(28px + var(--safe-r));
+    bottom: calc(28px + var(--safe-b));
+  }
+  #dash {
+    margin-right: 0;
+  }
+  #moves .call {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  #moves kbd,
+  #playground-keys .key.call {
+    display: none;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #moves {
+    flex-direction: row-reverse;
+    right: calc(120px + var(--safe-r));
+    bottom: calc(30px + var(--safe-b));
+  }
 }
 
 #toast {

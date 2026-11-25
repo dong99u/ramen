@@ -7,7 +7,13 @@ const STARS = { count: 14, speed: 3.4, size: 0.34, seconds: 0.75, gravity: 7.5, 
 /** A ring that spreads on the ground: from and to which radius (m), for how long (s), and how high it lies. */
 const RIPPLE = { from: 0.3, to: 1.9, seconds: 0.6, lift: 0.045 };
 /** How big the ring of each beat is, in the radius it spreads to. */
-const REACH = { burst: 2.1, stomp: 1.9, land: 1.4, cheer: 1.1 };
+const REACH = { burst: 2.1, stomp: 1.9, land: 1.4, cheer: 1.1, hit: 1.2, slam: 3.1, puff: 0.7 };
+/** The ring that fills round a guest someone keeps their eyes on: its radius (m), how high it lies, and how many pieces it fills by. */
+const AIM = { inner: 0.62, outer: 0.78, lift: 0.06, pieces: 48 };
+/** A pointer over a place or a guest: how high it hangs (m), how big it is drawn (a share of the screen's height: it is the same size from across the field), how far it bobs (m), how long it takes to go, and how often the ring under it beats (s). */
+const MARK = { over: 2.5, size: 0.075, bob: 0.14, fade: 0.35, beat: 0.7, reach: 1.7 };
+/** The streak of a dash: how often it leaves a star behind (s), and how big and how long each is. */
+const STREAK = { every: 0.028, size: 0.5, seconds: 0.34, reach: 1.1 };
 /** Metres over the ground a body's stars come from: about its middle. */
 const WAIST = 0.9;
 
@@ -37,6 +43,32 @@ function starTexture() {
   return starPaint;
 }
 let rippleShape = null;
+let pointerPaint = null;
+/** A pointer that points down, white with a dark edge: the sprite's paint tints it. */
+function pointerTexture() {
+  if (pointerPaint) return pointerPaint;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const context = canvas.getContext("2d");
+  context.beginPath();
+  context.moveTo(32, 60);
+  context.lineTo(8, 22);
+  context.lineTo(22, 22);
+  context.lineTo(22, 5);
+  context.lineTo(42, 5);
+  context.lineTo(42, 22);
+  context.lineTo(56, 22);
+  context.closePath();
+  context.lineJoin = "round";
+  context.lineWidth = 7;
+  context.strokeStyle = "rgba(10,12,20,0.85)";
+  context.stroke();
+  context.fillStyle = "#fff";
+  context.fill();
+  pointerPaint = new THREE.CanvasTexture(canvas);
+  pointerPaint.colorSpace = THREE.SRGBColorSpace;
+  return pointerPaint;
+}
 
 /**
  * 놀이터 놀이: the stage of a game's event (play/session.js `EFFECTS`), played
@@ -51,13 +83,15 @@ let rippleShape = null;
  *               flashes the game's mark on the ground of that name (vfx/gamemarks.js)
  *   sound(name, at, by)
  *               a stinger (audio/stingers.js) at [x, y, z], the listener's own when it is `by` them
+ *   knock(ids, big)
+ *               bodies met: the camera of a guest who is one of `ids` takes a knock, a harder one when `big`
  *   still       the guest asked for less motion: bodies fade from place to place, and nothing flies
  *
  * An effect that has a guest's body (play/staging.js `BODY`) is drawn by the
  * frame loop: `bodyOf(id, pose)` answers where that body is this frame and
  * how it is squashed, over the pose the room has it at.
  */
-export function createGameFx({ scene, actors, unseen, bang, press, flash, sound, still = false }) {
+export function createGameFx({ scene, actors, unseen, bang, press, flash, sound, knock = () => {}, still = false }) {
   /** The bodies an effect has: id → { fx, age, from, side, at, thing, trail }. */
   const acts = new Map();
   /** The stars in the air, a burst an entry: { paints, stars: [{ sprite, vx, vy, vz, size }], age, seconds, gravity }. */
@@ -66,6 +100,10 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
   const ripples = [];
   /** The effects that hold off (`wait`): { effect, left }, `left` the seconds until each is played. */
   const waiting = [];
+  /** The pointers that hang over a place or a guest: { sprite, id, at, age, seconds, ring, side, beat }. */
+  const marks = [];
+  /** The guests who leave a streak behind them: id → { left, trail }. */
+  const streaks = new Map();
   /** The effects played so far, for the browser test: the last forty by name, and how many there have been. */
   const played = [];
   let staged = 0;
@@ -128,7 +166,72 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     pulse: ({ ids }) => ids.filter(seen).forEach((id) => actors.get(id).pulse()),
     cheer: ({ ids }) => ids.filter(seen).forEach((id) => take(id, "cheer")),
     flash: ({ mark, side }) => flash(mark, side),
+    hit: ({ ids, side, big = false }) => {
+      const bodies = ids.filter((id) => actors.has(id));
+      if (!bodies.length) return;
+      // Between the bodies that met, at the height of a hand.
+      const at = bodies.map(feet).reduce((sum, one) => ({ x: sum.x + one.x / bodies.length, y: sum.y + one.y / bodies.length, z: sum.z + one.z / bodies.length }), { x: 0, y: 0, z: 0 });
+      for (const id of bodies) take(id, "hit");
+      // One big star where they met, there for the frames the bodies stand still, and the small ones that fly from it.
+      stars([at.x, at.y + WAIST, at.z], side, { count: 1, speed: 0, size: big ? 1.9 : 1.3, seconds: 0.16, gravity: 0 });
+      stars([at.x, at.y + WAIST, at.z], side, big ? { count: 22, speed: STARS.speed * 1.2 } : { count: 10, speed: STARS.speed * 0.8, size: STARS.size * 0.8 });
+      ripple(at, at.y, side, big ? REACH.burst : REACH.hit);
+      sound("smack", [at.x, WAIST, at.z], bodies[0]);
+      knock(bodies, big);
+    },
+    slam: ({ id, at, thing }) => {
+      if (actors.has(id)) take(id, "slam");
+      stars([at.x, 0.3, at.z], "alert", { count: 1, speed: 0, size: 2, seconds: 0.2, gravity: 0 });
+      stars([at.x, 0.2, at.z], "it", { count: 26, speed: STARS.speed * 1.3 });
+      stars([at.x, 0.2, at.z], "alert", { count: 10, speed: STARS.speed * 0.7, size: STARS.size * 0.7 });
+      ripple(at, 0, "it", REACH.slam);
+      ripple(at, 0, "alert", REACH.stomp);
+      if (thing) press(thing);
+      sound("slam", [at.x, 0.2, at.z], id);
+      knock([id], true);
+    },
+    streak: ({ ids, seconds }) => {
+      for (const id of ids.filter(seen)) {
+        streaks.set(id, { left: seconds, trail: 0 });
+        ripple(feet(id), feet(id).y, "wait", STREAK.reach);
+      }
+    },
+    wave: ({ ids }) => ids.filter(seen).forEach((id) => actors.get(id).perform("wave", {})),
+    clap: ({ ids }) => ids.filter(seen).forEach((id) => actors.get(id).perform("clap", {})),
+    mark: ({ at = null, id = null, side, seconds, ring = false }) => {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: pointerTexture(), color: SIDES[side].colour, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, sizeAttenuation: false }));
+      sprite.scale.setScalar(MARK.size);
+      sprite.renderOrder = 6;
+      scene.add(sprite);
+      marks.push({ sprite, id, at, age: 0, seconds, ring, side, beat: 0 });
+    },
+    sound: ({ name, at, by }) => sound(name, [at.x, 1.3, at.z], by),
+    puff: ({ at }) => {
+      stars([at.x, 0.12, at.z], "out", { count: 5, speed: STARS.speed * 0.3, size: STARS.size * 0.6, seconds: 0.4, gravity: 1.5 });
+      ripple(at, 0, "out", REACH.puff);
+    },
   };
+
+  /** The ring round a guest someone keeps their eyes on: one mesh, drawn as far round as it has filled. */
+  let aimRing = null;
+  function drawAim(aim) {
+    if (!aim || !seen(aim.id)) {
+      if (aimRing) aimRing.visible = false;
+      return;
+    }
+    if (!aimRing) {
+      const shape = new THREE.RingGeometry(AIM.inner, AIM.outer, AIM.pieces, 1, Math.PI / 2, -Math.PI * 2).rotateX(-Math.PI / 2);
+      aimRing = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color: SIDES.alert.colour, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+      aimRing.renderOrder = 2;
+      scene.add(aimRing);
+    }
+    const { x, y, z } = feet(aim.id);
+    aimRing.position.set(x, y + AIM.lift, z);
+    // Two triangles a piece: the ring is drawn as far round as the look has lasted. For a guest who asked for less motion it is whole, and only brightens.
+    aimRing.geometry.setDrawRange(0, still ? AIM.pieces * 6 : Math.max(1, Math.ceil(aim.fill * AIM.pieces)) * 6);
+    aimRing.material.opacity = still ? 0.25 + 0.7 * aim.fill : 0.95;
+    aimRing.visible = true;
+  }
 
   /** Plays one effect now. */
   function stage(effect) {
@@ -191,6 +294,8 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     carries(id) {
       return Boolean(BODY[acts.get(id)?.fx]?.carries);
     },
+    /** The guest someone keeps their eyes on this frame, { id, fill } with `fill` 0..1, or null: the ring round their feet. Called once a frame, after the bodies are drawn. */
+    aim: drawAim,
     /** Once a frame, before the bodies are drawn. */
     update(dt) {
       for (const held of waiting.splice(0)) {
@@ -212,6 +317,35 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
         if (act.fx === "whisk" && body?.lift > 0.05 && (act.trail -= dt) <= 0) {
           act.trail = STARS.trail.every;
           stars([at.x, at.y + WAIST * 0.6, at.z], act.side === "out" ? "alert" : act.side, { count: 1, speed: 0.25, size: STARS.trail.size, seconds: STARS.trail.seconds, gravity: 0 });
+        }
+      }
+      for (const [id, streak] of streaks) {
+        if (!actors.has(id) || (streak.left -= dt) <= 0) {
+          streaks.delete(id);
+          continue;
+        }
+        if ((streak.trail -= dt) > 0) continue;
+        streak.trail = STREAK.every;
+        const at = feet(id);
+        stars([at.x, at.y + WAIST * 0.75, at.z], "wait", { count: 1, speed: 0.15, size: STREAK.size, seconds: STREAK.seconds, gravity: 0 });
+      }
+      for (let n = marks.length - 1; n >= 0; n -= 1) {
+        const mark = marks[n];
+        mark.age += dt;
+        if (mark.age >= mark.seconds) {
+          mark.sprite.removeFromParent();
+          mark.sprite.material.dispose();
+          marks.splice(n, 1);
+          continue;
+        }
+        // Over the guest it follows while this page has them, else over where the room said they were.
+        const at = mark.id && actors.has(mark.id) && !unseen(mark.id) ? feet(mark.id) : mark.at;
+        if (!at) continue;
+        mark.sprite.position.set(at.x, (at.y ?? 0) + MARK.over + (still ? 0 : MARK.bob * Math.sin(mark.age * 7)), at.z);
+        mark.sprite.material.opacity = Math.min(1, (mark.seconds - mark.age) / MARK.fade);
+        if (mark.ring && (mark.beat -= dt) <= 0) {
+          mark.beat = MARK.beat;
+          ripple(at, at.y ?? 0, mark.side, MARK.reach);
         }
       }
       for (let n = bursts.length - 1; n >= 0; n -= 1) {
@@ -251,7 +385,7 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     },
     /** What is being played, for the browser test: the bodies effects have, what is in the air and on the ground, the last effects by name and how many have been played in all. */
     describe() {
-      return { acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played], count: staged };
+      return { marks: marks.map((mark) => ({ id: mark.id, at: mark.at, side: mark.side })), streaks: [...streaks.keys()], aim: aimRing?.visible ? Math.round((aimRing.geometry.drawRange.count / (AIM.pieces * 6)) * 100) / 100 : null, acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played], count: staged };
     },
     dispose() {
       for (const burst of bursts.splice(0)) {
@@ -262,8 +396,19 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
         one.mesh.removeFromParent();
         one.mesh.material.dispose();
       }
+      for (const mark of marks.splice(0)) {
+        mark.sprite.removeFromParent();
+        mark.sprite.material.dispose();
+      }
+      streaks.clear();
       acts.clear();
       waiting.length = 0;
+      if (aimRing) {
+        aimRing.removeFromParent();
+        aimRing.geometry.dispose();
+        aimRing.material.dispose();
+        aimRing = null;
+      }
     },
   };
 }

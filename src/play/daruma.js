@@ -1,12 +1,13 @@
 // だるまさんが転んだ (shared/daruma.js) on the page: the key at the post, the
-// 술래's one key, the runner's 끊었다, and what a guest reads of a game that is
-// on: the mark they wear (on the name tag and round their feet), the band with
+// 술래's one key, the runner's hand on the 술래's back (`CONTACTS`), and what a
+// guest reads of a game that is on: the mark they wear (on the name tag and round their feet), the band with
 // the chant, the next thing to do and the roster, and of each thing that
 // happens the sentence, the moment and the stage. Nothing here keeps state.
 import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { briefOf, commonFirsts, minutes, ruled, seconds } from "./guide.js";
+import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, toucher, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { post, stand, line, box, ground, syllables } = DARUMA;
@@ -14,7 +15,7 @@ const { post, stand, line, box, ground, syllables } = DARUMA;
 const SEEKERS = "it";
 const NAME = "다루마상가 코론다";
 /** The game's words for its gathering (play/session.js): the key has room for a short name only. */
-const WORDS = {
+export const WORDS = {
   name: NAME,
   key: "다루마상",
   native: "だるまさんが転んだ",
@@ -23,12 +24,57 @@ const WORDS = {
   join: { key: "운동장 북쪽 가로등에서 E를 누르면 껴요.", touch: "운동장 북쪽 가로등을 누르면 껴요." },
 };
 /** The parts of the game, as a guest wears them (play/session.js): the word on the name tag and the side that colours it. */
-const ROLES = {
+export const ROLES = {
   player: { badge: "참가", side: "wait" },
   it: { badge: "술래", side: "it" },
   runner: { badge: "달리는 중", side: "run" },
   caught: { badge: "잡힘", side: "out" },
 };
+
+/**
+ * 놀이 방법 (play/guide.js): the game in plain words, with the numbers of the
+ * room it is played in (`rules`: its welcome's, or the game's own).
+ */
+export function guideOf(rules = null) {
+  const ready = seconds(ruled(rules, "darumaReadyMs", DARUMA.readyMs));
+  const round = minutes(ruled(rules, "darumaRoundMs", DARUMA.roundMs));
+  return {
+    intro: "일본의 '무궁화 꽃이 피었습니다' · だるまさんが転んだ",
+    steps: [
+      { icon: "flag", title: "출발선에 서요", text: `술래는 가로등 앞에, 나머지는 ${ready}초 안에 분필 출발선 뒤에 서요.` },
+      { icon: "run", title: "외치는 동안만 움직여요", text: "술래가 등을 돌리고 「다루마상가 코론다」를 외치는 동안 술래 쪽으로 달려요." },
+      { icon: "halt", title: "돌아보면 멈춰요", text: "말이 끝나면 술래가 돌아봐요. 그때 걷거나 뛰면 잡혀서 가로등 옆 칸에 서요." },
+      { icon: "highfive", title: "술래의 등에 닿으면 끝", text: "외치는 동안 술래에게 달려가 몸이 닿으면 \"끊었다!\" 달린 쪽이 모두 이겨요." },
+    ],
+    win: { runners: "달린 쪽은 한 명이라도 술래의 등에 닿으면 모두 이겨요.", it: `술래는 모두 잡거나, ${round}분 동안 아무도 못 닿으면 이겨요.` },
+    roles: {
+      player: { goal: "친구가 모이면 연 손님이 시작해요.", watch: "시작하면 방이 술래 한 명을 뽑아요.", how: { key: "가로등 앞에서 E로 끼고, X로 나가요.", touch: "가로등을 눌러 끼고, 띠의 나가기로 나가요." } },
+      it: {
+        goal: "돌아봤을 때 움직이는 친구를 모두 잡아요.",
+        watch: "외치는 동안에는 뒤가 안 보여요. 빨리 끝내고 돌아보면 허를 찔러요.",
+        how: { key: "E로 돌아보고, 다시 E로 외쳐요. 발은 가로등 앞에 묶여 있어요.", touch: "화면 아래의 돌아보기와 다시 외치기를 눌러요. 발은 묶여 있어요." },
+      },
+      runner: {
+        goal: "술래가 외치는 동안 다가가 등에 몸이 닿으면 이겨요.",
+        watch: "술래가 돌아보면 바로 멈춰요. 박수와 외침은 괜찮지만 점프와 대시는 잡혀요.",
+        how: { key: "Shift로 달리고 C로 대시해요. 말이 끝나기 전에 손을 떼요.", touch: "막대를 끝까지 밀어 달려요. 말이 끝나기 전에 엄지를 떼요." },
+      },
+      caught: {
+        goal: "칸에서 친구를 응원해요. 친구가 술래의 등에 닿으면 같이 이겨요.",
+        watch: "칸 밖으로는 걸어 나갈 수 없어요.",
+        how: { key: "띠의 살려 줘 키로 친구를 불러요.", touch: "살려 줘 버튼으로 친구를 불러요." },
+      },
+    },
+    firsts: {
+      ...commonFirsts(rules),
+      dash: "대시는 술래가 외치는 동안에만 써요. 술래가 보는 동안 대시하면 움직인 거라 잡혀요.",
+      caught: "움직여서 잡혔어요. 친구가 술래의 등에 닿으면 같이 이겨요. 살려 줘로 친구를 불러요.",
+      call: "메롱으로 술래를 놀릴 수 있어요. 외침은 움직인 게 아니라서 술래가 보고 있어도 괜찮아요.",
+    },
+  };
+}
+/** The guide with the game's own numbers. */
+export const GUIDE = guideOf();
 /** On the post, at the height of a hand: where the prompt of the place floats, and what a tap on it means. */
 const POST_AT = [post.x, 1.3, post.z];
 /** Metres from where the 술래 stands that a guest walks up to before the key is sent. */
@@ -86,32 +132,15 @@ const turn = {
   stage() {},
 };
 
-/** 끊었다!: a runner's key at the post while the 술래 chants. It is offered only from where it can be done: no key walks a runner into the 술래's look. */
-const touch = {
-  kind: "daruma_touch",
-  label: "끊었다!",
-  icon: "highfive",
-  offer: "place",
-  clips: {},
-  available: (view) => allowed("daruma_touch", view),
-  spots(view) {
-    const game = gameOf(view);
-    if (!afoot(view) || roleIn(game, view.me.id) !== "runner" || (game.phase !== "chant" && game.phase !== "look")) return [];
-    if (Math.hypot(view.me.x - stand.x, view.me.z - stand.z) > DARUMA.touchReach) return [];
-    return [
-      {
-        at: POST_AT,
-        reach: 0.5,
-        stand: { x: view.me.x, z: view.me.z, yaw: Math.atan2(post.x - view.me.x, post.z - view.me.z) },
-        status: "기둥에 닿았어요!",
-        detail: "술래가 외치는 동안 누르면 이겨요.",
-        off: allowed("daruma_touch", view),
-      },
-    ];
-  },
-  line: () => null,
-  stage() {},
-};
+/** 끊었다!: no key does it. The page says it when the runner's body touches the 술래's (`CONTACTS`). */
+const touch = toucher({ kind: "daruma_touch", label: "끊었다!", icon: "highfive" });
+
+/**
+ * 몸으로 하는 판정 (play/session.js `touching`): a runner's body on the
+ * 술래's back, while they chant, is 끊었다. During a look the kind's own
+ * condition keeps it unsaid, and a runner that near has moved anyway.
+ */
+export const CONTACTS = [{ kind: "daruma_touch", metres: (view) => view.rules?.darumaTouchReach ?? DARUMA.touchReach, targets: (view) => (gameOf(view)?.phase === "chant" ? [POST] : []) }];
 
 export default [open, turn, touch];
 
@@ -182,20 +211,19 @@ export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
   if (!role || game.phase === "over") return null;
   const press = (label) => (thumb ? `화면의 ${label}를 눌러요.` : `E · ${label}`);
   const lines = {
-    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, thumb, WORDS) : null },
     ready: {
       it: ["기둥 앞에서 기다려요.", "친구들이 출발선에 서면 등을 돌리고 외쳐요."],
       runner: ["출발선 뒤로 가세요!", "분필 선 뒤에서 시작해요. 늦으면 선에 세워 줘요."],
     },
     chant: {
       it: ["눈을 감고 외치는 중", now >= game.turnAt && !game.rushAt ? press("돌아보기") : "조금 있으면 돌아볼 수 있어요."],
-      runner: ["지금이에요! 기둥으로 가요.", thumb ? "기둥에 닿아 끊었다!를 누르면 이겨요. 말이 끝나면 멈춰요." : "기둥에 닿아 E · 끊었다! 말이 끝나면 멈춰요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 기둥에 닿으면 같이 이겨요."],
+      runner: ["지금이에요! 술래에게 달려가요.", "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요."],
+      caught: ["잡혔어요 · 기둥 옆에서 응원해요.", "살려 줘로 친구를 불러요. 친구가 술래의 등에 닿으면 같이 이겨요."],
     },
     look: {
       it: ["움직이는 친구는 잡혀요.", now >= game.turnAt ? press("다시 외치기") : "잠깐 지켜봐요."],
       runner: ["멈춰요!", "술래가 보는 동안 걷거나 뛰면 잡혀요. 박수나 인사는 괜찮아요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 기둥에 닿으면 같이 이겨요."],
+      caught: ["잡혔어요 · 기둥 옆에서 응원해요.", "살려 줘로 친구를 불러요. 친구가 술래의 등에 닿으면 같이 이겨요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -213,7 +241,7 @@ const ENDED = { time: "시간이 다 됐어요", caught: "모두 잡혔어요" }
  * said, on every screen; `dark` { count, line, words } is the 술래's shut
  * eyes with the chant on them.
  */
-export function banner(game, id, { now, names, where = "far", touch: thumb = false }) {
+export function banner(game, id, { now, names, where = "far", touch: thumb = false, rules = null }) {
   if (!game || game.kind !== "daruma") return null;
   const role = roleIn(game, id);
   const it = game.it ? named(names, game.it) : null;
@@ -221,17 +249,18 @@ export function banner(game, id, { now, names, where = "far", touch: thumb = fal
   if (game.phase === "over") {
     const { winner, why, by } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "달린 쪽의 승리!";
-    const how = winner === "it" ? ENDED[why] : by === id ? "기둥에 닿았어요" : `${named(names, by)}이 기둥에 닿았어요`;
+    const how = winner === "it" ? ENDED[why] : by === id ? "술래의 등에 닿았어요" : `${named(names, by)}이 술래의 등에 닿았어요`;
     return resultBanner(WORDS, where, { winner, title, why: how, roster });
   }
-  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch: thumb, roster }, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, WORDS);
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, roster }, WORDS);
   const tally = `잡힘 ${game.caught.length}/${game.players.length - 1}`;
   const clocked = game.phase === "ready" ? countClock(game.until, now) : roundClock(game.endsAt, now);
   if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, ...clocked, roster });
   const next = nextStep(game, id, { touch: thumb, now });
   const mine = { step: next?.status ?? null, hint: next?.detail ?? null, detail: tally, ...clocked, leave: "ask", roster };
-  if (game.phase === "ready") return band("full", { ...mine, title: role === "it" ? "술래예요" : `술래 ${it}` });
+  // The wait at the line is when a guest reads what their part is.
+  if (game.phase === "ready") return band("full", { ...mine, title: role === "it" ? "술래예요" : `술래 ${it}`, brief: briefOf(guideOf(rules), ROLES, role, thumb) });
   if (game.phase === "chant") {
     const text = said(chanted(game, now));
     const may = now >= game.turnAt && !game.rushAt;
@@ -294,6 +323,7 @@ const SIDE_WON = { it: "술래의 승리!", runners: "달린 쪽의 승리!" };
  * chant itself, which is on the band and over the 술래's head.
  */
 const MOMENTS = {
+  ...SESSION_MOMENTS,
   start: {
     doer: ["start", "내가 술래!", "기둥 앞에서 기다려요"],
     player: ({ who }) => ["start", `술래는 ${who}!`, "출발선 뒤로!"],
@@ -327,13 +357,17 @@ const POST = { x: stand.x, z: stand.z };
 const BOX = { x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 };
 /**
  * The stages of the game (play/session.js `stageOf`): a "!" over the runner
- * who moved, whisked into the box, a burst at the post a runner reached, and
- * the result (`resultStage`).
+ * who moved, whisked into the box, the runner and the 술래 stopped dead where
+ * the hand met the back and a burst at the post, and the result (`resultStage`).
  */
 const STAGES = {
+  regather: (event) => regatherStage(event, BOX),
   moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
-  over: (event) => [...(event.winner === "runners" ? [{ fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
+  over: (event) => [...(event.winner === "runners" ? [{ fx: "hit", ids: [event.by, event.it], side: "run", big: true }, { fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
 };
+
+/** What the game's shouts are about (play/session.js `callNews`): the box of the caught and its mark on the ground. */
+export const CALLING = { box: BOX, mark: "box" };
 
 /** The game's chalk (play/session.js `marksIn`): the start line, the ground round the post a runner has to reach, and the box of the caught. */
 const PLACES = [

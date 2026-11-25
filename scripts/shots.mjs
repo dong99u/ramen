@@ -1960,6 +1960,68 @@ async function pressKey(page, label) {
   await page.locator("#world").focus();
   await page.keyboard.press("KeyE");
 }
+/** 놀이터 놀이: a guest walks to (x, z) on their own feet: the acts of a game are done by running into things, not by a key. */
+const walkInto = (page, [x, z]) => page.evaluate(([tx, tz]) => window.__game.walkTo(tx, tz), [x, z]);
+/** 놀이터 놀이: a guest sets off for (x, z) and jumps on the same frame, as their own hand would (Space on a desktop, the round button on a phone). */
+const leapInto = (page, [x, z]) =>
+  page.evaluate(([tx, tz, thumb]) => {
+    window.__game.walkTo(tx, tz);
+    if (thumb) {
+      const button = document.getElementById("jump");
+      button.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 77, bubbles: true }));
+      setTimeout(() => button.dispatchEvent(new PointerEvent("pointerup", { pointerId: 77, bubbles: true })), 320);
+    } else {
+      document.getElementById("world").focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", bubbles: true }));
+      setTimeout(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space", bubbles: true })), 320);
+    }
+  }, [x, z, page.tag.endsWith("phone")]);
+/**
+ * 놀이 방법: a guest who has been here before, so nothing teaches itself over the pictures: every game's card is read
+ * and every first-time line said (src/play/guide.js), but for the lines named in `but` ("kind:situation"). Before they enter.
+ */
+const seasoned = (page, but = []) =>
+  page.evaluate((keep) => {
+    const games = ["kankeri", "daruma", "keidoro"];
+    const firsts = games.flatMap((kind) => ["fenced", "found", "freed", "caught", "call", "dash"].map((one) => `${kind}:${one}`)).filter((key) => !keep.includes(key));
+    localStorage.setItem("ramen-guide", JSON.stringify({ cards: games, firsts }));
+  }, but);
+/** 놀이 방법: the card of the game that is on, opened with the band's own key (? on a desktop, the key itself on a phone), shot as `name`, and put away. */
+async function guideShot(page, name) {
+  if (page.tag.endsWith("phone")) await page.locator("#band-guide").tap();
+  else {
+    await page.locator("#world").focus();
+    await page.keyboard.press("Slash");
+  }
+  await until(page, () => !document.getElementById("guide").hidden, null, { what: "놀이 방법 카드" });
+  await sleep(350);
+  await shot(page, name);
+  if (!page.tag.endsWith("phone")) {
+    // The rest of the card, scrolled to: who wins and the controls.
+    await page.evaluate(() => document.getElementById("guide-body").scrollTo(0, 9999));
+    await sleep(200);
+    await shot(page, `${name}-more`);
+  } else {
+    for (const n of [1, 2]) {
+      await page.evaluate((k) => { const body = document.getElementById("guide-body"); body.scrollTo(0, (body.scrollHeight - body.clientHeight) * (k / 2)); }, n);
+      await sleep(200);
+      await shot(page, `${name}-more-${n}`);
+    }
+  }
+  await page.locator("#guide-close").click();
+}
+/** 내 역할: once a page shows its role's brief (the card at the side, or the lines under the count behind shut eyes), shot as `name`. */
+async function briefShot(page, name) {
+  await until(page, () => document.getElementById("brief").checkVisibility() || document.getElementById("dark-brief").checkVisibility(), null, { what: "역할 소개" });
+  await sleep(250);
+  await shot(page, name);
+}
+/** 놀이터 놀이: a guest dashes, as their own hand would: C on a desktop, the round button over the jump button on a phone. */
+const dashOf = async (page) => {
+  if (page.tag.endsWith("phone")) return page.locator("#dash").dispatchEvent("pointerdown", { pointerId: 31, bubbles: true });
+  await page.locator("#world").focus();
+  await page.keyboard.press("KeyC");
+};
 /** 놀이터 놀이: until every page has the game in phase `name` (null: no game). */
 const phaseOn = (pages, name) => Promise.all(pages.map((page) => until(page, (wanted) => (window.__game.state.game?.phase ?? null) === wanted, name, { what: `놀이의 ${name}` })));
 /** 놀이터 놀이: the park and the game's chalk are in, on a page that stands on the field. */
@@ -1981,11 +2043,13 @@ const parkIn = (page) => until(page, () => window.__game.state.districts.park ==
  * start, of the hunt, of a find, of a catch and of a kick, and the frames of
  * a catch (the 술래's stamp and the body carried to the pen, as the 술래, as
  * another hider and as the caught guest see it) and of a kick that frees the
- * pen (`frames`). Last, on a server that gathers for nine seconds, the 3, 2,
- * 1 of a gathering and the start it runs into.
+ * pen (`frames`). Last, with the phone as the host: the gathering band with
+ * 시작 on it, the 3, 2, 1 after its press and the start it runs into, then
+ * 다시 모으기 asking once more and the gathering it calls the game back to.
  */
 async function kankeri() {
-  const rules = { gatherMs: 120000, kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
+  // The 술래's look takes three times as long as in a real room, so a picture can catch the ring half full.
+  const rules = { kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, kankeriAimMs: 1500, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -1996,11 +2060,13 @@ async function kankeri() {
   /** Where the desktop stands for the can's key: beside the circle and clear of the pen, which is ケイドロ's jail and has a key of its own. */
   const CAN_SIDE = at(1.5, 1.6);
   const desk = await open("kankeri-desktop", DESKTOP, `room=${room}&quality=high&weather=${SKY}`, base);
+  await seasoned(desk, ["kankeri:found"]);
   await enter(desk, "동규", "a", 0);
   await start(desk);
   /** Where a guest first stands, in the alley: where the desktop looks on from when it is not in the park. */
   const home = (await state(desk)).pose;
   const phone = await open("kankeri-phone", PHONE, `room=${room}&quality=low&weather=${SKY}`, base);
+  await seasoned(phone, ["kankeri:found"]);
   await enter(phone, "민지", "d", 2);
   await start(phone);
   const pages = [desk, phone];
@@ -2045,11 +2111,16 @@ async function kankeri() {
     await press(joiner, "끼기");
     bot.play("kankeri");
     await until(opener, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-    await opener.locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+    await opener.locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
     await sleep(600);
     if (round < 2) await shot(opener, "02-gathering-start");
-    await press(opener, "지금 시작");
+    if (round < 2) await shot(joiner, "02-gathering-joined");
+    // 놀이 방법: the game's card on both screens, while the gathering waits for its host.
+    if (round < 1) for (const page of pages) await guideShot(page, "02-guide");
+    await press(opener, "시작");
     await phaseIs("counting");
+    // 내 역할: each page's own brief while the 술래 counts.
+    if (round < 1) await Promise.all(pages.map((page) => briefShot(page, "03-brief")));
     await sleep(450);
     if (round < 1) for (const page of pages) await shot(page, "02-start");
     const { it } = (await state(desk)).game;
@@ -2070,6 +2141,8 @@ async function kankeri() {
     await snap(hider, "03-count-hider");
     bot.stand(...at(-4.5, -1.5));
     await phaseIs("hunting");
+    // The 술래 opens their eyes looking north, away from the two who hide: whoever they look at for long enough is called out, and these pictures want nobody called yet.
+    await seeker.evaluate(() => window.__game.game.director.faceAlong(0));
     await sleep(500);
     await snap(seeker, "03-hunt-it");
     if (!done.has(seeker))
@@ -2091,17 +2164,17 @@ async function kankeri() {
       await hider.evaluate(() => window.__game.game.loco.stop());
     }
     const film = done.has(seeker) ? async () => [] : frames;
-    // The bot is called out and caught first: the 술래's stamp on the can and a body whisked to the pen, as the 술래 and as a hider see them.
-    await stand(seeker, at(0.4, -0.5), at(-4.5, -1.5), 0.4);
+    // The bot is called out and caught first. No key: the 술래 looks at the bot from a step off the can until the ring round it is full, then walks into the can: the stamp and a body whisked to the pen, as the 술래 and as a hider see them.
     await stand(hider, at(4.2, -2.2), at(-1.5, 0.6), 0.2);
-    await press(seeker, "찾았다!");
-    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 부름" });
-    await seeker.evaluate((turn) => window.__game.game.director.faceAlong(turn), toward(at(0.4, -0.5), at(-2, 1.5)));
+    await stand(seeker, at(0.9, -1.2), at(-4.5, -1.5), 0.4);
+    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 바라봐 부름" });
+    await seeker.evaluate((turn) => window.__game.game.director.faceAlong(turn), toward(at(0.9, -1.2), at(-2, 1.5)));
     await settle(seeker);
     const far = Promise.all([film(seeker, "catch-by-it"), film(hider, "catch-watched")]);
-    await press(seeker, "깡통 밟기");
+    await walkInto(seeker, at(0.25, -0.3));
     await far;
     await until(seeker, (id) => window.__game.state.game?.caught.includes(id), bot.id, { what: "봇이 잡힘" });
+    await seeker.evaluate(() => window.__game.game.loco.stop());
     // The hider kicks the can out of its circle: the burst at the can and at the pen, and the freed bot's hop.
     await stand(seeker, at(3.2, -2.4), at(0, 1.4), 0.25);
     await stand(hider, at(-1.3, 0), at(2.8, 0), 0);
@@ -2114,23 +2187,21 @@ async function kankeri() {
     bot.stand(...at(-4.5, -1.5));
     await stand(hider, at(4.2, -2.2), [circle.x, circle.z], 0.45);
     await phaseIs("hunting");
-    await stand(seeker, at(1.6, -0.6), at(4.2, -2.2), 0.55);
-    await seeker.locator("#prompt").getByRole("button", { name: "찾았다!" }).waitFor();
-    await sleep(500);
+    // The 술래 looks at the hider in the open: the ring round them fills on both screens, and the hider's band says the 술래's eyes are on them.
+    await stand(seeker, at(1.3, -0.9), at(4.2, -2.2), 0.55);
+    await until(seeker, () => window.__game.state.stage.aim >= 0.35, null, { what: "바라보는 손님 둘레의 고리" });
     await snap(seeker, "04-find");
-    await press(seeker, "찾았다!");
+    await snap(hider, "04-aimed");
     await phaseIs("racing");
     await sleep(600);
     await snap(hider, "04-found");
     await snap(seeker, "04-found-it");
-    await seeker.evaluate(([x, z]) => window.__game.walkTo(x, z), at(0.6, -0.6));
-    await until(seeker, () => !window.__game.state.walking, null, { what: "술래가 깡통으로" });
-    await seeker.locator("#prompt").getByRole("button", { name: "깡통 밟기" }).waitFor();
     await snap(seeker, "05-step-on-the-can");
-    // The catch on the caught guest's own screen: the camera goes with the body, and the card says it.
-    const own = film(hider, "catch-own");
-    await press(seeker, "깡통 밟기");
+    // The 술래 jumps onto the can: a stomp out of the air (`stomp-perfect`, the frames 50 ms apart), and the catch on the caught guest's own screen: the camera goes with the body, and the card says it.
+    const own = Promise.all([film(hider, "catch-own"), film(seeker, "stomp-perfect", { count: 12, everyMs: 50 })]);
+    await leapInto(seeker, [circle.x, circle.z]);
     await until(seeker, (id) => window.__game.state.game?.caught.includes(id), hider.guestId, { what: "잡힘" });
+    await seeker.evaluate(() => window.__game.game.loco.stop());
     await sleep(450);
     for (const page of done.has(seeker) ? [] : pages) {
       await page.screenshot({ path: `${out}${page.tag}-05-${page === seeker ? "got" : "caught"}.jpg`, type: "jpeg", quality: 88 });
@@ -2144,15 +2215,15 @@ async function kankeri() {
     await hider.evaluate((turn) => window.__game.game.director.faceAlong(turn), Math.PI + 0.5);
     await settle(hider);
     await snap(hider, "06-in-the-pen");
-    await stand(seeker, at(0.4, -0.5), at(-4.5, -1.5), 0.4);
-    await press(seeker, "찾았다!");
-    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 부름" });
-    // The end, as the caught hider sees it from the pen: the last catch, the 술래's jump for joy, and the pen let open.
+    // The end, as the caught hider sees it from the pen: the 술래, a step off the can, looks the bot out and walks into the can: the last catch, the 술래's jump for joy, and the pen let open.
     await hider.evaluate((turn) => window.__game.game.director.faceAlong(turn), Math.PI + 0.25);
     await settle(hider);
+    await stand(seeker, at(0.9, -1.2), at(-4.5, -1.5), 0.4);
+    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 바라봐 부름" });
     const end = film(hider, "end", { count: 16 });
-    await press(seeker, "깡통 밟기");
+    await walkInto(seeker, at(0.25, -0.3));
     await phaseIs("over");
+    await seeker.evaluate(() => window.__game.game.loco.stop());
     await sleep(700);
     await snap(seeker, "07-result-it");
     await end;
@@ -2200,8 +2271,8 @@ async function kankeri() {
   for (const page of pages) await page.context().close();
   field.child.kill();
 
-  // The last seconds of a gathering, on a server that gathers for nine: the 3, 2, 1 over the middle of both screens, and the card of the start it runs into.
-  const brief = serve({ ...rules, gatherMs: 9000 });
+  // The host's keys, with the phone as the host: 시작 on the band of a gathering, the 3, 2, 1 it sets off over the middle of both screens and the card of the start, then 다시 모으기 on the band of the game.
+  const brief = serve(rules);
   const briefBase = await brief.url;
   const briefRoom = roomCode();
   const pair = [];
@@ -2213,24 +2284,46 @@ async function kankeri() {
     await until(page, () => window.__game.state.districts.park === "in" && window.__game.state.litter.some((can) => can.id === "kick_can"), null, { what: "공원과 깡통" });
     pair.push(page);
   }
-  await press(pair[0], "깡통차기");
-  await press(pair[1], "끼기");
-  await Promise.all(pair.map((page) => until(page, () => document.getElementById("count").textContent === "3", null, { what: "모으기의 마지막 3초" })));
+  const host = pair[1];
+  const hostKey = host.locator("#playground-host");
+  await press(host, "깡통차기");
+  await press(pair[0], "끼기");
+  await hostKey.waitFor();
+  await sleep(600);
+  for (const page of pair) await shot(page, "11-gathered");
+  await hostKey.tap();
+  await Promise.all(pair.map((page) => until(page, () => document.getElementById("count").textContent === "3", null, { what: "시작을 세는 3초" })));
   await sleep(250);
   for (const page of pair) await shot(page, "11-count");
   await Promise.all(pair.map((page) => until(page, () => window.__game.state.game?.phase === "counting", null, { what: "세고 나서 시작" })));
   await sleep(450);
   for (const page of pair) await shot(page, "11-start");
+  // 다시 모으기, once the 술래 has counted and no screen is dark: the first press asks once more, the second calls the game back to its gathering.
+  await phaseOn(pair, "hunting");
+  await sleep(600);
+  for (const page of pair) await shot(page, "12-hunting");
+  await hostKey.tap();
+  await sleep(300);
+  for (const page of pair) await shot(page, "12-regather-ask");
+  await hostKey.tap();
+  await phaseOn(pair, "gathering");
+  await sleep(450);
+  for (const page of pair) await shot(page, "12-regathered");
+  await sleep(2600);
+  for (const page of pair) await shot(page, "12-gathering-again");
   for (const page of pair) await page.context().close();
   brief.child.kill();
 }
 
 /** 놀이터 놀이: two guests of a stage, a desktop on the high tier and a phone on the low one, in `room` of the server at `base`. */
 async function fieldPair(tag, base, room) {
+  // Both have played before, but have never been caught in this game: the band's larger line of a first time is in the pictures of a catch.
   const desk = await open(`${tag}-desktop`, DESKTOP, `room=${room}&quality=high&weather=${SKY}`, base);
+  await seasoned(desk, [`${tag}:caught`]);
   await enter(desk, "동규", "a", 0);
   await start(desk);
   const phone = await open(`${tag}-phone`, PHONE, `room=${room}&quality=low&weather=${SKY}`, base);
+  await seasoned(phone, [`${tag}:caught`]);
   await enter(phone, "민지", "d", 2);
   await start(phone);
   return [desk, phone];
@@ -2258,10 +2351,14 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
     await pressKey(phone, "끼기");
     bot.play(kind);
     await until(desk, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-    await desk.locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+    await desk.locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
     await sleep(600);
-    await pressKey(desk, "지금 시작");
+    // 놀이 방법: the game's card on both screens, while the gathering waits for its host.
+    if (round === 0) for (const page of pages) await guideShot(page, "02-guide");
+    await pressKey(desk, "시작");
     await phaseOn(pages, first);
+    // 내 역할: each page's own brief while the game counts in (the first round's: whichever part the room dealt them).
+    if (round === 0) await Promise.all(pages.map((page) => briefShot(page, "03-brief")));
     const game = (await state(desk)).game;
     const its = game.its ?? [game.it];
     const seeker = pages.find((page) => its.includes(page.guestId)) ?? null;
@@ -2283,7 +2380,8 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
  * (`end`) with the result. Then two bots play and the two guests stand by.
  */
 async function daruma() {
-  const rules = { gatherMs: 120000, darumaReadyMs: 5000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
+  // The wait at the line is long enough for the role's brief to be shot and for the room to have the runner behind the line: it believes a player only as fast as they can run.
+  const rules = { darumaReadyMs: 14000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -2347,16 +2445,16 @@ async function daruma() {
   await sleep(500);
   await shot(seeker, "05-caught-it");
   await fromAbove(desk, "05-caught-from-above");
-  // The next chant, and the cut: the runner gets to the post and presses 끊었다.
+  // The next chant, and the cut. No key: the runner, a step and a half off, walks into the 술래's back (`touch`, the frames 50 ms apart).
   await pressKey(seeker, "다시 외치기");
   await phaseOn(pages, "chant");
   await standAt(other, by(-0.6, -1.25), [box.minX, box.minZ], 0.2);
-  await other.locator("#prompt").getByRole("button", { name: "끊었다!" }).waitFor();
   await sleep(400);
   await shot(other, "06-touch");
-  const end = frames(seeker, "end", { count: 16 });
-  await pressKey(other, "끊었다!");
+  const end = Promise.all([frames(seeker, "end", { count: 16 }), frames(other, "touch", { count: 12, everyMs: 50 })]);
+  await walkInto(other, by(0, -0.3));
   await phaseOn(pages, "over");
+  await other.evaluate(() => window.__game.game.loco.stop());
   await sleep(700);
   await shot(other, "07-result-runner");
   await end;
@@ -2400,7 +2498,7 @@ async function daruma() {
  * its last ten seconds and the result of a round the thieves lasted out.
  */
 async function keidoro() {
-  const rules = { gatherMs: 120000, keidoroCountMs: 7000, keidoroSafeMs: 6000, keidoroRoundMs: 3600000, gameOverMs: 9000 };
+  const rules = { keidoroCountMs: 7000, keidoroSafeMs: 6000, keidoroRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -2453,29 +2551,38 @@ async function keidoro() {
     await cost(page, "04-chase");
     await cost(page, "04-chase", { without: true });
   }
-  // The police guest runs the bot down: 잡았다, and the thief is carried to the jail.
+  // The dash, on both screens: the guest from their own camera, the streak behind them and the two metres it carries them (`dash`, the frames 50 ms apart), and the button's rim empty after it.
+  for (const page of pages) {
+    await standAt(page, page === police ? [8.6, 45.6] : [12.4, 50.4], page === police ? [12.6, 45.6] : [12.4, 46.4], 0.3);
+    await until(page, () => document.getElementById("dash").classList.contains("ready"), null, { what: "대시가 준비됨" });
+    const dashed = frames(page, "dash", { count: 10, everyMs: 50 });
+    await dashOf(page);
+    await dashed;
+    await shot(page, "04-dashed");
+  }
+  // The police guest runs the bot down. No key: a step off nothing happens (`05-catch-near`), and the bodies meeting is the catch: the two stop dead, and the thief is carried to the jail (`tag`, the frames 50 ms apart).
   await standAt(police, BESIDE, AWAY, 0.5);
   await standAt(thief, [13.6, 51.2], [11.4, 49.6], 0.1);
-  await police.locator("#prompt").getByRole("button", { name: "잡았다!" }).waitFor();
-  await sleep(400);
-  await shot(police, "05-catch-key");
-  const caught = Promise.all([frames(police, "catch-by-police"), frames(thief, "catch-watched")]);
-  await pressKey(police, "잡았다!");
+  await sleep(600);
+  await shot(police, "05-catch-near");
+  const caught = Promise.all([frames(police, "catch-by-police"), frames(thief, "catch-watched"), frames(police, "tag", { count: 12, everyMs: 50 })]);
+  await walkInto(police, AWAY);
   await caught;
   await until(police, (id) => window.__game.state.game?.jailed.includes(id), bot.id, { what: "봇이 갇힘" });
+  await police.evaluate(() => window.__game.game.loco.stop());
   await standAt(thief, [11.9, 54.3], cell, 0.3);
   await sleep(700);
   await shot(thief, "05-jailed");
   await fromAbove(desk, "05-jailed-from-above");
-  // The free thief reaches the jail's edge and lets the bot out.
+  // The free thief, a step off the jail's line (`06-free-near`), runs into it and lets the bot out.
   await standAt(police, [12.6, 50.2], cell, 0.3);
-  await standAt(thief, [jail.maxX + 0.75, cell[1]], cell, 0.5);
-  await thief.locator("#prompt").getByRole("button", { name: "풀어 주기" }).waitFor();
-  await sleep(400);
-  await shot(thief, "06-free-key");
+  await standAt(thief, [jail.maxX + 0.9, cell[1]], cell, 0.5);
+  await sleep(600);
+  await shot(thief, "06-free-near");
   const freed = frames(police, "free");
-  await pressKey(thief, "풀어 주기");
+  await walkInto(thief, [jail.maxX - 0.2, cell[1]]);
   await until(police, () => window.__game.state.game?.jailed.length === 0, null, { what: "풀려남" });
+  await thief.evaluate(() => window.__game.game.loco.stop());
   await sleep(450);
   await shot(thief, "06-freed-thief");
   await freed;
@@ -2483,14 +2590,14 @@ async function keidoro() {
   bot.stand(...AWAY);
   // Once the freed thief can be caught again the police guest takes both, the page's thief last: the catch on their own screen, and the end.
   await standAt(police, BESIDE, AWAY, 0.5);
-  await pressKey(police, "잡았다!");
+  await walkInto(police, AWAY);
   await until(police, (id) => window.__game.state.game?.jailed.includes(id), bot.id, { what: "봇이 다시 갇힘" });
-  await standAt(thief, [5.4, 48], [6.4, 48.3], 0.6);
-  await standAt(police, [6.35, 48.25], [5.4, 48], 0.5);
-  await police.locator("#prompt").getByRole("button", { name: "잡았다!" }).waitFor();
+  await standAt(thief, [5.4, 48], [6.6, 48.3], 0.6);
+  await standAt(police, [6.6, 48.3], [5.4, 48], 0.5);
   const last = Promise.all([frames(thief, "catch-own"), frames(police, "end", { count: 16 })]);
-  await pressKey(police, "잡았다!");
+  await walkInto(police, [5.4, 48]);
   await phaseOn(pages, "over");
+  await police.evaluate(() => window.__game.game.loco.stop());
   await sleep(600);
   await thief.screenshot({ path: `${out}${thief.tag}-07-result-thief.jpg`, type: "jpeg", quality: 88 });
   console.log(`SHOT ${thief.tag}-07-result-thief.jpg`);
@@ -2535,9 +2642,9 @@ async function keidoro() {
   await pressKey(pair[1], "끼기");
   helper.play("keidoro");
   await until(pair[0], () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-  await pair[0].locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+  await pair[0].locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
   await sleep(600);
-  await pressKey(pair[0], "지금 시작");
+  await pressKey(pair[0], "시작");
   await phaseOn(pair, "chase");
   helper.stand(...AWAY);
   for (const page of pair) if (!(await state(page)).game.its.includes(page.guestId)) await standAt(page, page === pair[0] ? [12.4, 50] : [5.4, 50.4], cell, 0.3);

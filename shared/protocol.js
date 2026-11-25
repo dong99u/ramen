@@ -4,6 +4,7 @@ import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
 import { demaePublic, readSoup } from "./demae.js";
+import { CALLS } from "./game.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
 import { readFloor } from "./jump.js";
@@ -269,9 +270,10 @@ const parsers = {
     return ok({ type: "star" });
   },
 
-  /** 놀이터 놀이: the guest is out of the game on the field (shared/game.js `leave`). Leaving is all a page says of a game this way. */
+  /** 놀이터 놀이: a key of the game's band (shared/game.js): the guest is out of the game on the field (`leave`), its host starts the gathering (`start`) or calls the game back to it (`regather`), or the guest shouts `what` across the field (`call`). A page from before the shouts never sends one. */
   game(raw) {
-    return raw.action === "leave" ? ok({ type: "game", action: "leave" }) : bad("game");
+    if (raw.action === "call") return typeof raw.what === "string" && Object.hasOwn(CALLS, raw.what) ? ok({ type: "game", action: "call", what: raw.what }) : bad("game");
+    return ["leave", "start", "regather"].includes(raw.action) ? ok({ type: "game", action: raw.action }) : bad("game");
   },
 
   /** To another cart of the guest's own chain, by its number; or, with `open`, to one with a stool to sit on. Never by a room code. */
@@ -435,7 +437,7 @@ export const inputFor = {
     ...(msg.rest ? { rest: true } : {}),
   }),
   star: (msg, id) => ({ type: "star", id }),
-  game: (msg, id) => ({ type: "game", id, action: msg.action }),
+  game: (msg, id) => ({ type: "game", id, action: msg.action, ...(msg.what ? { what: msg.what } : null) }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -482,6 +484,26 @@ export const firstPlayKinds = Object.freeze([
   "highfive",
 ]);
 
+/** The rules of the park's games a page plays by and teaches by, beside the two of ケイドロ that were always told. */
+const gamePublic = [
+  "kankeriStepReach",
+  "kankeriAimMs",
+  "darumaTouchReach",
+  "gameRunSpeed",
+  "dashMs",
+  "dashTimes",
+  "dashRestMs",
+  // 놀이 방법 (src/play/guide.js): the times a game's card says are this room's.
+  "kankeriCountMs",
+  "kankeriRecountMs",
+  "kankeriRoundMs",
+  "darumaReadyMs",
+  "darumaRoundMs",
+  "keidoroCountMs",
+  "keidoroSafeMs",
+  "keidoroRoundMs",
+];
+
 export const publicRules = ({
   cookMs,
   serveMs,
@@ -521,9 +543,11 @@ export const publicRules = ({
   catMs,
   cat,
   goldfishRestMs,
-  // ケイドロ: a page offers 잡았다 and 풀어 주기 within the reaches its room judges by.
+  // ケイドロ: a page says 잡았다 and 풀어 주기 within the reaches its room judges by.
   keidoroReach,
   keidoroFreeReach,
+  // 놀이터 놀이: what else a page does by the rule its room judges by (the body on the can, the eyes on a hider, a hand on the 술래's back). A room from before them says none.
+  ...Object.fromEntries(gamePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
   // 데마에: a page spills its soup by the rates its room judges by (shared/demae.js). A room from before the delivery says none.
   ...Object.fromEntries(demaePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
 });
@@ -599,6 +623,10 @@ export const toServer = {
   calm: (on) => ({ type: "calm", on }),
   star: () => ({ type: "star" }),
   leaveGame: () => ({ type: "game", action: "leave" }),
+  startGame: () => ({ type: "game", action: "start" }),
+  regatherGame: () => ({ type: "game", action: "regather" }),
+  /** 외침: a shout across the field, by its name in shared/game.js `CALLS`. */
+  callGame: (what) => ({ type: "game", action: "call", what }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */

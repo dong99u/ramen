@@ -2,7 +2,7 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
-import { advance as advanceGame, leave as leaveGame, playing, running, seen as gameSeen } from "./game.js";
+import { PACE, advance as advanceGame, call as callGame, leave as leaveGame, paced, playing, regather as regatherGame, running, seen as gameSeen, start as startGame } from "./game.js";
 import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
@@ -69,11 +69,21 @@ export const defaultRules = Object.freeze({
   goldfishRestMs: 3000,
   shootRestMs: 3000,
   // 놀이터 놀이 (shared/game.js) and 깡통차기 (shared/kankeri.js).
-  gatherMs: 20000,
+  gatherIdleMs: 120000,
+  gameStartMs: 3000,
   gameOverMs: 8000,
+  // 빠르기와 대시 (shared/game.js `PACE`): how fast the room believes a player of a game that runs, and the dash that is faster for a moment.
+  gameRunSpeed: PACE.runSpeed,
+  dashMs: PACE.dashMs,
+  dashTimes: PACE.dashTimes,
+  dashRestMs: PACE.dashRestMs,
   kankeriCountMs: 10000,
   kankeriRecountMs: 5000,
   kankeriRoundMs: 180000,
+  // 몸으로 하는 판정 (shared/game.js `TOUCH`): how near the 술래's body is to the can to have a foot on it, what the room allows past that, and how long they look at a hider to call them out.
+  kankeriStepReach: 0.9,
+  kankeriSlack: 0.8,
+  kankeriAimMs: 500,
   // だるまさんが転んだ (shared/daruma.js): its times, and the metres a runner may be off their mark under the 술래's eyes.
   darumaReadyMs: 8000,
   darumaChantMinMs: 1200,
@@ -84,12 +94,14 @@ export const defaultRules = Object.freeze({
   darumaLookMaxMs: 4000,
   darumaRoundMs: 120000,
   darumaStill: 0.3,
+  darumaTouchReach: 0.9,
+  darumaSlack: 0.8,
   // ケイドロ (shared/keidoro.js): its times, the metres a police guest catches within and a thief frees within, and what the room allows past them.
   keidoroCountMs: 10000,
   keidoroRoundMs: 180000,
   keidoroSafeMs: 3000,
-  keidoroReach: 1.3,
-  keidoroFreeReach: 1,
+  keidoroReach: 0.9,
+  keidoroFreeReach: 0.5,
   keidoroSlack: 0.8,
   // 고슈인 (shared/rally.js): how many seals fill a book. Every stand, unless a test wants a short rally.
   goshuinFull: STANDS.length,
@@ -1109,8 +1121,10 @@ const handlers = {
     if (!guest || guest.stool !== null) return;
     const asked = inLine(room, guest, clampToWalk(input.x, input.z));
     // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts or stands at the post, a caught guest in the pen, everyone on the park's ground).
-    const spot = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
-    const held = spot !== asked;
+    const kept = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
+    const held = kept !== asked;
+    // A player of a game that runs is believed only as far as a guest can have got (shared/game.js `paced`): what the game judges by is where they could be.
+    const spot = playing(room.game, guest.id) ? paced(room, guest, kept) : kept;
     const next = {
       x: spot.x,
       z: spot.z,
@@ -1160,14 +1174,25 @@ const handlers = {
   },
 
   /**
-   * 놀이터 놀이: a player says they are out of the game on the field, in any
-   * of its phases. What that does to the game is the session's to judge
-   * (shared/game.js `leave`), as when they leave the room. From a guest who
-   * is in no game it is nothing.
+   * 놀이터 놀이: what a player says of the game on the field with the keys of
+   * its band. "leave": they are out of it, in any of its phases, judged as
+   * when they leave the room. "start" and "regather" are its host's: the
+   * gathering begins a beat later, and a game that runs or is over goes back
+   * to its gathering. Each is the session's to judge (shared/game.js), and
+   * from a guest it is not for it is nothing. "call" is a shout across the
+   * field (`CALLS`): everyone is told of one the room takes, and the guest
+   * alone of one it does not, with how long to wait.
    */
   game(room, input, events) {
-    if (input.action !== "leave" || !room.guests.has(input.id)) return;
-    tellGame(events, room, leaveGame(room, input.id, games));
+    if (!room.guests.has(input.id)) return;
+    if (input.action === "leave") tellGame(events, room, leaveGame(room, input.id, games));
+    else if (input.action === "start") tellGame(events, room, startGame(room, input.id));
+    else if (input.action === "regather") tellGame(events, room, regatherGame(room, input.id, games));
+    else if (input.action === "call") {
+      const { told, no } = callGame(room, room.guests.get(input.id), input.what, games);
+      if (told) tellGame(events, room, told);
+      else refuse(events, room, input.id, "game", no.reason, { call: input.what, ...(no.wait ? { wait: no.wait } : null) });
+    }
   },
 
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */

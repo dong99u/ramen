@@ -173,6 +173,18 @@ const hud = createHud({
   onLeaveGame() {
     game?.leaveGame();
   },
+  onHostGame(action) {
+    game?.hostGame(action);
+  },
+  onDash() {
+    game?.dash();
+  },
+  onCall(what) {
+    game?.call(what);
+  },
+  onGuide(kind) {
+    game?.openGuide(kind);
+  },
   async onMute() {
     muted = audio.running;
     await audio.setMuted(muted);

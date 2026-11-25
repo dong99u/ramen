@@ -2,9 +2,9 @@
  * ケイドロ (케이도로, 경찰과 도둑: cops and robbers), on the park's ground. The
  * room picks the police out of the players and the rest are thieves. The
  * police count at the jail with their eyes shut while the thieves scatter,
- * then chase: a police guest within reach of a thief says 잡았다! and the
- * thief stands in the jail. A thief who is still free and gets to the jail's
- * edge lets everyone in it out (풀어 주기), and for a moment after that the
+ * then chase: a police guest who runs into a thief has caught them, and the
+ * thief stands in the jail. A thief who is still free and runs into the jail's
+ * side lets everyone in it out, and for a moment after that the
  * freed cannot be caught, so a police guest who stands at the jail does not
  * take them straight back. The police win with every thief in the jail at
  * once, the thieves by having one of them free when the time is up.
@@ -17,12 +17,13 @@
  *
  * `jailed` are the thieves in the jail, and `safe` { [id]: until } is until
  * when each thief who was let out cannot be caught. The room judges it all
- * from where the guests' pages say they stand. A page offers its key within
- * the reach; the room allows `slack` more, since it hears of a runner a
- * moment after their own page has them there.
+ * from where the guests' pages say they stand. Nobody presses a key: a page
+ * says 잡았다 or 풀어 주기 by itself when its guest's body is within the reach
+ * (shared/game.js `TOUCH`), and the room allows `slack` more, since it hears
+ * of a runner a moment after their own page has them there.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, itsOf, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
+import { TOUCH, apart, finish, itsOf, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 
 const { jail, gate, ground } = contract.world.park.keidoro;
 
@@ -35,17 +36,12 @@ export const KEIDORO = Object.freeze({
   ground: Object.freeze({ ...ground }),
   /** Metres from the gate within which a guest opens or joins a game. */
   joinReach: 1.3,
-  /** Metres within which a police guest catches a thief: the room's `keidoroReach`, or this. */
-  reach: 1.3,
-  /** Metres from the jail's edge within which a free thief lets the jailed out: the room's `keidoroFreeReach`, or this. */
-  freeReach: 1,
-  /**
-   * Metres the room allows past either reach for what it has not heard yet: the room's `keidoroSlack`, or this.
-   * A police guest on the heels of a thief presses with the thief as the last snapshot had them and is known to
-   * the room as of their own last pose: at a run (3.4 m/s) that is up to two ticks of the room (12 a second) and
-   * the trip there and back, 0.8 m with a 70 ms round trip.
-   */
-  slack: 0.8,
+  /** Metres between a police guest and a thief when they touch: the room's `keidoroReach`, or this. */
+  reach: TOUCH.reach,
+  /** Metres from the jail's line at which a free thief has run into it: the room's `keidoroFreeReach`, or this. A body is 0.27 m round, so this is a foot on the chalk or just short of it. */
+  freeReach: 0.5,
+  /** Metres the room allows past either reach for what it has not heard yet (shared/game.js `TOUCH`): the room's `keidoroSlack`, or this. */
+  slack: TOUCH.slack,
   /** How long the police count before the chase: the room's `keidoroCountMs`, or this. */
   countMs: 10000,
   /** How long a thief who was let out cannot be caught: the room's `keidoroSafeMs`, or this. */
@@ -101,9 +97,18 @@ function cell(room, game) {
 /** The game ends, and whoever is in the jail is let out of it. */
 const end = (room, game, result) => finish(room, result, game.jailed);
 
+/** Whose side a guest is on in a game that runs (shared/game.js `call`). */
+const SIDES = { police: "it", thief: "run", jailed: "out" };
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const keidoro = {
   its: policeOf,
+  ground,
+  sideOf: (game, id) => SIDES[roleIn(game, id)] ?? null,
+  /** Every shout, once the chase is on. */
+  calls: ["taunt", "help", "spot"],
+  callsIn: ["chase"],
+
 
   /** The police stand in the jail and shut their eyes. A thief who had walked off the park's ground is stood back on it (`stood`). */
   begin(room, game) {
@@ -145,23 +150,28 @@ export const keidoro = {
 
   /** Nothing a guest does with their own body is the game's to judge. */
   did: () => [],
-};
 
-const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  /** Back to the gathering: nobody is jailed or safe, and the round has no end. */
+  reset(room, game) {
+    const out = [...game.jailed];
+    for (const kept of ["jailed", "safe", "endsAt"]) delete game[kept];
+    return out;
+  },
+};
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
 export const keidoroKinds = {
-  /** ケイドロ: at the jail's gate. It opens the gathering, joins it, and starts it early for the guest who opened it. */
-  keidoro: opening("keidoro", keidoro, { place: KEIDORO.gate, metres: KEIDORO.joinReach }),
+  /** ケイドロ: at the jail's gate. It opens the gathering, joins it, and starts it for its host. */
+  keidoro: opening("keidoro", { place: KEIDORO.gate, metres: KEIDORO.joinReach }),
   /**
-   * 잡았다!: a police guest catches a free thief within reach, and the thief
-   * stands in the jail. Not one who was just let out. With every thief in the
-   * jail the police have won.
+   * 잡았다!: a police guest who touches a free thief has caught them, and the
+   * thief stands in the jail. Not one who was just let out. With every thief
+   * in the jail the police have won. The page says it by itself on contact.
    */
   keidoro_catch: {
     who: "standing",
     target: { guest: true, who: "standing" },
-    // Hardly a pause: two thieves within reach are caught one press after the other.
+    // Hardly a pause: two thieves within reach are caught one after the other.
     cooldownMs: 100,
     perMinute: 60,
     apart: true,
@@ -186,8 +196,9 @@ export const keidoroKinds = {
     },
   },
   /**
-   * 풀어 주기: a free thief at the jail's edge lets everyone in it out, and
-   * for `safeMs` none of those can be caught.
+   * 풀어 주기: a free thief who runs into the jail's side lets everyone in it
+   * out, and for `safeMs` none of those can be caught. The page says it by
+   * itself on contact.
    */
   keidoro_free: {
     who: "standing",

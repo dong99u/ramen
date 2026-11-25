@@ -1,13 +1,16 @@
-// ケイドロ (shared/keidoro.js) on the page: the key at the jail's gate, 잡았다
-// over a thief a police guest has run down, 풀어 주기 at the jail's edge, and
+// ケイドロ (shared/keidoro.js) on the page: the key at the jail's gate, what
+// the bodies do by touching (a police guest who runs into a thief has caught
+// them, a thief who runs into the jail's side lets it out: `CONTACTS`), and
 // what a guest reads of a game that is on: the mark they wear (on the name tag
 // and round their feet), the band with the next thing to do, its count and its
 // roster, and of each thing that happens the sentence, the moment and the
 // stage. Nothing here keeps state.
-import { itsOf, keepIn, running } from "../../shared/game.js";
+import { CALLS, itsOf, keepIn, running } from "../../shared/game.js";
 import { KEIDORO, freeOf, fromJail, keidoroOf, roleIn, safeUntil, thievesOf } from "../../shared/keidoro.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, secondsTo, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { briefOf, commonFirsts, minutes, ruled, seconds } from "./guide.js";
+import { BODY } from "./staging.js";
+import { SESSION_MOMENTS, SIZES, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, secondsTo, stageOf, stoodOn, tellers, toucher, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { jail, gate, ground } = KEIDORO;
@@ -15,7 +18,7 @@ const NAME = "케이도로";
 /** The police's side, as the game's result names the winner. */
 const SEEKERS = "police";
 /** The game's words for its gathering (play/session.js). */
-const WORDS = {
+export const WORDS = {
   name: NAME,
   native: "ケイドロ, 경찰과 도둑",
   thing: "감옥",
@@ -27,21 +30,65 @@ const WORDS = {
  * the name tag and the side that colours it. `safe` is a thief who was just
  * let out, whose word is the seconds they still cannot be caught for.
  */
-const ROLES = {
+export const ROLES = {
   player: { badge: "참가", side: "wait" },
   police: { badge: "경찰", side: "it" },
   thief: { badge: "도둑", side: "run" },
   safe: { badge: "무적", side: "alert" },
   jailed: { badge: "잡힘", side: "out" },
 };
+
+/**
+ * 놀이 방법 (play/guide.js): the game in plain words, with the numbers of the
+ * room it is played in (`rules`: its welcome's, or the game's own).
+ */
+export function guideOf(rules = null) {
+  const count = seconds(ruled(rules, "keidoroCountMs", KEIDORO.countMs));
+  const safe = seconds(ruled(rules, "keidoroSafeMs", KEIDORO.safeMs));
+  const round = minutes(ruled(rules, "keidoroRoundMs", KEIDORO.roundMs));
+  const shown = seconds(CALLS.taunt.showMs);
+  const run = { key: "Shift로 달리고 C로 대시해요. 감옥의 금에는 달려가 몸으로 부딪혀요.", touch: "막대를 끝까지 밀어 달리고 바람 버튼으로 대시해요. 감옥의 금에는 달려가 부딪혀요." };
+  return {
+    intro: "경찰과 도둑으로 나뉘는 술래잡기 · 일본의 ケイドロ",
+    steps: [
+      { icon: "team", title: "경찰과 도둑으로 나뉘어요", text: "시작하면 방이 경찰을 뽑아요. 나머지는 모두 도둑이에요." },
+      { icon: "run", title: "도둑은 달아나요", text: `경찰이 감옥에서 눈을 감고 ${count}초를 세요. 그동안 공원 안으로 흩어져요.` },
+      { icon: "siren", title: "몸이 닿으면 잡혀요", text: "경찰이 도둑에게 달려가 부딪히면 그 도둑은 분필 감옥에 갇혀요." },
+      { icon: "unlock", title: "감옥에 부딪히면 풀려나요", text: `잡히지 않은 도둑이 감옥의 금에 달려가 부딪히면 모두 풀려나고, ${safe}초 동안 잡히지 않아요.` },
+    ],
+    win: { police: "경찰은 도둑이 모두 한꺼번에 감옥에 있으면 이겨요.", thieves: `도둑은 ${round}분 동안 한 명이라도 남으면 이겨요.` },
+    roles: {
+      player: { goal: "친구가 모이면 연 손님이 시작해요.", watch: "시작하면 방이 경찰을 뽑고 나머지는 도둑이에요.", how: { key: "감옥 앞에서 E로 끼고, X로 나가요.", touch: "감옥을 눌러 끼고, 띠의 나가기로 나가요." } },
+      police: {
+        goal: "도둑을 모두 감옥에 넣어요.",
+        watch: "감옥을 비워 두면 다른 도둑이 와서 풀어 줘요.",
+        how: { key: "도둑에게 달려가 몸으로 부딪혀요. Shift로 달리고 C로 대시해요.", touch: "도둑에게 달려가 몸으로 부딪혀요. 막대를 끝까지 밀어 달리고 바람 버튼으로 대시해요." },
+      },
+      thief: { goal: "잡히지 않고 버티고, 잡힌 친구를 풀어 줘요.", watch: "경찰의 몸에 닿으면 잡혀요. 풀어 주는 사람은 무적이 아니에요.", how: run },
+      safe: { goal: "풀려났어요. 지금 멀리 달아나요!", watch: `${safe}초가 지나면 다시 잡힐 수 있어요.`, how: run },
+      jailed: {
+        goal: "친구가 감옥의 금에 부딪히면 풀려나요. 그동안 친구를 도와요.",
+        watch: "감옥 밖으로는 걸어 나갈 수 없어요.",
+        how: { key: "띠의 살려 줘, 저기 있어 키로 친구에게 알려요.", touch: "살려 줘, 저기 있어 버튼으로 친구에게 알려요." },
+      },
+    },
+    firsts: {
+      ...commonFirsts(rules),
+      caught: "잡혔어요. 친구가 감옥의 금에 부딪히면 풀려나요. 살려 줘와 저기 있어로 친구를 도와요.",
+      freed: `풀려났어요! ${safe}초 동안은 잡히지 않아요. 그사이에 멀리 달아나요.`,
+      call: `메롱으로 경찰을 놀릴 수 있어요. 대신 경찰에게 내 자리가 ${shown}초 동안 보여요.`,
+    },
+  };
+}
+/** The guide with the game's own numbers. */
+export const GUIDE = guideOf();
+
+/** The situation of the game's own a guest is in, for the line they read the first time (play/guide.js `SITUATIONS`): just let out. */
+export const situationOf = (game, id, now) => (roleIn(game, id) === "thief" && running(game) && safeUntil(game, id) > now ? "freed" : null);
 /** Over the middle of the jail, at the height of a hand: where the prompt of the place floats, and what a tap on it means. */
 const JAIL_AT = [(jail.minX + jail.maxX) / 2, 1.1, (jail.minZ + jail.maxZ) / 2];
 /** Metres from the gate a guest walks up to before the key is sent. */
 const STAND = 0.9;
-/** Metres inside the reach of 풀어 주기 a thief walks to before the key is sent, so the room has them within it too. */
-const FREE_IN = 0.3;
-/** How high over the jail's line the prompt of 풀어 주기 floats. */
-const FREE_OVER = 1.1;
 
 /** The reaches as the room of this page has them (its welcome's rules), or the game's own. */
 const reachOf = (view) => view.rules?.keidoroReach ?? KEIDORO.reach;
@@ -66,67 +113,29 @@ const safeSeconds = (game, id, now) => secondsTo(safeUntil(game, id), now);
 /** ケイドロ: the key at the jail's gate. It opens a gathering, joins the one that is open, and starts it early for the guest who opened it. */
 const open = opener({ kind: "keidoro", icon: "eye", words: WORDS, at: JAIL_AT, stand: standBy });
 
-/**
- * 잡았다!: a police guest's key over a thief they have run down. It is there
- * only within reach, and not over a thief who was just let out: their name
- * tag counts that down.
- */
-const seize = {
-  kind: "keidoro_catch",
-  label: "잡았다!",
-  icon: "highfive",
-  offer: "guest",
-  lead: true,
-  game: true,
-  clips: {},
-  shown(view, target) {
-    const game = gameOf(view);
-    if (game?.phase !== "chase" || !target || roleIn(game, view.me?.id) !== "police" || roleIn(game, target.id) !== "thief") return false;
-    if (safeUntil(game, target.id) > view.now) return false;
-    return Math.hypot(view.me.x - target.x, view.me.z - target.z) <= reachOf(view);
-  },
-  available: (view, target) => allowed("keidoro_catch", view, target, { hands: false }),
-  // What happens in a game is told by the game's own events (`newsOf`), never by a `played`.
-  line: () => null,
-  stage() {},
+/** The place of the jail nearest { x, z }: on its line, or where they stand once they are over it. */
+const edgeOf = ({ x, z }) => {
+  const kept = keepIn(jail, { x, z }, 0);
+  return { x: kept.x, z: kept.z };
 };
 
+/** 잡았다! and 풀어 주기: no key does them. The page says them when the bodies touch (`CONTACTS`). */
+const seize = toucher({ kind: "keidoro_catch", label: "잡았다!", icon: "highfive" });
+const release = toucher({ kind: "keidoro_free", label: "풀어 주기", icon: "highfive" });
+
 /**
- * 풀어 주기: a free thief's key at the jail while a friend is in it. From a
- * step or two off, E runs the last of the way to within reach of the jail's
- * line and then lets them out.
+ * 몸으로 하는 판정 (play/session.js `touching`): a police guest's body on a
+ * thief's is 잡았다, and a free thief's body on the jail's line is 풀어 주기.
+ * Who may and when is each kind's own condition (shared/keidoro.js); a thief
+ * who was just let out is not touched until their time is up, so a police
+ * guest who stands beside the jail does not take them straight back. The
+ * jail has to be run into (`enters`): a thief who waits on its line lets
+ * out nobody the police bring, until they step off and run in again.
  */
-const release = {
-  kind: "keidoro_free",
-  label: "풀어 주기",
-  icon: "highfive",
-  offer: "place",
-  clips: {},
-  available: (view) => allowed("keidoro_free", view),
-  spots(view) {
-    const game = gameOf(view);
-    if (!afoot(view) || game?.phase !== "chase" || roleIn(game, view.me.id) !== "thief" || game.jailed.length === 0) return [];
-    const { me } = view;
-    const edge = keepIn(jail, me, 0);
-    const away = fromJail(me);
-    const reach = freeReachOf(view);
-    const near = Math.max(0, reach - FREE_IN);
-    const yaw = Math.atan2((jail.minX + jail.maxX) / 2 - me.x, (jail.minZ + jail.maxZ) / 2 - me.z);
-    const stand = away <= reach ? { x: me.x, z: me.z, yaw } : { x: edge.x + ((me.x - edge.x) / away) * near, z: edge.z + ((me.z - edge.z) / away) * near, yaw };
-    return [
-      {
-        at: [edge.x, FREE_OVER, edge.z],
-        reach: 0.6,
-        stand,
-        status: "감옥에 닿았어요!",
-        detail: "누르면 잡힌 친구가 모두 풀려나요.",
-        off: allowed("keidoro_free", view) ?? (away > reach ? { reason: "far" } : null),
-      },
-    ];
-  },
-  line: () => null,
-  stage() {},
-};
+export const CONTACTS = [
+  { kind: "keidoro_catch", metres: reachOf, targets: (view) => (gameOf(view)?.phase === "chase" ? view.cart.guests.filter((guest) => roleIn(gameOf(view), guest.id) === "thief") : []) },
+  { kind: "keidoro_free", metres: freeReachOf, enters: true, targets: (view) => (gameOf(view)?.phase === "chase" ? [edgeOf(view.me)] : []) },
+];
 
 export default [open, seize, release];
 
@@ -175,24 +184,23 @@ export const placedBy = (event, myId, pose) => stoodOn(ground, event, myId, pose
  * What the band reads for a guest in a game, { status, detail }: the one
  * thing to do next, and how. Null for a guest who does not play, and once it is over.
  */
-export function nextStep(game, id, { touch = false, now = 0 } = {}) {
+export function nextStep(game, id, { now = 0 } = {}) {
   const role = roleIn(game, id);
   if (!role || game.phase === "over") return null;
   const lines = {
-    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       police: ["경찰이에요 · 눈을 감고 세는 중", "다 세면 도둑을 잡으러 가요."],
       thief: ["경찰이 세는 동안 멀리 가요.", "공원 밖으로는 나갈 수 없어요."],
     },
     chase: {
-      police: ["도둑을 잡아요.", touch ? "도둑에게 바짝 붙어 잡았다!를 눌러요." : "도둑에게 바짝 붙어서 E · 잡았다!"],
+      police: ["도둑을 잡아요.", "도둑에게 달려가 부딪히면 잡아요."],
       thief:
         game.phase === "chase" && safeSeconds(game, id, now) > 0
           ? ["풀려났어요 · 달아나요!", "잠깐은 잡히지 않아요. 그사이에 멀리 가요."]
           : game.jailed?.length
-            ? ["친구가 잡혀 있어요.", touch ? "감옥에 닿아 풀어 주기를 누르면 모두 풀려나요." : "감옥에 닿아서 E · 풀어 주기"]
-            : ["경찰을 피해 달아나요.", "잡힌 친구는 감옥에 닿아 풀어 줄 수 있어요."],
-      jailed: ["감옥에서 기다려요.", "친구가 감옥에 닿으면 풀려나요."],
+            ? ["친구가 잡혀 있어요.", "감옥의 금으로 달려가 부딪히면 모두 풀려나요."]
+            : ["경찰을 피해 달아나요.", "경찰의 몸에 닿으면 잡혀요. 잡힌 친구는 감옥에 부딪혀 풀어 줘요."],
+      jailed: ["감옥에서 친구를 도와요.", "살려 줘로 친구를 부르고, 저기 있어로 경찰 자리를 알려 줘요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -212,7 +220,7 @@ const ENDED = { caught: "도둑이 모두 잡혔어요", time: "끝까지 달아
  * says whose side they are on, how many thieves are free out of all, and the
  * time left; `dark` is a police guest's shut eyes.
  */
-export function banner(game, id, { now, names, where = "far", touch = false }) {
+export function banner(game, id, { now, names, where = "far", touch = false, rules = null }) {
   if (!game || game.kind !== "keidoro") return null;
   const role = roleIn(game, id);
   const roster = rosterOf(game, id, names, (player) => markOf(game, player, now));
@@ -220,14 +228,14 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
     const { winner, why } = game.result;
     return resultBanner(WORDS, where, { winner, title: SIDE_WON[winner], why: ENDED[why], roster });
   }
-  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, WORDS);
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, roster }, WORDS);
   const counting = game.phase === "counting";
   const clocked = counting ? countClock(game.until, now) : roundClock(game.endsAt, now);
   const { time } = clocked;
   const tally = `남은 도둑 ${freeOf(game).length}/${thievesOf(game).length}`;
   if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `경찰 ${itsOf(game).length}명 · ${tally}`, ...clocked, roster });
-  const next = nextStep(game, id, { touch, now });
+  const next = nextStep(game, id, { now });
   const mine = { step: next?.status ?? null, hint: next?.detail ?? null, ...clocked, leave: "ask", roster };
   if (counting) {
     const police = role === "police";
@@ -236,6 +244,8 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
       title: police ? "눈을 감고 세는 중" : "도둑이에요 · 달아나요!",
       detail: police ? "도둑이 달아나고 있어요" : `경찰 ${policeNames(game, names)} · 세는 중`,
       dark: police ? { count: time, line: "경찰이에요. 눈을 감고 열을 세요." } : null,
+      // The count is when a guest reads what their part is.
+      brief: briefOf(guideOf(rules), ROLES, role, touch),
     });
   }
   const safe = role === "thief" ? safeSeconds(game, id, now) : 0;
@@ -290,19 +300,20 @@ function sentenceOf(event, how) {
  * `left` is how many thieves are still free; `seeker` whether the reader is police.
  */
 const MOMENTS = {
+  ...SESSION_MOMENTS,
   start: {
     doer: ["start", "내가 경찰!", "눈을 감고 열을 세요"],
     player: ({ police }) => ["start", "나는 도둑!", `경찰은 ${police} · 달아나요!`],
     watcher: ({ police }) => ["start", `${NAME} 시작!`, `경찰은 ${police}`],
   },
   chase: {
-    doer: ["go", "잡으러 간다!", "도둑에게 바짝 붙어요"],
+    doer: ["go", "잡으러 간다!", "도둑에게 부딪히면 잡아요"],
     player: ["go", "경찰이 온다!", "달아나요!"],
   },
   caught: {
     doer: ({ them, left }) => ["got", "잡았다!", `${them} · ${left}`],
-    target: ["caught", "잡혔다!", "친구가 감옥에 닿으면 풀려나요"],
-    player: ({ seeker, them, left }) => (seeker ? ["got", `${them} 잡았다!`, left] : ["caught", `${them} 잡혔다!`, "감옥에 닿으면 풀어 줄 수 있어요"]),
+    target: ["caught", "잡혔다!", "친구가 감옥에 부딪히면 풀려나요"],
+    player: ({ seeker, them, left }) => (seeker ? ["got", `${them} 잡았다!`, left] : ["caught", `${them} 잡혔다!`, "감옥에 부딪히면 풀어 줄 수 있어요"]),
   },
   freed: {
     doer: ({ event }) => ["freed", "풀어 줬다!", `${event.freed.length}명이 풀려났어요`],
@@ -330,15 +341,20 @@ function castOf(event, { names, game = null }) {
 
 const JAIL = { x: (jail.minX + jail.maxX) / 2, z: (jail.minZ + jail.maxZ) / 2 };
 /**
- * The stages of the game (play/session.js `stageOf`): the thief a police
- * guest lays a hand on is whisked into the jail, the jail bursts open when
- * a thief lets them out, and the result (`resultStage`).
+ * The stages of the game (play/session.js `stageOf`): the two bodies of a
+ * catch stop dead where they met, and then the thief is whisked into the
+ * jail; the thief who runs into the jail stops dead on its line as it bursts
+ * open; and the result (`resultStage`).
  */
 const STAGES = {
-  caught: ({ id, to }) => [{ fx: "pulse", ids: [id] }, { fx: "bang", ids: [to] }, { fx: "whisk", ids: [to], side: "out" }],
-  freed: ({ freed }) => [{ fx: "flash", mark: "jail", side: "run" }, { fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
+  regather: (event) => regatherStage(event, JAIL),
+  caught: ({ id, to }) => [{ fx: "hit", ids: [id, to], side: "it" }, { fx: "pulse", ids: [id] }, { fx: "bang", ids: [to] }, { fx: "whisk", ids: [to], side: "out", wait: BODY.hit.seconds }],
+  freed: ({ id, freed }) => [{ fx: "hit", ids: [id], side: "run" }, { fx: "flash", mark: "jail", side: "run" }, { fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
   over: (event) => resultStage(event, winnersOf(event, SEEKERS), JAIL),
 };
+
+/** What the game's shouts are about (play/session.js `callNews`): the jail and its mark on the ground. */
+export const CALLING = { box: JAIL, mark: "jail" };
 
 /** How far the door's mark lies outside the jail's north line, and how long it is, in metres. */
 const DOOR = { out: 0.5, half: 0.6 };

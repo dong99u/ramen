@@ -23,7 +23,8 @@ export function readPlayAct(id) {
  * The help box (present/tables.js `actionBar`) with the play round's own
  * keys for a guest on their feet.
  *
- *   offers  [{ kind, label }] what is handy with the thing in the hand
+ *   offers  [{ kind, label }] what is handy with the thing in the hand, or [{ act, label }]: an action of
+ *           the page's own (game.js `act`)
  *   text    { status, detail } to read in place of the box's own words while
  *           it has nothing better to say than how to walk: a kind's state
  *           (seated on the bench), or the place the guest has in focus
@@ -34,6 +35,7 @@ export function readPlayAct(id) {
 export function helpWith(bar, { offers = [], text = null } = {}) {
   if (bar.call || (!offers.length && !text)) return bar;
   const free = KEYS.filter((key) => !bar.actions.some((action) => action.hint === key));
-  const added = offers.slice(0, MOST).map((offer, n) => ({ id: playAct(offer), label: offer.label, hint: free[n] }));
+  // An offer that is no kind of the play table names its own action (`act`: a game's 놀이 방법).
+  const added = offers.slice(0, MOST).map((offer, n) => ({ id: offer.act ?? playAct(offer), label: offer.label, hint: free[n] }));
   return { ...bar, ...(bar.idle && text ? text : null), actions: [...bar.actions, ...added] };
 }

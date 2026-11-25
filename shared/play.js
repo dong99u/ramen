@@ -1,7 +1,7 @@
 import { CAT, catAt } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishById } from "./dishes.js";
-import { playing } from "./game.js";
+import { gameKinds, playing } from "./game.js";
 import { GOLDFISH } from "./goldfish.js";
 import { darumaKinds } from "./daruma.js";
 import { kankeriKinds } from "./kankeri.js";
@@ -565,8 +565,8 @@ const bodyKinds = {
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field, then the stamp rally, then the delivery. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds, ...demaeKinds });
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then what every game of the park's field has alike (the dash) and the games themselves, then the stamp rally, then the delivery. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...gameKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds, ...demaeKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

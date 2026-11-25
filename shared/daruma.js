@@ -4,7 +4,8 @@
  * and chants 「だるまさんが転んだ」. While the chant runs the others come nearer
  * from the start line; at its last syllable the 술래 turns and looks, and
  * whoever moves then is caught and waits beside the post. A runner who gets
- * to the post during a chant and cuts in (끊었다!) wins it for the runners.
+ * to the 술래 during a chant and touches their back (끊었다!) wins it for the
+ * runners: nobody presses a key, the runner's page says so on contact.
  * The 술래 wins by catching everyone, or by keeping them off until the time
  * is up.
  *
@@ -25,7 +26,7 @@
  * and when (`posedAt`), and the jumps of the play table.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
+import { TOUCH, apart, finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 
 const { post, stand, line, box, ground } = contract.world.park.daruma;
 /**
@@ -49,8 +50,10 @@ export const DARUMA = Object.freeze({
   syllables: Object.freeze(["다", "루", "마", "상", "가", "코", "론", "다"]),
   /** Metres from where the 술래 stands within which a guest opens or joins a game. */
   joinReach: 2.2,
-  /** Metres from where the 술래 stands within which a runner cuts in. */
-  touchReach: 1.5,
+  /** Metres from where the 술래 stands at which a runner touches their back: the room's `darumaTouchReach`, or this. */
+  touchReach: TOUCH.reach,
+  /** Metres the room allows past that for what it has not heard yet (shared/game.js `TOUCH`): the room's `darumaSlack`, or this. */
+  slack: TOUCH.slack,
   /** Metres a runner may be off where they stood when the look began before they have moved: the room's `darumaStill`, or this. */
   still: 0.3,
   /** How long the runners have to get behind the line: the room's `darumaReadyMs`, or this. */
@@ -195,8 +198,17 @@ function judge(room, game) {
   return told;
 }
 
+/** Whose side a guest is on in a game that runs (shared/game.js `call`). */
+const SIDES = { it: "it", runner: "run", caught: "out" };
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const daruma = {
+  ground,
+  sideOf: (game, id) => SIDES[roleIn(game, id)] ?? null,
+  /** The 술래 stands where everyone sees them, so nobody points them out; a shout moves no feet, and is safe under their eyes. */
+  calls: ["taunt", "help"],
+  callsIn: ["chant", "look"],
+
   begin(room, game) {
     Object.assign(game, { phase: "ready", until: room.now + ofRoom(room, "readyMs"), endsAt: null, caught: [] });
     const it = room.guests.get(game.it);
@@ -244,10 +256,17 @@ export const daruma = {
   /** The can of 깡통차기 is not this game's: kicked about, it goes home as it always does. */
   moved: () => [],
 
-  /** A jump under the 술래's eyes is a move. Nothing else a guest does with their body is: a clap or a bow moves no feet. */
+  /** A jump under the 술래's eyes is a move, and so is a dash. Nothing else a guest does with their body is: a clap or a bow moves no feet. */
   did(room, game, play, guest) {
-    if (play !== "jump" || game.phase !== "look" || room.now < game.graceAt) return [];
-    return roleIn(game, guest.id) === "runner" ? seen(room, game, guest.id, "jump") : [];
+    if ((play !== "jump" && play !== "dash") || game.phase !== "look" || room.now < game.graceAt) return [];
+    return roleIn(game, guest.id) === "runner" ? seen(room, game, guest.id, play) : [];
+  },
+
+  /** Back to the gathering: nobody is caught, and nothing of a chant or a look is left. */
+  reset(room, game) {
+    const out = [...game.caught];
+    for (const kept of ["caught", "endsAt", "since", "turnAt", "rushAt", "pace", "graceAt", "marks"]) delete game[kept];
+    return out;
   },
 };
 
@@ -255,8 +274,8 @@ const turning = (game) => game.phase === "chant" || game.phase === "look";
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
 export const darumaKinds = {
-  /** だるまさんが転んだ: at the post. It opens the gathering, joins it, and starts it early for the guest who opened it. */
-  daruma: opening("daruma", daruma, { place: DARUMA.stand, metres: DARUMA.joinReach }),
+  /** だるまさんが転んだ: at the post. It opens the gathering, joins it, and starts it for its host. */
+  daruma: opening("daruma", { place: DARUMA.stand, metres: DARUMA.joinReach }),
   /**
    * The 술래's one key. In a chant it hurries it: what is left of the chant
    * comes out in `rushMs` and then they turn. In a look it ends it, and the
@@ -282,10 +301,9 @@ export const darumaKinds = {
       return [news(room, "rush", game.it, { until: game.until })];
     },
   },
-  /** 끊었다!: a runner who is not caught, at the post while the 술래 chants, wins the game for the runners. */
+  /** 끊었다!: a runner who is not caught and touches the 술래's back while they chant wins the game for the runners. The page says it by itself on contact. */
   daruma_touch: {
     who: "standing",
-    target: { place: () => DARUMA.stand, metres: DARUMA.touchReach },
     cooldownMs: 300,
     needs({ actor, cart }) {
       const game = darumaOf(cart);
@@ -294,6 +312,7 @@ export const darumaKinds = {
       if (role !== "runner") return role === "caught" ? "caught" : "notRunner";
       return game.phase === "chant" ? null : "looking";
     },
+    guard: (room, actor) => (apart(actor, DARUMA.stand) > ofRoom(room, "touchReach") + ofRoom(room, "slack") ? "far" : null),
     apply: (room, actor) => end(room, room.game, { winner: "runners", why: "touch", by: actor.id }),
   },
 };

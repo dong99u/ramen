@@ -39,6 +39,8 @@ const ASK = { yes: "받기", no: "거절" };
 
 /** Enter talks when the help box has no use for it; T always does. */
 const TALK_KEYS = ["Enter", "NumpadEnter", "KeyT"];
+/** 놀이터 놀이의 몸짓: the keys of the dash and of the first and second shout (hud.js `setMoves`). */
+const MOVE_KEYS = { KeyC: { of: "dash" }, Digit1: { of: "calls", n: 0 }, Digit2: { of: "calls", n: 1 } };
 /** Lines the live region reads out together at most. */
 const SPOKEN_MOST = 4;
 /** From this many letters on, the field shows how many of `lineLimits.length` are used. */
@@ -85,7 +87,10 @@ function readStored() {
  * told why), `onWheelOpened({ guest, via })` the wheel coming up,
  * `onAnswer(n, yes)` the answer to the request `n`, `onCalm(on)` the 장난 받지
  * 않기 switch on the guest's own wheel, `onUnfocus()` Escape letting go of a
- * guest picked by a tap, `onLeaveGame()` the 나가기 of the game's banner (X).
+ * guest picked by a tap, `onLeaveGame()` the 나가기 of the game's banner (X),
+ * `onHostGame(action)` its host's key (Z): "start" or "regather",
+ * `onDash()` the dash (C, or its round button) and `onCall(what)` a shout
+ * (1 and 2, or its button), `onGuide(kind)` the band's 놀이 방법 key (?).
  */
 export function createHud({
   onStart,
@@ -105,6 +110,10 @@ export function createHud({
   onCalm,
   onUnfocus,
   onLeaveGame,
+  onHostGame,
+  onDash,
+  onCall,
+  onGuide,
 }) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
@@ -331,10 +340,25 @@ export function createHud({
       onAction(action.id);
       return;
     }
-    // 놀이터 놀이: X is the banner's 나가기, unless the help box has an X of its own (a place in the line).
-    if (event.code === "KeyX" && !$("playground").hidden && !$("playground-leave").hidden) {
+    // 놀이터 놀이: X is the banner's 나가기, unless the help box has an X of its own (a place in the line), and Z its host's key.
+    const key = { KeyX: leaveKey, KeyZ: hostKey }[event.code];
+    if (key && !$("playground").hidden && !key.button.hidden) {
       event.preventDefault();
-      leaveGame();
+      key.press();
+      return;
+    }
+    // 놀이 방법: ? on a band that has the key opens the card of its game, and closes one that is open.
+    if (event.code === "Slash" && guideKind && !$("playground").hidden && !$("band-guide").hidden) {
+      event.preventDefault();
+      if ($("guide").hidden) onGuide(guideKind);
+      else showGuide(null);
+      return;
+    }
+    // 놀이터 놀이의 몸짓: C is the dash, 1 and 2 the shouts the guest has just now.
+    const move = MOVE_KEYS[event.code];
+    if (move && moves[move.of]?.[move.n ?? 0]) {
+      event.preventDefault();
+      pressMove(move);
       return;
     }
     if (!TALK_KEYS.includes(event.code) || (onButton && hint === "Enter")) return;
@@ -370,6 +394,8 @@ export function createHud({
     if (!open && $("line").contains(document.activeElement)) focusWorld();
   }
   game.addEventListener("pointerdown", (event) => {
+    // 놀이 방법: a press anywhere else puts the card away; the band's own keys and the thumbs' controls are pressed through it.
+    if (!$("guide").hidden && !event.target.closest("#guide, #playground, #stick, #jump, #help")) showGuide(null);
     if (!event.target.closest("#line, #log")) setChatOpen(false);
     if (!event.target.closest("#carts, #servers-open")) setCartsOpen(false);
     if (!event.target.closest("#log")) closeOffer();
@@ -377,6 +403,7 @@ export function createHud({
   window.addEventListener("keydown", (event) => {
     if (event.code !== "Escape" || event.isComposing || wheel.isOpen) return;
     if (!$("sheet").hidden) return closeSheet();
+    if (!$("guide").hidden) return showGuide(null);
     setChatOpen(false);
     setCartsOpen(false);
     closeOffer();
@@ -612,42 +639,201 @@ export function createHud({
     if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
     float($("ask"), model, "head");
   }
-  // A game that runs cannot be come back to: its 나가기 wants a second press within three seconds.
-  const LEAVE_SURE_MS = 3000;
-  let leaveAsks = false;
-  let leaveSure = 0;
-  const leaveLabel = (text) => {
-    const label = $("playground-leave").querySelector("span");
-    if (label.textContent !== text) label.textContent = text;
-  };
-  function leaveGame() {
-    if (leaveAsks && performance.now() > leaveSure) {
-      leaveSure = performance.now() + LEAVE_SURE_MS;
-      leaveLabel("한 번 더");
-      setTimeout(() => performance.now() >= leaveSure && leaveLabel("나가기"), LEAVE_SURE_MS + 20);
-      return;
-    }
-    leaveSure = 0;
-    leaveLabel("나가기");
-    onLeaveGame();
+  // What a key of a running game does cannot be taken back (나가기, 다시 모으기): it wants a second press within three seconds.
+  const SURE_MS = 3000;
+  /** A key of the band, { button, press, set }: `set(label, asks)` is what it says and whether it wants the second press, `press` a press of it, which does `done` once it is sure. */
+  function sureKey(id, done) {
+    const button = $(id);
+    const span = button.querySelector("span");
+    let label = "";
+    let asks = false;
+    let sure = 0;
+    const say = (text) => {
+      if (span.textContent !== text) span.textContent = text;
+    };
+    const press = () => {
+      if (asks && performance.now() > sure) {
+        sure = performance.now() + SURE_MS;
+        say("한 번 더");
+        setTimeout(() => performance.now() >= sure && say(label), SURE_MS + 20);
+        return;
+      }
+      sure = 0;
+      say(label);
+      done();
+    };
+    button.onclick = () => {
+      press();
+      focusWorld();
+    };
+    return {
+      button,
+      press,
+      set(text, wants) {
+        asks = wants;
+        if (text === label) return;
+        label = text;
+        sure = 0;
+        say(label);
+      },
+    };
   }
-  $("playground-leave").onclick = () => {
-    leaveGame();
+  /**
+   * 놀이터 놀이의 몸짓, as `setMoves` last had them: `dash` [{ ready }] or none, and `calls` [{ what, label, icon,
+   * ready }], `ready` 0..1 how far each has come back (1: it can be done).
+   */
+  let moves = { dash: [], calls: [] };
+  let movesKey = "";
+  function pressMove({ of, n = 0 }) {
+    const move = moves[of][n];
+    if (!move) return;
+    if (of === "dash") onDash();
+    else onCall(move.what);
+  }
+  $("dash").insertAdjacentHTML("afterbegin", icon("dash"));
+  // A thumb's press counts as it lands, not as it lifts: a dash is of the moment.
+  $("dash").addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    pressMove({ of: "dash" });
+  });
+  for (const n of [0, 1])
+    for (const id of [`call-${n}`, `band-call-${n}`])
+      $(id).onclick = () => {
+        pressMove({ of: "calls", n });
+        focusWorld();
+      };
+  /** 놀이 방법: the game whose card the band's key opens, and the role brief as it was last drawn. */
+  let guideKind = null;
+  let briefKey = "";
+  let briefShut = false;
+  let briefAt = 0;
+  /** How long after a role is dealt its brief comes up: the card of the role's reveal has the screen first (play/session.js `TONES.start`). */
+  const BRIEF_AFTER_MS = TONES.start.seconds * 1000 + 150;
+  $("band-guide").onclick = () => {
+    if ($("guide").hidden) onGuide(guideKind);
+    else showGuide(null);
     focusWorld();
   };
-  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost. */
-  function rosterChip({ name, side, badge, me, dim = false }) {
+  $("guide-close").onclick = $("guide-ok").onclick = () => showGuide(null);
+  $("brief-close").onclick = () => {
+    briefShut = true;
+    $("brief").hidden = true;
+    focusWorld();
+  };
+  /** Where the card of 놀이 방법 has room: under the band where the band is in its way, and on a phone over the stick and the jump button. */
+  function placeGuide() {
+    const frame = game.getBoundingClientRect();
+    const band = $("playground").hidden ? null : $("playground").getBoundingClientRect();
+    if (narrow.matches) {
+      const thumbs = ["stick", "jump"].map((id) => $(id)).filter((node) => !node.hidden).map((node) => node.getBoundingClientRect().top);
+      const side = $("side").hidden ? 0 : $("side").getBoundingClientRect().bottom;
+      game.style.setProperty("--guide-top", `${Math.round(Math.max(band ? band.bottom : 0, band ? 0 : side, 56) - frame.top + 8)}px`);
+      game.style.setProperty("--guide-bottom", `${Math.round(frame.bottom - Math.min(frame.bottom - 8, ...thumbs) + 8)}px`);
+      return;
+    }
+    const card = $("guide").getBoundingClientRect();
+    game.style.setProperty("--guide-top", `${band && band.right > card.left - 8 ? Math.round(band.bottom - frame.top + 8) : 60}px`);
+  }
+  /**
+   * 놀이 방법: the card of a game, { kind, name, native, intro, steps: [{ icon, title, text }], win: [line],
+   * controls: [{ key, does }], touch } (play/playground.js `guideCard`), or null to put it away. It is no modal:
+   * the guest walks on under it, and its host starts the game with it open. It closes with its buttons, Escape,
+   * ? and a press outside it.
+   */
+  function showGuide(card) {
+    const panel = $("guide");
+    if (!card) {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      game.classList.remove("guiding");
+      if (panel.contains(document.activeElement)) focusWorld();
+      return;
+    }
+    $("guide-title").textContent = card.name;
+    $("guide-intro").textContent = card.intro;
+    $("guide-steps").replaceChildren(
+      ...card.steps.map((step, n) => {
+        const item = document.createElement("li");
+        const glyph = document.createElement("span");
+        glyph.className = "guide-icon";
+        glyph.innerHTML = icon(step.icon) + `<em>${n + 1}</em>`;
+        const title = document.createElement("strong");
+        title.textContent = step.title;
+        const text = document.createElement("span");
+        text.className = "guide-text";
+        text.textContent = step.text;
+        item.append(glyph, title, text);
+        return item;
+      }),
+    );
+    $("guide-win").replaceChildren(
+      ...card.win.map((line) => {
+        const item = document.createElement("li");
+        item.textContent = line;
+        return item;
+      }),
+    );
+    $("guide-controls-title").textContent = card.touch ? "엄지로 하는 법" : "키보드로 하는 법";
+    $("guide-controls").replaceChildren(
+      ...card.controls.flatMap(({ key, does }) => {
+        const [term, what] = [document.createElement("dt"), document.createElement("dd")];
+        term.textContent = key;
+        what.textContent = does;
+        return [term, what];
+      }),
+    );
+    panel.dataset.kind = card.kind;
+    panel.hidden = false;
+    game.classList.add("guiding");
+    $("guide-body").scrollTop = 0;
+    placeGuide();
+  }
+  /** One role's brief written into the card at the side or the block behind shut eyes. */
+  function writeBrief(root, brief) {
+    const badge = root.querySelector(".brief-badge");
+    badge.textContent = brief.badge;
+    badge.style.setProperty("--side", SIDES[brief.side].colour);
+    badge.style.setProperty("--side-ink", SIDES[brief.side].ink);
+    root.querySelector(".brief-goal").textContent = brief.goal;
+    root.querySelector(".brief-watch").textContent = brief.watch;
+    root.querySelector(".brief-how").textContent = brief.how;
+  }
+  /** 내 역할: the brief of the band's model (play/guide.js `briefOf`), on the dark screen under the count or as the card at the side, a beat after the role was dealt; null puts it away. */
+  function drawBrief(model) {
+    const brief = model?.brief ?? null;
+    const key = brief ? JSON.stringify(brief) : "";
+    if (key !== briefKey) {
+      briefKey = key;
+      briefShut = false;
+      briefAt = performance.now() + BRIEF_AFTER_MS;
+      if (brief) for (const id of ["brief", "dark-brief"]) writeBrief($(id), brief);
+    }
+    const shown = Boolean(brief) && !briefShut && performance.now() >= briefAt;
+    $("dark-brief").hidden = !(shown && model.dark);
+    $("brief").hidden = !(shown && !model.dark);
+  }
+  const leaveKey = sureKey("playground-leave", () => onLeaveGame());
+  /** What the host's key says to the room when it is pressed: "start" or "regather". */
+  let hostAction = null;
+  const hostKey = sureKey("playground-host", () => onHostGame(hostAction));
+  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost, and `host` the guest whose game it is, who wears a crown. */
+  function rosterChip({ name, side, badge, me, dim = false, host = false }) {
     const { colour, ink, lead = false, struck = false } = SIDES[side];
     const chip = document.createElement("li");
     chip.className = ["chip", lead ? "lead" : "", struck ? "struck" : "", me ? "me" : "", dim ? "dim" : ""].filter(Boolean).join(" ");
     chip.style.setProperty("--side", colour);
     chip.style.setProperty("--side-ink", ink);
-    chip.title = badge ? `${name} · ${badge}` : name;
+    chip.title = [name, badge, host ? "연 손님" : null].filter(Boolean).join(" · ");
     const dot = document.createElement(lead ? "b" : "i");
     if (lead) dot.textContent = badge;
     const text = document.createElement("span");
     text.textContent = name;
     chip.append(dot, text);
+    if (host) {
+      const crown = document.createElement("em");
+      crown.textContent = "♛";
+      chip.append(crown);
+    }
     return chip;
   }
   let rosterKey = "";
@@ -660,6 +846,7 @@ export function createHud({
     if (model && narrow.matches) game.style.setProperty("--band-b", `${Math.round($("playground").getBoundingClientRect().bottom)}px`);
     else game.style.removeProperty("--band-b");
     if ($("toast").classList.contains("show")) placeToast();
+    if (!$("guide").hidden) placeGuide();
   }
   $("ask-yes").onclick = () => askN !== null && onAnswer(askN, true);
   $("ask-no").onclick = () => askN !== null && onAnswer(askN, false);
@@ -996,11 +1183,12 @@ export function createHud({
     },
     /**
      * 놀이터 놀이: the band of the game that is on (play/session.js `band`), { size, title, detail, step, hint, time,
-     * last, dark, leave, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
+     * last, dark, leave, host, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
      * in the alarm colour. `size` is how much of it there is: "full" for a guest who
      * plays, "watch" for one who stands by, "chip" for one elsewhere in the room. `step` is the one thing to do
      * next and `hint` how; `roster` [{ name, side, badge, me, dim }] is a chip a player. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
+     * `host` { action, label, ask } is the key of the guest whose game it is (play/session.js `hostKey`), beside 나가기; in the roster that guest's chip has `host`.
      * `count` is a second of the last of a gathering, big over the middle of the scene (`setCount`).
      */
     setGame(model) {
@@ -1011,14 +1199,25 @@ export function createHud({
       // What the rest of the screen does about it (style.css): the prompt's keys grow beside a band, and a phone's help box is put away while its guest plays and while a result is up.
       if ((game.dataset.band ?? "") !== (model?.size ?? "")) game.dataset.band = model?.size ?? "";
       game.classList.toggle("playing", Boolean(model?.leave || model?.result));
+      drawBrief(model);
+      guideKind = model?.guide?.kind ?? null;
+      $("band-guide").hidden = !model?.guide;
       if (!model) return settleBand(null);
+      if (model.guide && $("band-guide").querySelector("span").textContent !== model.guide.label) $("band-guide").querySelector("span").textContent = model.guide.label;
+      $("playground").classList.toggle("teaching", Boolean(model.first));
       $("playground").dataset.size = model.size;
       // Behind shut eyes the count is the whole screen: the banner would say it twice, and keeps only its 나가기.
       $("playground").classList.toggle("blind", Boolean(model.dark));
       // Words behind shut eyes (a chant) are set smaller than a count.
       $("dark").classList.toggle("words", Boolean(model.dark?.words));
       $("playground-leave").hidden = !model.leave;
-      leaveAsks = model.leave === "ask";
+      leaveKey.set("나가기", model.leave === "ask");
+      hostKey.button.hidden = !model.host;
+      hostAction = model.host?.action ?? null;
+      if (model.host) {
+        hostKey.set(model.host.label, model.host.ask);
+        hostKey.button.classList.toggle("ask", model.host.ask);
+      }
       $("playground").classList.toggle("result", Boolean(model.result));
       $("playground").classList.toggle("last", Boolean(model.last));
       const texts = {
@@ -1026,6 +1225,7 @@ export function createHud({
         "playground-detail": model.detail,
         "playground-step": model.step ?? "",
         "playground-hint": model.hint ?? "",
+        "playground-first": model.first?.line ?? "",
         "playground-time": model.time ?? "",
         "dark-count": model.dark?.count ?? "",
         "dark-line": model.dark?.line ?? "",
@@ -1037,6 +1237,48 @@ export function createHud({
         $("playground-roster").replaceChildren(...model.roster.map(rosterChip));
       }
       settleBand(model);
+    },
+    /**
+     * 놀이터 놀이의 몸짓: the dash and the shouts of the guest right now, { dash: { ready } | null, calls: [{ what,
+     * label, icon, ready }] }, `ready` 0..1 how far each has come back from its last use. The dash is a round
+     * button whose rim fills as it comes back (over the jump button on a phone, in the corner with its key C with
+     * a mouse); a shout is a button with its word (over the dash on a phone, a key of the band, 1 and 2, with a
+     * mouse). One that is not ready is dimmed and still pressed: the room says how long.
+     */
+    setMoves({ dash = null, calls = [] } = {}) {
+      moves = { dash: dash ? [dash] : [], calls };
+      $("moves").hidden = !dash && !calls.length;
+      $("dash").hidden = !dash;
+      if (dash) {
+        $("dash").style.setProperty("--ready", String(Math.round(dash.ready * 100) / 100));
+        $("dash").classList.toggle("ready", dash.ready >= 1);
+      }
+      const key = JSON.stringify(calls.map(({ what, label, icon: glyph }) => [what, label, glyph]));
+      for (const n of [0, 1]) {
+        const call = calls[n] ?? null;
+        for (const id of [`call-${n}`, `band-call-${n}`]) {
+          const button = $(id);
+          button.hidden = !call;
+          if (!call) continue;
+          button.classList.toggle("wait", call.ready < 1);
+          if (key === movesKey) continue;
+          button.querySelector("span").innerHTML = icon(call.icon) + `<b></b>`;
+          button.querySelector("b").textContent = call.label;
+          button.setAttribute("aria-label", call.label);
+        }
+      }
+      movesKey = key;
+    },
+    showGuide,
+    /** Whether the card of 놀이 방법 is open, and of which game. */
+    get guide() {
+      return $("guide").hidden ? null : $("guide").dataset.kind;
+    },
+    /** The dash was done: its button gives for a moment. */
+    dashed() {
+      const button = $("dash");
+      button.classList.add("go");
+      setTimeout(() => button.classList.remove("go"), 160);
     },
     /** One white blink of the whole screen. A guest who asked for less motion gets none. */
     flash() {

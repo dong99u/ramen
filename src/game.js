@@ -3,6 +3,7 @@ import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
+import { CALLS, paceIn, playing } from "../shared/game.js";
 import { KANKERI } from "../shared/kankeri.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { placeAt } from "../shared/street.js";
@@ -38,7 +39,8 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
+import { LEARNT_STORE, learn, readLearnt } from "./play/guide.js";
+import { aimOf, aimsOf, banner as gameBanner, chantOf, contactsOf, guideCard, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -122,6 +124,12 @@ const PICK_FAR = 16;
 const ASK_OVER = 0.42;
 /** 놀이터 놀이: how long the band of a player says why their feet stopped at the edge of the game's ground, in ms after they last walked into it. */
 const FENCED_MS = 2500;
+/** 놀이 방법: how long the band says a guest was just let out, how long a line said for the first time stays up, and how long one has to have been up to count as read (page ms). */
+const FREED_MS = 4000;
+const FIRST_MS = 6500;
+const FIRST_READ_MS = 2000;
+/** 놀이터 놀이: the knock the camera of a guest takes when their body meets another (camera/director.js `knock`): metres and seconds, and of the one that ends a game. */
+const HIT_KNOCK = { size: 0.07, seconds: 0.26, big: 0.13, long: 0.42 };
 /** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
 const MARK_GRACE = 0.12;
 /** Metres as centimetres to a millimetre, for what the browser test reads. */
@@ -249,6 +257,39 @@ export function createGame({
   const offMap = new Set();
   const events = [];
   const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
+  /**
+   * 몸으로 하는 판정, as this page keeps it: `touched` { [contact]: the page ms until which it is not said again },
+   * `inside` the things it was within reach of last frame that have to be run into (play/session.js `touching`),
+   * `aims` what the last frame's look came to (play/playground.js `aimsOf`), and whether the feet were in the
+   * air last frame and when they came down (page ms).
+   */
+  const body = { touched: {}, inside: {}, aims: [], airborne: false, landedAt: -Infinity };
+  /**
+   * 놀이 방법 (play/guide.js): what this guest has read, as the browser keeps it (the cards that came up by
+   * themselves, the lines said once), and the line the band is saying for the first time now: its key and the
+   * page ms since which. `freedUntil` is the page ms until which the guest reads that they were just let out.
+   */
+  let learnt = null;
+  const known = () => (learnt ??= readLearnt(storage()?.getItem(LEARNT_STORE) ?? null));
+  const teaching = { key: null, since: 0, freedUntil: 0 };
+  function remember(what) {
+    const next = learn(known(), what);
+    if (next.cards === learnt.cards && next.firsts === learnt.firsts) return;
+    learnt = next;
+    try {
+      storage()?.setItem(LEARNT_STORE, JSON.stringify(learnt));
+    } catch {}
+  }
+  /** 놀이 방법: opens the card of game `kind`, for this room's rules and the device in hand. A card that was opened is one that was read: it does not come up by itself again. */
+  function openGuide(kind) {
+    const card = guideCard(kind, { rules: client?.rules ?? null, touch: matchMedia("(pointer: coarse)").matches });
+    if (!card) return false;
+    hud.showGuide({ ...card, touch: matchMedia("(pointer: coarse)").matches });
+    remember({ card: kind });
+    return true;
+  }
+  /** 외침: the server ms from which this guest may shout each again (shared/game.js `CALLS`), as this page counts it and the room corrects it. */
+  const called = {};
   /**
    * 단골 도장 (src/regular.js): this browser's record, and what it remembered
    * when the visit began (`memory`: visits with this one counted and the dish
@@ -685,6 +726,8 @@ export function createGame({
   }
 
   function act(id, payload) {
+    // 놀이 방법 at a game's place, before a guest is in it (the help box's key).
+    if (String(id).startsWith("guide:")) return openGuide(String(id).slice(6));
     const mine = me();
     if (!client || !mine) return false;
     local.peek = null;
@@ -833,8 +876,37 @@ export function createGame({
     press: (thing) => litter.press(thing),
     flash: (mark, side) => gamemarks.flash(mark, side),
     sound: sting,
+    // The hit-stop is on the bodies; the camera of a guest who is one of them takes the knock.
+    knock: (ids, big) => ids.includes(client?.id) && director.knock(big ? HIT_KNOCK.big : HIT_KNOCK.size, big ? HIT_KNOCK.long : HIT_KNOCK.seconds),
     still: reducedMotion,
   });
+
+  /**
+   * 놀이터 놀이: what this guest's body and eyes do in the game by themselves, once a frame. No key does a
+   * game's acts: the page says a contact the moment its guest touches (play/playground.js `contactsOf`), and
+   * whom they look at and the call that comes of holding it (`aimsOf`). The room judges each as it judges a
+   * key (shared/game.js `TOUCH`), and what it turns down is nobody's news.
+   */
+  function bodyPlays(mine) {
+    const clock = performance.now();
+    if (!loco.pose.airborne && body.airborne) body.landedAt = clock;
+    body.airborne = loco.pose.airborne;
+    const game = snapshot?.game ?? null;
+    if (!playing(game, mine.id)) {
+      body.aims = [];
+      body.inside = {};
+      return;
+    }
+    const view = { ...playView(), clock, touched: body.touched, inside: body.inside, feet: { airborne: body.airborne, landedMs: clock - body.landedAt } };
+    const contact = contactsOf(game, view);
+    body.inside = contact.inside;
+    for (const { kind, key, restMs, target, pick } of contact.sends) {
+      body.touched[key] = clock + restMs;
+      client.play(kind, target || pick !== undefined ? { target, pick } : undefined);
+    }
+    body.aims = aimsOf(game, body.aims, view, { yaw: loco.pose.yaw, cameraYaw: director.heading }, clock);
+    for (const { sends } of body.aims) for (const { kind, target } of sends) client.play(kind, target ? { target } : undefined);
+  }
 
   /**
    * The thing of the alley under the tap (`raycaster` is set), out of the
@@ -1089,6 +1161,37 @@ export function createGame({
     },
   });
 
+  /**
+   * 대시 (shared/game.js `PACE`): C, or the round button over the jump button. This guest's own body goes at once,
+   * the way their hand or their feet were heading, and the room is told: it judges how often, and believes only
+   * a dash it took. For a player the game lets run about (not one it holds at a post or in its box).
+   */
+  function dash() {
+    const mine = me();
+    if (!client || !mine || local.gameHold !== "ground" || gamefx.carries(mine.id) || kinds.dash.available(playView())) return false;
+    const { runSpeed, dashMs, dashTimes, dashRestMs } = paceIn(client.rules);
+    const intent = controls.move();
+    const [sin, cos] = [Math.sin(director.heading), Math.cos(director.heading)];
+    const yaw = Math.hypot(intent.x, intent.z) > 0.05 ? Math.atan2(-intent.x * cos + intent.z * sin, intent.x * sin + intent.z * cos) : loco.pose.yaw;
+    loco.dash(yaw, runSpeed * dashTimes, dashMs / 1000);
+    client.play("dash");
+    play.cooling.dash = serverNow() + dashRestMs;
+    gamefx.play([{ fx: "streak", ids: [mine.id], seconds: dashMs / 1000 }]);
+    sting("dash");
+    hud.dashed();
+    return true;
+  }
+
+  /** 외침 (shared/game.js `CALLS`): 1 and 2, or its button. The room judges whose it is and how often, and tells everyone of one it takes. */
+  function call(what) {
+    if (!client || !Object.hasOwn(CALLS, what)) return false;
+    const wait = (called[what] ?? 0) - serverNow();
+    if (wait > 0) return false;
+    if (!client.callGame(what)) return hud.toast(REFUSAL.connecting), false;
+    called[what] = serverNow() + CALLS[what].restMs;
+    return true;
+  }
+
   /** 점프: whether a press now makes the guest's own body jump (play/jump.js `available`, the check the room runs). */
   function mayJump() {
     return Boolean(client) && kinds.jump.available(playView()) === null;
@@ -1277,6 +1380,13 @@ export function createGame({
       },
       react(id, clip, { wait = 0 } = {}) {
         actors.get(id)?.perform(clip, { wait });
+      },
+      /** 대시 of another guest: the streak behind them. The page's own guest dashed already. */
+      dashed(id) {
+        if (id === client.id || document.hidden) return;
+        gamefx.play([{ fx: "streak", ids: [id], seconds: paceIn(client.rules).dashMs / 1000 }]);
+        const at = actors.get(id)?.rig.object.position;
+        if (at) sting("dash", [at.x, 1, at.z], id);
       },
       /** 점프 of another guest, on its arc from `at` on the room's clock. The page's own guest jumped already. */
       leap(id, arc) {
@@ -1611,6 +1721,12 @@ export function createGame({
     // The room stood this guest somewhere (on the start line, back on the park's ground): their own page stands them there too.
     const stood = placedBy(event, client.id, loco.pose);
     if (stood) loco.place(stood);
+    // 놀이 방법: the first time this guest opens or joins a game its card comes up by itself: the gathering waits for its host, so there is time to read.
+    if ((event.what === "gather" || event.what === "join") && event.id === client.id && !known().cards.includes(event.game)) openGuide(event.game);
+    // The round begins: the card is put away, so nothing but the game is on the screen. The band's key opens it again.
+    if (event.what === "start") hud.showGuide(null);
+    // Let out of the game's box: the band says so for a moment (and, the first time, what to do about it).
+    if (event.freed?.includes(client.id)) teaching.freedUntil = performance.now() + FREED_MS;
     if (!news) return;
     if (news.toast) hud.toast(news.line);
     if (news.line) hud.announce(news.line);
@@ -1638,6 +1754,8 @@ export function createGame({
     }
     if (event.kind === "asked" && mine) local.asked = { why: event.why, until: event.until };
     if (["played", "requested", "declined"].includes(event.kind)) onPlayEvent(event);
+    // 외침: the room knows how long this guest waits for the same shout.
+    if (event.kind === "refused" && event.action === "game" && mine && event.call && event.wait > 0) called[event.call] = event.t + event.wait;
     if (event.kind === "refused" && event.action === "play" && mine) {
       // The room knows how long the kind is closed to this guest: the button dims until then.
       // A guest who is left alone for a while (`rest`) says nothing about the others: the kind stays open.
@@ -1649,6 +1767,16 @@ export function createGame({
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
+    // 몸으로 하는 판정: a touch or a look the room did not take was said by the page, not pressed by the guest. Nothing is read out;
+    // a touch that fell short is a puff of dust, and a look starts over.
+    if (event.kind === "refused" && event.action === "play" && kinds[event.play]?.offer === "touch") {
+      if (!mine) return;
+      if (event.reason === "far" && !document.hidden) gamefx.play([{ fx: "puff", at: { x: loco.pose.x, z: loco.pose.z } }]);
+      else if (event.reason !== "tooSoon") body.aims = [];
+      return;
+    }
+    // 외침: a shout the room did not take is nothing to read: its button already shows how long it rests.
+    if (event.kind === "refused" && event.action === "game") return;
     demae.onEvent(event);
     if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
@@ -2002,6 +2130,7 @@ export function createGame({
           running: loco.pose.running,
           floor: loco.pose.floor,
         });
+      if (client) bodyPlays(mine);
     }
     // 빈 캔: the cans another guest kicks keep rolling while this one sits.
     litter.update(mine && !seated ? loco.pose : null, client);
@@ -2052,7 +2181,8 @@ export function createGame({
       const attended = snapshot?.owner?.guestId === guest.id || owner.view.talkingTo === guest.id;
       if (SEATED(guest) && attended && owner.cuedAt !== guest.id)
         lookTarget = owner.rig.bones.Head.getWorldPosition(scratch);
-      actor.sync(guest, pose, dt, t, {
+      // A body a contact stops dead (the hit-stop) is not moved on this frame: this page's clock alone, never the room's.
+      actor.sync(guest, pose, staged?.body.freeze ? 0 : dt, t, {
         now: drawnAt,
         cover: world.coverAt(position.x, position.z),
         firstPerson: own && firstPerson,
@@ -2075,6 +2205,9 @@ export function createGame({
       else offMap.delete(guest.id);
       actor.rig.object.visible = !unread;
     }
+    // 놀이터 놀이: the ring round a guest someone keeps their eyes on: this guest's own look by this page's clock, anyone else's as the room tells it.
+    const eyes = body.aims.find((one) => one.aim);
+    gamefx.aim(eyes ? { id: eyes.aim.id, fill: eyes.fill } : aimOf(snapshot?.game ?? null, serverNow(), client?.rules ?? null));
     // 놀이터 놀이: a chant is said a syllable at a time over the head of the guest who chants.
     const chant = chantOf(snapshot?.game ?? null, serverNow());
     if (chant && chant.n !== local.chantN && !hidden.has(chant.id) && !document.hidden) {
@@ -2292,8 +2425,35 @@ export function createGame({
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
       hud.setTools([...offers("tool", view), ...(rally ? [rally.tool()] : [])]);
-      const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch, fenced: performance.now() < (local.fencedUntil ?? 0) });
+      const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, {
+        now: serverNow(),
+        names,
+        where: whereInGame(),
+        touch,
+        fenced: performance.now() < (local.fencedUntil ?? 0),
+        // 놀이 방법: the numbers a guide says are this room's, and a line a guest has read is not said again (the one being said stays up).
+        rules: client?.rules ?? null,
+        learnt: teaching.key ? { ...known(), firsts: known().firsts.filter((key) => key !== teaching.key) } : known(),
+        freed: performance.now() < teaching.freedUntil,
+        dash: Boolean(mine) && !seated && local.gameHold === "ground" && (play.cooling.dash ?? 0) <= serverNow(),
+      });
+      // A line said for the first time is read once it has been up long enough (`FIRST_MS`), or was up a while when its moment passed.
+      const first = band?.first?.key ?? null;
+      const said = performance.now() - teaching.since;
+      if (first !== teaching.key) {
+        if (teaching.key && said >= FIRST_READ_MS) remember({ first: teaching.key });
+        Object.assign(teaching, { key: first, since: performance.now() });
+      } else if (first && said >= FIRST_MS) {
+        remember({ first });
+        teaching.key = null;
+      }
       hud.setGame(band);
+      // 놀이터 놀이의 몸짓: the dash of a player the game lets run about, and the shouts of the band, each with how far it has come back.
+      const back = (until, restMs) => Math.max(0, Math.min(1, 1 - (until - serverNow()) / restMs));
+      hud.setMoves({
+        dash: mine && !seated && local.gameHold === "ground" ? { ready: back(play.cooling.dash ?? 0, paceIn(client?.rules).dashRestMs) } : null,
+        calls: (band?.calls ?? []).map((one) => ({ ...one, ready: back(called[one.what] ?? 0, CALLS[one.what].restMs) })),
+      });
       // 놀이터 놀이: each of the last seconds of a gathering, and of a round, is ticked off for those who read its band.
       const tick = band?.tick ?? null;
       if (tick && tick !== local.gameTick) sting("tick");
@@ -2313,6 +2473,8 @@ export function createGame({
       // 놀이터 놀이: a guest who plays reads the game on its band alone, so the box says nothing of a key of it.
       const placeText = !band?.leave && focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
       const own = mine && !seated ? helpOffers(view) : null;
+      // 놀이 방법: at a game's place, a guest who is not in it has the key to its card in the help box.
+      const lesson = !band?.leave && focused?.type === "place" && focused.spot.guide ? [{ act: `guide:${focused.spot.guide}`, label: "놀이 방법" }] : [];
       hud.setHelp(
         helpWith(actionBar({
           me: mine,
@@ -2336,7 +2498,7 @@ export function createGame({
           queueAhead: ahead,
           ownerStage: mine && snapshot?.owner.guestId === mine.id ? owner.view.stage : null,
           reviewed: festival.reviewed,
-        }), own ? { offers: own.offers, text: own.text ?? placeText } : {}),
+        }), own ? { offers: [...lesson, ...own.offers], text: own.text ?? placeText } : {}),
       );
       festival.update();
       // 점프 is not for a guest who keeps a place in the line or sits on the bench.
@@ -2434,6 +2596,20 @@ export function createGame({
     leaveGame() {
       if (!client?.leaveGame()) hud.toast(REFUSAL.connecting);
     },
+    /** 놀이터 놀이: the host's key on the game's banner, "start" or "regather". The room tells everyone what came of it. */
+    hostGame(action) {
+      if (!(action === "start" ? client?.startGame() : client?.regatherGame())) hud.toast(REFUSAL.connecting);
+    },
+    /** 놀이 방법: opens the card of a game, by its kind. */
+    openGuide,
+    /** 놀이 방법: what this guest has read, for the browser test. */
+    get learnt() {
+      return known();
+    },
+    /** 놀이터 놀이: the dash, C or its button. */
+    dash,
+    /** 놀이터 놀이: a shout, 1 and 2 or its button. */
+    call,
     /** E, or a press on the prompt: does what the prompt over the thing in focus offers. */
     use: useFocus,
     /** The wheel to open: of the guest in focus, or the guest's own with `self` (hud.js `openWheel`). */
