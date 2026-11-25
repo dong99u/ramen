@@ -24,7 +24,8 @@ const out = (n) => [14, 45 + n * 1.5];
 
 /** The park with guests standing where `spots` says, { id: [x, z] }, and what their pages send. */
 function park(spots = {}, rules = {}) {
-  const room = createRoom({ code: "park", rules });
+  // These rounds put guests where a rule wants them, in one step: the room's belief of how fast a player runs (shared/game.js `paced`) has its own tests in tests/playground.test.js.
+  const room = createRoom({ code: "park", rules: { gameRunSpeed: 1e6, ...rules } });
   const log = [];
   let now = 60_000;
   const feed = (input, wait = 0) => {

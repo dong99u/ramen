@@ -172,12 +172,12 @@ export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
     chant: {
       it: ["눈을 감고 외치는 중", now >= game.turnAt && !game.rushAt ? press("돌아보기") : "조금 있으면 돌아볼 수 있어요."],
       runner: ["지금이에요! 술래에게 달려가요.", "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 술래의 등에 닿으면 같이 이겨요."],
+      caught: ["잡혔어요 · 기둥 옆에서 응원해요.", "살려 줘로 친구를 불러요. 친구가 술래의 등에 닿으면 같이 이겨요."],
     },
     look: {
       it: ["움직이는 친구는 잡혀요.", now >= game.turnAt ? press("다시 외치기") : "잠깐 지켜봐요."],
       runner: ["멈춰요!", "술래가 보는 동안 걷거나 뛰면 잡혀요. 박수나 인사는 괜찮아요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 술래의 등에 닿으면 같이 이겨요."],
+      caught: ["잡혔어요 · 기둥 옆에서 응원해요.", "살려 줘로 친구를 불러요. 친구가 술래의 등에 닿으면 같이 이겨요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -318,6 +318,9 @@ const STAGES = {
   moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
   over: (event) => [...(event.winner === "runners" ? [{ fx: "hit", ids: [event.by, event.it], side: "run", big: true }, { fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
 };
+
+/** What the game's shouts are about (play/session.js `callNews`): the box of the caught and its mark on the ground. */
+export const CALLING = { box: BOX, mark: "box" };
 
 /** The game's chalk (play/session.js `marksIn`): the start line, the ground round the post a runner has to reach, and the box of the caught. */
 const PLACES = [

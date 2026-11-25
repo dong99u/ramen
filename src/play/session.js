@@ -33,7 +33,7 @@
 // chalk gathers and ends alike.
 //
 // Nothing here keeps state.
-import { GAME, apart, itsOf, keepIn, running } from "../../shared/game.js";
+import { CALLS, GAME, apart, itsOf, keepIn, running } from "../../shared/game.js";
 import { allowed } from "./emote.js";
 import { named } from "./words.js";
 
@@ -83,7 +83,7 @@ export function markIn(roles, game, role, won = false) {
 export const SIZES = Object.freeze({ play: "full", near: "watch", far: "chip" });
 
 /** A band as the HUD draws it (hud.js `setGame`): `parts` over a band that says nothing. */
-export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, last: false, tick: null, count: null, dark: null, leave: false, host: null, roster: [], ...parts });
+export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, last: false, tick: null, count: null, dark: null, leave: false, host: null, calls: [], roster: [], ...parts });
 
 /** The seconds a game's clock has left when it turns to the alarm colour and each one is ticked off. */
 const LAST = 10;
@@ -341,6 +341,77 @@ export function aimStep(row, aim, view, look, clock) {
   return { aim: { ...aim, called: true }, sends: [{ kind: row.kind, target: target.id }], fill };
 }
 
+/**
+ * 외침 (shared/game.js `CALLS`), as a guest reads and hears each: `label`
+ * is the word on its button, `shout` what goes up over the head of the
+ * guest who shouts it, `icon` a key of src/icons.js and `sound` a stinger
+ * of audio/stingers.js. A game may have a word of its own for one (its
+ * `CALLING.words`: a hider's 여기야!).
+ */
+export const CALL_WORDS = Object.freeze({
+  taunt: { label: "메롱", shout: "메롱!", icon: "taunt", sound: "taunt" },
+  help: { label: "살려 줘", shout: "살려 줘!", icon: "help", sound: "help" },
+  spot: { label: "저기 있어", shout: "저기 있어!", icon: "spot", sound: "spot" },
+  cheer: { label: "응원", shout: "와아!", icon: "clap", sound: "cheer" },
+});
+
+/** A shout's words in a game: the game's own over the table's. */
+const callWords = (what, calling) => ({ ...CALL_WORDS[what], ...calling?.words?.[what] });
+
+/**
+ * The shouts guest `id` has right now, as buttons: [{ what, label, icon }],
+ * one or two, by their part in the game (not a menu: a caught guest's are
+ * not a runner's). `rules` are the game's rules (shared: `sideOf`, `calls`,
+ * `callsIn`), `where` where the guest is (play/playground.js `whereOf`) and
+ * `calling` the game's `CALLING`. A guest who stands by a game that runs
+ * has 응원; a 술래 has none, and nobody has any while the 술래 count.
+ */
+export function shoutsOf(rules, game, id, where, calling = null) {
+  if (!game || !rules || !running(game)) return [];
+  const button = (what) => ({ what, label: callWords(what, calling).label, icon: callWords(what, calling).icon });
+  if (where === "near") return [button("cheer")];
+  if (where !== "play" || !rules.callsIn.includes(game.phase)) return [];
+  const side = rules.sideOf(game, id);
+  return rules.calls.filter((what) => CALLS[what].who === side).map(button);
+}
+
+/** A band with the shouts of the guest who reads it (`shoutsOf`), as `calls`. A chip has none. */
+export const shoutBand = (model, shouts) => (model && model.size !== "chip" && shouts.length ? { ...model, calls: shouts } : model);
+
+/**
+ * What a guest reads and sees of a shout (a `call` event of the room), the
+ * same in every game: { line, toast, shout, moment, stage } (`news`), or
+ * null for a guest elsewhere in the room. The word goes up over the head of
+ * the guest who shouts and is read out, never toasted. What the world does
+ * about it depends on who reads it (`rules.sideOf` of `how.myId`):
+ *
+ *   taunt  the guest waves; the 술래 get a mark over where it came from for as long as it shows, through cover
+ *   help   the box beats; the caught guest's free friends get a mark over it
+ *   spot   the caught guest's side (the free, and the others in the box) get an arrow over the 술래 it names
+ *   cheer  the guest claps, and is heard from where they stand
+ *
+ * `calling` is the game's `CALLING`: { box: { x, z } the middle of the box
+ * its caught wait in, mark: the name of that box's mark on the ground,
+ * words? }.
+ */
+export function callNews(event, how, rules, calling) {
+  const { myId, names, game = null, where = null } = how;
+  const playing = Boolean(game?.players.includes(myId));
+  if (!playing && where !== "near") return null;
+  const words = callWords(event.call, calling);
+  const mine = rules?.sideOf(game, myId) ?? null;
+  const seconds = Math.max(0.5, (event.until - event.t) / 1000);
+  const sound = { fx: "sound", name: words.sound, at: event.at, by: event.id };
+  const stages = {
+    taunt: () => [{ fx: "wave", ids: [event.id] }, ...(mine === "it" ? [{ fx: "mark", at: event.at, side: "alert", seconds, ring: true }] : [])],
+    help: () => [{ fx: "flash", mark: calling.mark, side: "alert" }, ...(mine === "run" ? [{ fx: "mark", at: calling.box, side: "alert", seconds, ring: true }] : [])],
+    spot: () => (event.mark && (mine === "run" || mine === "out") ? [{ fx: "mark", id: event.mark, at: event.markAt, side: "it", seconds }] : []),
+    cheer: () => [{ fx: "clap", ids: [event.id] }],
+  };
+  const who = names.get(event.id) ?? "손님";
+  return news({ line: event.id === myId ? null : `${who}: ${words.shout}`, toast: false, shout: { id: event.id, text: words.shout } }, null, [sound, ...(stages[event.call]?.() ?? [])]);
+}
+
 /** The seconds of the beat before a game begins that its players read big over the middle of the screen. */
 const COUNT_FROM = 3;
 /** The seconds before a gathering nobody starts is called off from which its band says so. */
@@ -469,13 +540,21 @@ export function momentOf(table, event, how, { words = {}, ...cast } = {}) {
  *                                guest `id` came down on `at` { x, z } out of the air: a stomp with twice the ring and the
  *                                stars, the thing squashed flat and the body stopped dead where it landed
  *   { fx: "puff", at }           dust at `at` { x, z }: a touch that missed by a little
+ *   { fx: "streak", ids, seconds }
+ *                                each guest leaves a streak behind them for `seconds`: a dash
+ *   { fx: "wave", ids }          each guest waves; { fx: "clap", ids } each guest claps
+ *   { fx: "mark", at, id, side, seconds, ring }
+ *                                a pointer hangs over `at` { x, z }, or over guest `id` wherever they go, for
+ *                                `seconds`, drawn through whatever stands in the way; `ring` beats a ring
+ *                                on the ground under it
+ *   { fx: "sound", name, at, by } the stinger `name` (audio/stingers.js) from `at` { x, z }, the listener's own when it is `by` them
  *
  * Any of them may say `wait`, the seconds it holds off: what follows a
  * catch (the winners' cheer, the caught let out of the box) waits for the
  * catch to land. An effect on a guest the reader is not to see
  * (`hidesFrom`) is not played for that guest.
  */
-export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse", "cheer", "flash", "hit", "slam", "puff"]);
+export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse", "cheer", "flash", "hit", "slam", "puff", "streak", "wave", "clap", "mark", "sound"]);
 
 /** Seconds the end of a game waits for what ended it (a stamp on the can, a body on its way to the box) before its own stage. */
 const AFTER_THE_LAST = 1.05;

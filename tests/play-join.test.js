@@ -125,7 +125,7 @@ const notSeated = { of: "them", need: "seated" };
 test("한 표, 한 목록: 놀이 표는 첫 회차, 국자와 장난, 골목의 차례이고, 방이 받는 종류는 인사에 한 번 실린다", () => {
   const sent = sendable(plays);
   assert.deepEqual(sent.slice(0, firstPlayKinds.length), firstPlayKinds, "첫 회차의 다섯이 맨 앞이다");
-  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_aim", "kankeri_drop", "kankeri_find", "kankeri_step", "daruma", "daruma_turn", "daruma_touch", "keidoro", "keidoro_catch", "keidoro_free", "goshuin", "demae", "demae_done", "demae_quit", "demae_bump"]);
+  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "dash", "kankeri", "kankeri_aim", "kankeri_drop", "kankeri_find", "kankeri_step", "daruma", "daruma_turn", "daruma_touch", "keidoro", "keidoro_catch", "keidoro_free", "goshuin", "demae", "demae_done", "demae_quit", "demae_bump"]);
   assert.deepEqual(
     Object.keys(plays).filter((kind) => plays[kind].auto),
     ["rap", "scold", "can_cold", "takoyaki_ready", "demae_watch"],
@@ -137,9 +137,9 @@ test("한 표, 한 목록: 놀이 표는 첫 회차, 국자와 장난, 골목의
   assert.deepEqual(welcome.plays, sent, "방의 표에서 나온 목록이 `plays`에 실린다");
   assert.equal("kinds" in welcome.rules, false, "규칙 안에 같은 목록을 한 번 더 싣지 않는다");
   assert.deepEqual(
-    Object.keys(publicRules(defaultRules)).filter((name) => !name.startsWith("demae")).slice(-11),
-    ["rapLeadMs", "tellMs", "canMs", "catMs", "cat", "goldfishRestMs", "keidoroReach", "keidoroFreeReach", "kankeriStepReach", "kankeriAimMs", "darumaTouchReach"],
-    "화면이 읽는 규칙은 국자의 둘 다음에 골목의 셋, 그다음에 금붕어 판 사이의 쉬는 시간, 케이도로의 닿는 거리 둘, 그리고 몸으로 하는 판정의 셋. 그 뒤로는 배달의 규칙이다",
+    Object.keys(publicRules(defaultRules)).filter((name) => !name.startsWith("demae")).slice(-15),
+    ["rapLeadMs", "tellMs", "canMs", "catMs", "cat", "goldfishRestMs", "keidoroReach", "keidoroFreeReach", "kankeriStepReach", "kankeriAimMs", "darumaTouchReach", "gameRunSpeed", "dashMs", "dashTimes", "dashRestMs"],
+    "화면이 읽는 규칙은 국자의 둘 다음에 골목의 셋, 그다음에 금붕어 판 사이의 쉬는 시간, 케이도로의 닿는 거리 둘, 몸으로 하는 판정의 셋, 그리고 달리기와 대시의 넷. 그 뒤로는 배달의 규칙이다",
   );
   const small = createRoom({ code: "join", plays: { clap: plays.clap, can_cold: plays.can_cold } });
   assert.deepEqual(sendable(small.plays), ["clap"], "목록은 그 방의 표에서 나온다");

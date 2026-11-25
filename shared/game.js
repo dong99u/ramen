@@ -49,8 +49,19 @@
  * (`TOUCH`, `apart`), standing
  * the players on that ground as it begins (`standOn`), the places of a box the caught
  * stand at (`spotIn`), a value the room's rules may change (`ruleOf`), and
- * the key that opens, joins and starts a gathering (`opening`).
+ * the key that opens, joins and starts a gathering (`opening`), how fast the
+ * room believes a player moves and the dash that is faster for a moment
+ * (`PACE`, `paced`, `gameKinds`), and what a guest shouts across the field
+ * (`CALLS`, `call`).
+ *
+ * A game's rules say two more things for those: `sideOf(game, id)`, whose
+ * side a guest is on in a game that runs ("it": a 술래; "run": free and
+ * running, hiding or fleeing; "out": caught; null: not in it), and which
+ * shouts it has and when (`calls`, `callsIn`). `ground` is the box of the
+ * park the game is played on.
  */
+import contract from "./contract.json" with { type: "json" };
+
 export const GAME = Object.freeze({
   /** How long a gathering waits with nobody joining or leaving before it is called off: the room's `gatherIdleMs`, or this. */
   idleMs: 120000,
@@ -75,6 +86,171 @@ export const TOUCH = Object.freeze({ reach: 0.9, slack: 0.8 });
 
 /** Metres between two places { x, z }. */
 export const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * 빠르기와 대시. A player of a game that runs is believed only as fast as a guest can go. The room keeps, for
+ * each, the metres they may still have moved: it fills at the run's speed and `over` (clocks drift, and a pose
+ * is a moment old), holds what `burstMs` of that fills at most (what a hitch of the link delivers at once: 2 m),
+ * and a step that asks for more is cut short where it runs out (`paced`) and made up as the metres come back (`advance`), so a page that says its guest is somewhere they could not have
+ * got to is not believed, and what the room judges by (a tag, a touch) is where they could be.
+ *
+ * A dash is the one thing faster than a run: `dashMs` at `dashTimes` the run's speed, in the direction the
+ * guest was going, once every `dashRestMs`. It is a kind of the play table (`gameKinds.dash`), so the room
+ * judges how often, everyone sees it, and it is legal by rule: the room adds to that guest's metres exactly what
+ * the dash covers beyond a run, for as long as the dash lasts and `dashLateMs` (the poses of it arrive a moment
+ * after it). Each of the four is the room's rule of that name (`gameRunSpeed`, `dashMs`,
+ * `dashTimes`, `dashRestMs`), or this.
+ *
+ * The numbers: a run is 3.4 m/s and a tag is 0.9 m. A dash of 0.35 s at 1.8 times covers 2.14 m where a run
+ * covers 1.19 m, so it gains 0.95 m: a police guest about two metres behind a thief closes to touching with one,
+ * and a thief with a police guest at their heels gets a body's length and a bit clear. Both have it, both wait
+ * 4 s for the next, and it goes where the guest was heading when they pressed and cannot be steered: the one who
+ * dashes second, or sideways, wins the exchange, and a dash that misses has carried its guest two metres past.
+ */
+export const PACE = Object.freeze({
+  runSpeed: contract.clips.guest.run.speed,
+  over: 1.15,
+  burstMs: 500,
+  dashMs: 350,
+  dashLateMs: 400,
+  dashTimes: 1.8,
+  dashRestMs: 4000,
+});
+
+/** A value of `PACE` as this room has it: its rule of the name `rule`, or the table's. */
+const paceOf = (rules, name, rule = name) => rules?.[rule] ?? PACE[name];
+/** The run's speed, m/s, and what a dash is, as a room's rules (or a page's, from its welcome) have them: { runSpeed, dashMs, dashTimes, dashRestMs, gain }, `gain` the metres a dash covers beyond a run. */
+export function paceIn(rules) {
+  const [runSpeed, dashMs, dashTimes, dashRestMs] = [paceOf(rules, "runSpeed", "gameRunSpeed"), paceOf(rules, "dashMs"), paceOf(rules, "dashTimes"), paceOf(rules, "dashRestMs")];
+  return { runSpeed, dashMs, dashTimes, dashRestMs, gain: (dashTimes - 1) * runSpeed * (dashMs / 1000) };
+}
+
+/** The most metres a room keeps in hand for a guest: what `burstMs` at the believed speed fills. */
+export const brimOf = (rules) => paceIn(rules).runSpeed * PACE.over * (PACE.burstMs / 1000);
+
+/**
+ * The metres guest `guest` may still have moved, brought up to the room's
+ * clock: { at, left, dash, dashUntil }. `left` fills with time up to the
+ * brim; `dash` is what a dash added, there until `dashUntil`.
+ */
+function reined(room, guest) {
+  const brim = brimOf(room.rules);
+  const pace = (guest.pace ??= { at: room.now, left: brim, dash: 0, dashUntil: 0 });
+  pace.left = Math.min(brim, pace.left + (brim / PACE.burstMs) * (room.now - pace.at));
+  if (room.now > pace.dashUntil) pace.dash = 0;
+  pace.at = room.now;
+  return pace;
+}
+
+/**
+ * Where a player who asked for `spot` { x, z } is believed to stand: `spot`
+ * itself when they could have got there, else as far toward it from where
+ * the room has them as their metres go.
+ */
+export function paced(room, guest, spot) {
+  const pace = reined(room, guest);
+  const far = apart(guest, spot);
+  const may = Math.min(far, pace.left + pace.dash);
+  // The time's metres go first, then the dash's.
+  pace.dash -= Math.max(0, may - pace.left);
+  pace.left = Math.max(0, pace.left - may);
+  // What is left of the way is made up as the metres come back, whether or not the page says it again: a page says a pose once.
+  pace.want = may >= far ? null : { x: spot.x, z: spot.z };
+  if (may >= far) return spot;
+  const k = may / far;
+  return { x: guest.x + (spot.x - guest.x) * k, z: guest.z + (spot.z - guest.z) * k };
+}
+
+/** The players a game that runs has short of where their pages have them (`paced`) come as much nearer as they now may. */
+function catchUp(room, game) {
+  for (const id of game.players) {
+    const guest = room.guests.get(id);
+    const want = guest?.pace?.want;
+    if (!want) continue;
+    const { x, z } = paced(room, guest, want);
+    if (x === guest.x && z === guest.z) continue;
+    Object.assign(guest, { x, z, posedAt: room.now });
+    touch(room);
+  }
+}
+
+/**
+ * The kinds of the play table every game on the field has alike (shared/play.js).
+ *
+ * dash: a player of a game that runs bursts ahead (`PACE`). Everyone sees it (the `played` event), and the
+ * game is asked what it meant (`did`: under the 술래's eyes of だるまさんが転んだ it is a move like any other).
+ */
+export const gameKinds = {
+  dash: {
+    who: "standing",
+    phase: ["street"],
+    cooldownMs: PACE.dashRestMs,
+    perMinute: 30,
+    apart: true,
+    unseen: true,
+    needs: ({ actor, cart }) => (playing(cart.game, actor.id) ? null : "noGame"),
+    apply(room, actor) {
+      const { dashMs, dashRestMs, gain } = paceIn(room.rules);
+      actor.playAt.dash = room.now + dashRestMs;
+      Object.assign(reined(room, actor), { dash: gain, dashUntil: room.now + dashMs + PACE.dashLateMs });
+      return {};
+    },
+  },
+};
+
+/**
+ * 외침: what a guest shouts across the field, by name. `who` is whose it is:
+ * a side of a game that runs ("run", "out"; shared/game.js `sideOf` of the
+ * game's rules), or "watch", a guest on the game's ground who does not play.
+ * `restMs` is how long before the same guest shouts it again, and `showMs`
+ * how long what it shows stays up.
+ *
+ *   taunt  a free runner, hider or thief: 메롱! The price is that the 술래 read where it came from for a moment,
+ *          even through cover (`at`).
+ *   help   a caught guest: 살려 줘! The box they wait in beats for their free friends.
+ *   spot   a caught guest: 저기 있어! The 술래 nearest them is pointed out to their free friends (`mark`).
+ *   cheer  a guest who watches: 와아! Heard from where they stand, and nothing else.
+ */
+export const CALLS = Object.freeze({
+  taunt: Object.freeze({ who: "run", restMs: 6000, showMs: 2000 }),
+  help: Object.freeze({ who: "out", restMs: 5000, showMs: 2500 }),
+  spot: Object.freeze({ who: "out", restMs: 10000, showMs: 3000 }),
+  cheer: Object.freeze({ who: "watch", restMs: 3000, showMs: 1500 }),
+});
+
+/** Whether { x, z } is on a game's ground { minX, maxX, minZ, maxZ }. */
+const onGround = (ground, { x, z }) => x >= ground.minX && x <= ground.maxX && z >= ground.minZ && z <= ground.maxZ;
+
+/**
+ * Guest `guest` shouts `what` (a name of `CALLS`). The room judges whose it
+ * is, when, and how often, and answers { told } (the news of it, for
+ * everyone) or { no: { reason, wait? } }, for that guest alone: "noGame",
+ * "notYours" (not their side's, or not this game's), "notNow" (the game is
+ * not in a phase shouts are heard in), "tooSoon".
+ */
+export function call(room, guest, what, games) {
+  const game = room.game;
+  const row = Object.hasOwn(CALLS, what) ? CALLS[what] : null;
+  if (!game || !row) return { no: { reason: "noGame" } };
+  const rules = games[game.kind];
+  if (row.who === "watch") {
+    if (game.players.includes(guest.id) || guest.stool !== null || !onGround(rules.ground, guest)) return { no: { reason: "notYours" } };
+  } else {
+    if (!running(game) || !rules.callsIn.includes(game.phase)) return { no: { reason: game.players.includes(guest.id) ? "notNow" : "notYours" } };
+    if (!rules.calls.includes(what) || rules.sideOf(game, guest.id) !== row.who) return { no: { reason: "notYours" } };
+  }
+  const called = (guest.called ??= {});
+  const wait = (called[what] ?? -Infinity) - room.now;
+  if (wait > 0) return { no: { reason: "tooSoon", wait } };
+  called[what] = room.now + row.restMs;
+  const at = { x: guest.x, z: guest.z };
+  const until = room.now + row.showMs;
+  if (what !== "spot") return { told: [news(room, "call", guest.id, { call: what, at, until })] };
+  // The 술래 nearest the guest who shouts: the one they can see from the box.
+  const seekers = itsOf(game).map((id) => room.guests.get(id)).filter(Boolean);
+  const mark = seekers.reduce((near, one) => (!near || apart(one, guest) < apart(near, guest) ? one : near), null);
+  return { told: [news(room, "call", guest.id, { call: what, at, until, mark: mark?.id ?? null, markAt: mark ? { x: mark.x, z: mark.z } : null })] };
+}
 
 const touch = (room) => {
   room.rev += 1;
@@ -230,12 +406,16 @@ export function advance(room, games) {
     touch(room);
     return [];
   }
+  catchUp(room, game);
   return games[game.kind].tick(room, game);
 }
 
 /** The room puts a guest at `spot` { x, z, yaw }, standing still on the ground: a 술래 at their post, a caught guest in the box. */
-export const put = (room, guest, spot) =>
-  Object.assign(guest, { x: spot.x, z: spot.z, yaw: spot.yaw, moving: false, running: false, floor: 0, posedAt: room.now });
+export function put(room, guest, spot) {
+  // Wherever their page had them going, they are here now.
+  if (guest.pace) guest.pace.want = null;
+  return Object.assign(guest, { x: spot.x, z: spot.z, yaw: spot.yaw, moving: false, running: false, floor: 0, posedAt: room.now });
+}
 
 /** Where a guest who asked for `spot` stands when a game keeps them inside `box` { minX, maxX, minZ, maxZ }: `spot` itself when it is inside. */
 export function keepIn(box, spot, margin = 0.15) {

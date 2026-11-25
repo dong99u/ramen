@@ -190,6 +190,11 @@
         <div class="wheel-hub" aria-live="polite"><strong id="wheel-title"></strong><span id="wheel-now"></span></div>
       </section>
       <button id="jump" type="button" aria-label="점프" title="점프 (Space)" hidden></button>
+      <div id="moves" role="group" aria-label="놀이에서 몸으로 하는 일" hidden>
+        <button class="move" id="dash" type="button" aria-label="대시" title="대시 (C)" hidden><kbd>C</kbd></button>
+        <button class="move call" id="call-0" type="button" hidden><span></span></button>
+        <button class="move call" id="call-1" type="button" hidden><span></span></button>
+      </div>
 
       <div id="side" role="group" aria-label="골목에서 할 수 있는 일" hidden></div>
       <div id="dark" aria-hidden="true" hidden><strong id="dark-count"></strong><span id="dark-line"></span></div>
@@ -201,6 +206,10 @@
         <span id="playground-hint"></span>
         <ul id="playground-roster" aria-label="낀 손님"></ul>
         <button class="key" id="playground-host" type="button" hidden><kbd>Z</kbd><span></span></button>
+        <div id="playground-keys">
+          <button class="key call" id="band-call-0" type="button" hidden><kbd>1</kbd><span></span></button>
+          <button class="key call" id="band-call-1" type="button" hidden><kbd>2</kbd><span></span></button>
+        </div>
       </section>
       <div id="shoot" aria-hidden="true"><strong id="count"></strong><i id="flash"></i></div>
       <div id="moment" aria-hidden="true" hidden><strong id="moment-title"></strong><span id="moment-sub"></span></div>

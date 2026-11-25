@@ -1857,6 +1857,165 @@ button.said:hover,
   display: none;
 }
 
+/*
+ * 놀이터 놀이의 몸짓 (hud.js `setMoves`): the dash, and on a phone the shouts, in a column over the jump button for
+ * the same thumb. The dash is round and fills round its rim as it comes back; a shout is a pill with its word.
+ * With a mouse the dash sits in the corner with its key, and the shouts are keys of the band.
+ */
+#moves {
+  position: absolute;
+  right: calc(26px + var(--safe-r));
+  bottom: calc(144px + var(--safe-b));
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+#moves[hidden],
+#moves .move[hidden],
+#game.wheeling #moves,
+#game.shooting #moves,
+#game.closeup #moves {
+  display: none;
+}
+.move {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font: inherit;
+  color: rgba(255, 240, 220, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+#dash {
+  --ready: 1;
+  position: relative;
+  width: 68px;
+  height: 68px;
+  /* its middle over the jump button's */
+  margin-right: 8px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(rgba(255, 178, 103, 0.72) calc(var(--ready) * 1turn), rgba(13, 15, 24, 0.7) 0);
+}
+/* the rim is the clock: the middle is the button's own face */
+#dash::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: rgba(22, 25, 38, 0.92);
+}
+#dash .icon,
+#dash kbd {
+  position: relative;
+}
+#dash .icon {
+  width: 30px;
+  height: 30px;
+}
+#dash kbd {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  min-width: 22px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  font: 800 12px/1.2 inherit;
+  color: #1c1610;
+  background: #ffe7c7;
+}
+#dash:not(.ready) {
+  color: rgba(255, 240, 220, 0.45);
+}
+#dash.ready {
+  box-shadow: 0 0 0 3px rgba(255, 178, 103, 0.28);
+}
+#dash.go {
+  transform: scale(0.9);
+}
+.move.call {
+  min-height: 48px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 24px;
+  font-size: 16px;
+  font-weight: 800;
+  background: rgba(13, 15, 24, 0.82);
+}
+.move.call .icon {
+  width: 20px;
+  height: 20px;
+}
+.move.call.wait,
+#playground-keys .key.wait {
+  opacity: 0.45;
+}
+/* the keys of the band that are a guest's shouts (and, under them, how the game is played), in a row at its foot */
+#playground-keys {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+  pointer-events: auto;
+}
+#playground-keys:not(:has(.key:not([hidden]))) {
+  display: none;
+}
+#playground-keys .key[hidden] {
+  display: none;
+}
+#playground-keys .key {
+  min-height: 38px;
+  padding-right: 13px;
+  font-size: 15px;
+  font-weight: 700;
+}
+#playground-keys .key span,
+.move.call span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#playground-keys .key .icon {
+  width: 17px;
+  height: 17px;
+}
+@media (pointer: fine) {
+  #moves {
+    right: calc(28px + var(--safe-r));
+    bottom: calc(28px + var(--safe-b));
+  }
+  #dash {
+    margin-right: 0;
+  }
+  #moves .call {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  #moves kbd,
+  #playground-keys .key.call {
+    display: none;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #moves {
+    flex-direction: row-reverse;
+    right: calc(120px + var(--safe-r));
+    bottom: calc(30px + var(--safe-b));
+  }
+}
+
 #toast {
   position: absolute;
   left: 50%;

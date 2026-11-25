@@ -39,6 +39,8 @@ const ASK = { yes: "받기", no: "거절" };
 
 /** Enter talks when the help box has no use for it; T always does. */
 const TALK_KEYS = ["Enter", "NumpadEnter", "KeyT"];
+/** 놀이터 놀이의 몸짓: the keys of the dash and of the first and second shout (hud.js `setMoves`). */
+const MOVE_KEYS = { KeyC: { of: "dash" }, Digit1: { of: "calls", n: 0 }, Digit2: { of: "calls", n: 1 } };
 /** Lines the live region reads out together at most. */
 const SPOKEN_MOST = 4;
 /** From this many letters on, the field shows how many of `lineLimits.length` are used. */
@@ -86,7 +88,9 @@ function readStored() {
  * `onAnswer(n, yes)` the answer to the request `n`, `onCalm(on)` the 장난 받지
  * 않기 switch on the guest's own wheel, `onUnfocus()` Escape letting go of a
  * guest picked by a tap, `onLeaveGame()` the 나가기 of the game's banner (X),
- * `onHostGame(action)` its host's key (Z): "start" or "regather".
+ * `onHostGame(action)` its host's key (Z): "start" or "regather",
+ * `onDash()` the dash (C, or its round button) and `onCall(what)` a shout
+ * (1 and 2, or its button).
  */
 export function createHud({
   onStart,
@@ -107,6 +111,8 @@ export function createHud({
   onUnfocus,
   onLeaveGame,
   onHostGame,
+  onDash,
+  onCall,
 }) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
@@ -338,6 +344,13 @@ export function createHud({
     if (key && !$("playground").hidden && !key.button.hidden) {
       event.preventDefault();
       key.press();
+      return;
+    }
+    // 놀이터 놀이의 몸짓: C is the dash, 1 and 2 the shouts the guest has just now.
+    const move = MOVE_KEYS[event.code];
+    if (move && moves[move.of]?.[move.n ?? 0]) {
+      event.preventDefault();
+      pressMove(move);
       return;
     }
     if (!TALK_KEYS.includes(event.code) || (onButton && hint === "Enter")) return;
@@ -654,6 +667,30 @@ export function createHud({
       },
     };
   }
+  /**
+   * 놀이터 놀이의 몸짓, as `setMoves` last had them: `dash` [{ ready }] or none, and `calls` [{ what, label, icon,
+   * ready }], `ready` 0..1 how far each has come back (1: it can be done).
+   */
+  let moves = { dash: [], calls: [] };
+  let movesKey = "";
+  function pressMove({ of, n = 0 }) {
+    const move = moves[of][n];
+    if (!move) return;
+    if (of === "dash") onDash();
+    else onCall(move.what);
+  }
+  $("dash").insertAdjacentHTML("afterbegin", icon("dash"));
+  // A thumb's press counts as it lands, not as it lifts: a dash is of the moment.
+  $("dash").addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    pressMove({ of: "dash" });
+  });
+  for (const n of [0, 1])
+    for (const id of [`call-${n}`, `band-call-${n}`])
+      $(id).onclick = () => {
+        pressMove({ of: "calls", n });
+        focusWorld();
+      };
   const leaveKey = sureKey("playground-leave", () => onLeaveGame());
   /** What the host's key says to the room when it is pressed: "start" or "regather". */
   let hostAction = null;
@@ -1072,6 +1109,43 @@ export function createHud({
         $("playground-roster").replaceChildren(...model.roster.map(rosterChip));
       }
       settleBand(model);
+    },
+    /**
+     * 놀이터 놀이의 몸짓: the dash and the shouts of the guest right now, { dash: { ready } | null, calls: [{ what,
+     * label, icon, ready }] }, `ready` 0..1 how far each has come back from its last use. The dash is a round
+     * button whose rim fills as it comes back (over the jump button on a phone, in the corner with its key C with
+     * a mouse); a shout is a button with its word (over the dash on a phone, a key of the band, 1 and 2, with a
+     * mouse). One that is not ready is dimmed and still pressed: the room says how long.
+     */
+    setMoves({ dash = null, calls = [] } = {}) {
+      moves = { dash: dash ? [dash] : [], calls };
+      $("moves").hidden = !dash && !calls.length;
+      $("dash").hidden = !dash;
+      if (dash) {
+        $("dash").style.setProperty("--ready", String(Math.round(dash.ready * 100) / 100));
+        $("dash").classList.toggle("ready", dash.ready >= 1);
+      }
+      const key = JSON.stringify(calls.map(({ what, label, icon: glyph }) => [what, label, glyph]));
+      for (const n of [0, 1]) {
+        const call = calls[n] ?? null;
+        for (const id of [`call-${n}`, `band-call-${n}`]) {
+          const button = $(id);
+          button.hidden = !call;
+          if (!call) continue;
+          button.classList.toggle("wait", call.ready < 1);
+          if (key === movesKey) continue;
+          button.querySelector("span").innerHTML = icon(call.icon) + `<b></b>`;
+          button.querySelector("b").textContent = call.label;
+          button.setAttribute("aria-label", call.label);
+        }
+      }
+      movesKey = key;
+    },
+    /** The dash was done: its button gives for a moment. */
+    dashed() {
+      const button = $("dash");
+      button.classList.add("go");
+      setTimeout(() => button.classList.remove("go"), 160);
     },
     /** One white blink of the whole screen. A guest who asked for less motion gets none. */
     flash() {

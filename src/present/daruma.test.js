@@ -190,7 +190,7 @@ test("지금 할 한 가지: 낀 손님이 띠에서 읽는 말", () => {
   assert.equal(nextStep(chant({ turnAt: NOW + 500 }), "it", { now: NOW }).detail, "조금 있으면 돌아볼 수 있어요.");
   assert.deepEqual(nextStep(chant(), "a"), { status: "지금이에요! 술래에게 달려가요.", detail: "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요." });
   assert.equal(nextStep(look(), "a").status, "멈춰요!");
-  assert.equal(nextStep(look({ caught: ["b"] }), "b").status, "잡혔어요 · 기둥 옆에서 기다려요.");
+  assert.equal(nextStep(look({ caught: ["b"] }), "b").status, "잡혔어요 · 기둥 옆에서 응원해요.");
   assert.equal(nextStep(look(), "w"), null);
   assert.equal(nextStep({ ...round, phase: "over", result: { winner: "it", why: "caught" } }, "a"), null);
 });

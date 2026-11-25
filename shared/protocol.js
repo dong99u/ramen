@@ -4,6 +4,7 @@ import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
 import { demaePublic, readSoup } from "./demae.js";
+import { CALLS } from "./game.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
 import { readFloor } from "./jump.js";
@@ -269,8 +270,9 @@ const parsers = {
     return ok({ type: "star" });
   },
 
-  /** 놀이터 놀이: a key of the game's band (shared/game.js): the guest is out of the game on the field (`leave`), or its host starts the gathering (`start`) or calls the game back to it (`regather`). */
+  /** 놀이터 놀이: a key of the game's band (shared/game.js): the guest is out of the game on the field (`leave`), its host starts the gathering (`start`) or calls the game back to it (`regather`), or the guest shouts `what` across the field (`call`). A page from before the shouts never sends one. */
   game(raw) {
+    if (raw.action === "call") return typeof raw.what === "string" && Object.hasOwn(CALLS, raw.what) ? ok({ type: "game", action: "call", what: raw.what }) : bad("game");
     return ["leave", "start", "regather"].includes(raw.action) ? ok({ type: "game", action: raw.action }) : bad("game");
   },
 
@@ -435,7 +437,7 @@ export const inputFor = {
     ...(msg.rest ? { rest: true } : {}),
   }),
   star: (msg, id) => ({ type: "star", id }),
-  game: (msg, id) => ({ type: "game", id, action: msg.action }),
+  game: (msg, id) => ({ type: "game", id, action: msg.action, ...(msg.what ? { what: msg.what } : null) }),
   gaze: (msg, id) => ({ type: "gaze", id, yaw: msg.yaw, pitch: msg.pitch }),
   act: (msg, id) => ({
     type: "act",
@@ -483,7 +485,7 @@ export const firstPlayKinds = Object.freeze([
 ]);
 
 /** The rules of the park's games a page plays by, beside the two of ケイドロ that were always told. */
-const gamePublic = ["kankeriStepReach", "kankeriAimMs", "darumaTouchReach"];
+const gamePublic = ["kankeriStepReach", "kankeriAimMs", "darumaTouchReach", "gameRunSpeed", "dashMs", "dashTimes", "dashRestMs"];
 
 export const publicRules = ({
   cookMs,
@@ -606,6 +608,8 @@ export const toServer = {
   leaveGame: () => ({ type: "game", action: "leave" }),
   startGame: () => ({ type: "game", action: "start" }),
   regatherGame: () => ({ type: "game", action: "regather" }),
+  /** 외침: a shout across the field, by its name in shared/game.js `CALLS`. */
+  callGame: (what) => ({ type: "game", action: "call", what }),
   gaze: ({ yaw, pitch }) => ({ type: "gaze", yaw, pitch }),
   act: (action, payload = {}) => ({ type: "act", action, ...payload }),
   /** `said` is a greeting's number, or a string for a typed line. */

@@ -114,8 +114,17 @@ function count(room, game, phase, ms) {
   room.rev += 1;
 }
 
+/** Whose side a guest is on in a game that runs (shared/game.js `call`): a hider who was called out still runs. */
+const SIDES = { it: "it", hider: "run", found: "run", caught: "out" };
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const kankeri = {
+  ground,
+  sideOf: (game, id) => SIDES[roleIn(game, id)] ?? null,
+  /** Every shout, while the 술래 hunts: a hider's 여기야! lures them off the can, and the pen tells where they went. */
+  calls: ["taunt", "help", "spot"],
+  callsIn: ["hunting", "racing"],
+
   /** The 술래 goes to the can. A hider who had walked off the park's ground is stood back on it (`stood`). */
   begin(room, game) {
     Object.assign(game, { endsAt: null });

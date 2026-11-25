@@ -2,7 +2,7 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
-import { advance as advanceGame, leave as leaveGame, playing, regather as regatherGame, running, seen as gameSeen, start as startGame } from "./game.js";
+import { PACE, advance as advanceGame, call as callGame, leave as leaveGame, paced, playing, regather as regatherGame, running, seen as gameSeen, start as startGame } from "./game.js";
 import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
@@ -72,6 +72,11 @@ export const defaultRules = Object.freeze({
   gatherIdleMs: 120000,
   gameStartMs: 3000,
   gameOverMs: 8000,
+  // 빠르기와 대시 (shared/game.js `PACE`): how fast the room believes a player of a game that runs, and the dash that is faster for a moment.
+  gameRunSpeed: PACE.runSpeed,
+  dashMs: PACE.dashMs,
+  dashTimes: PACE.dashTimes,
+  dashRestMs: PACE.dashRestMs,
   kankeriCountMs: 10000,
   kankeriRecountMs: 5000,
   kankeriRoundMs: 180000,
@@ -1116,8 +1121,10 @@ const handlers = {
     if (!guest || guest.stool !== null) return;
     const asked = inLine(room, guest, clampToWalk(input.x, input.z));
     // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts or stands at the post, a caught guest in the pen, everyone on the park's ground).
-    const spot = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
-    const held = spot !== asked;
+    const kept = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
+    const held = kept !== asked;
+    // A player of a game that runs is believed only as far as a guest can have got (shared/game.js `paced`): what the game judges by is where they could be.
+    const spot = playing(room.game, guest.id) ? paced(room, guest, kept) : kept;
     const next = {
       x: spot.x,
       z: spot.z,
@@ -1172,13 +1179,20 @@ const handlers = {
    * when they leave the room. "start" and "regather" are its host's: the
    * gathering begins a beat later, and a game that runs or is over goes back
    * to its gathering. Each is the session's to judge (shared/game.js), and
-   * from a guest it is not for it is nothing.
+   * from a guest it is not for it is nothing. "call" is a shout across the
+   * field (`CALLS`): everyone is told of one the room takes, and the guest
+   * alone of one it does not, with how long to wait.
    */
   game(room, input, events) {
     if (!room.guests.has(input.id)) return;
     if (input.action === "leave") tellGame(events, room, leaveGame(room, input.id, games));
     else if (input.action === "start") tellGame(events, room, startGame(room, input.id));
     else if (input.action === "regather") tellGame(events, room, regatherGame(room, input.id, games));
+    else if (input.action === "call") {
+      const { told, no } = callGame(room, room.guests.get(input.id), input.what, games);
+      if (told) tellGame(events, room, told);
+      else refuse(events, room, input.id, "game", no.reason, { call: input.what, ...(no.wait ? { wait: no.wait } : null) });
+    }
   },
 
   /** 시선: where a seated guest looks now. It is state, so the snapshot carries it and nothing is emitted. */

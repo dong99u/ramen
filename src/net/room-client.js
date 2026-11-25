@@ -837,6 +837,10 @@ export function connectRoom(options = {}) {
     regatherGame() {
       return post(toServer.regatherGame());
     },
+    /** 놀이터 놀이: this guest shouts `what` across the field (shared/game.js `CALLS`). The room tells everyone of one it takes, and this guest of one it does not. False when it could not be sent. */
+    callGame(what) {
+      return post(toServer.callGame(what));
+    },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {
       return post(toServer.say(said));

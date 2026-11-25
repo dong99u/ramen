@@ -198,8 +198,17 @@ function judge(room, game) {
   return told;
 }
 
+/** Whose side a guest is on in a game that runs (shared/game.js `call`). */
+const SIDES = { it: "it", runner: "run", caught: "out" };
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const daruma = {
+  ground,
+  sideOf: (game, id) => SIDES[roleIn(game, id)] ?? null,
+  /** The 술래 stands where everyone sees them, so nobody points them out; a shout moves no feet, and is safe under their eyes. */
+  calls: ["taunt", "help"],
+  callsIn: ["chant", "look"],
+
   begin(room, game) {
     Object.assign(game, { phase: "ready", until: room.now + ofRoom(room, "readyMs"), endsAt: null, caught: [] });
     const it = room.guests.get(game.it);
@@ -247,10 +256,10 @@ export const daruma = {
   /** The can of 깡통차기 is not this game's: kicked about, it goes home as it always does. */
   moved: () => [],
 
-  /** A jump under the 술래's eyes is a move. Nothing else a guest does with their body is: a clap or a bow moves no feet. */
+  /** A jump under the 술래's eyes is a move, and so is a dash. Nothing else a guest does with their body is: a clap or a bow moves no feet. */
   did(room, game, play, guest) {
-    if (play !== "jump" || game.phase !== "look" || room.now < game.graceAt) return [];
-    return roleIn(game, guest.id) === "runner" ? seen(room, game, guest.id, "jump") : [];
+    if ((play !== "jump" && play !== "dash") || game.phase !== "look" || room.now < game.graceAt) return [];
+    return roleIn(game, guest.id) === "runner" ? seen(room, game, guest.id, play) : [];
   },
 
   /** Back to the gathering: nobody is caught, and nothing of a chant or a look is left. */

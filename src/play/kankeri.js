@@ -147,13 +147,13 @@ export function nextStep(game, id) {
     hunting: {
       it: ["숨은 친구를 찾아요.", `보이는 친구를 ${KANKERI.sight} m 안에서 잠깐 바라보면 찾았다!`],
       hider: ["들키지 않게 숨어요.", "술래 몰래 깡통을 원 밖으로 차면 잡힌 친구가 풀려나요."],
-      caught: ["잡혔어요 · 우리에서 기다려요.", "친구가 깡통을 차 주면 풀려나요."],
+      caught: ["잡혔어요 · 우리에서 친구를 도와요.", "살려 줘로 친구를 부르고, 저기 있어로 술래 자리를 알려 줘요."],
     },
     racing: {
       it: ["깡통으로 뛰어요!", "깡통에 부딪히면 밟아요. 뛰어올라 내려서면 더 세게!"],
       found: ["들켰어요! 깡통으로 뛰어요.", "술래보다 먼저 깡통을 원 밖으로 차면 살아요."],
       hider: ["들키지 않게 숨어요.", "지금 깡통을 차면 불린 친구도 살아요."],
-      caught: ["잡혔어요 · 우리에서 기다려요.", "친구가 깡통을 차 주면 풀려나요."],
+      caught: ["잡혔어요 · 우리에서 친구를 도와요.", "살려 줘로 친구를 부르고, 저기 있어로 술래 자리를 알려 줘요."],
     },
     recount: {
       it: ["깡통이 차였어요 · 다시 세는 중", "다 세면 다시 찾으러 가요."],
@@ -337,6 +337,9 @@ const STAGES = {
   kicked: ({ freed }) => [{ fx: "flash", mark: "circle", side: "alert" }, { fx: "burst", at: CAN, side: "alert" }, ...(freed.length ? [{ fx: "burst", at: PEN, side: "run" }, { fx: "hop", ids: freed }] : [])],
   over: (event) => resultStage(event, winnersOf(event, SEEKERS), PEN),
 };
+
+/** What the game's shouts are about (play/session.js `callNews`): the pen, its mark on the ground, and a hider's own word for a taunt: it gives away where they hide. */
+export const CALLING = { box: PEN, mark: "pen", words: { taunt: { label: "여기야", shout: "여기야!" } } };
 
 /** The game's chalk (play/session.js `marksIn`): the circle the can stands in and the pen beside it. */
 const PLACES = [

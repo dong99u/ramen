@@ -40,6 +40,21 @@ import stamp from "lucide-static/icons/stamp.svg?raw";
 import book from "lucide-static/icons/book-open.svg?raw";
 import demae from "lucide-static/icons/soup.svg?raw";
 import compass from "lucide-static/icons/navigation-2.svg?raw";
+import dash from "lucide-static/icons/wind.svg?raw";
+import taunt from "lucide-static/icons/hand-metal.svg?raw";
+import help from "lucide-static/icons/life-buoy.svg?raw";
+import spot from "lucide-static/icons/locate-fixed.svg?raw";
+import guide from "lucide-static/icons/circle-help.svg?raw";
+import run from "lucide-static/icons/footprints.svg?raw";
+import flag from "lucide-static/icons/flag.svg?raw";
+import team from "lucide-static/icons/users.svg?raw";
+import time from "lucide-static/icons/timer.svg?raw";
+import lock from "lucide-static/icons/lock.svg?raw";
+import unlock from "lucide-static/icons/lock-open.svg?raw";
+import hide from "lucide-static/icons/eye-off.svg?raw";
+import siren from "lucide-static/icons/siren.svg?raw";
+import trophy from "lucide-static/icons/trophy.svg?raw";
+import halt from "lucide-static/icons/octagon-x.svg?raw";
 
 export const icons = {
   arrow,
@@ -84,6 +99,21 @@ export const icons = {
   book,
   demae,
   compass,
+  dash,
+  taunt,
+  help,
+  spot,
+  guide,
+  run,
+  flag,
+  team,
+  time,
+  lock,
+  unlock,
+  hide,
+  siren,
+  trophy,
+  halt,
 };
 
 export const icon = (key) =>

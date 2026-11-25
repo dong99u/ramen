@@ -129,6 +129,15 @@ export const STINGERS = {
       { wave: "triangle", from: 392, to: 330, at: 0.44, seconds: 0.6, gain: 0.12 },
     ],
   }),
+  // 대시: a whoosh. 외침: a neener of two notes, a cry that rises, a ping, and a small crowd's "와아".
+  dash: made({ tones: [{ from: 420, to: 150, seconds: 0.22, gain: 0.05 }], breaths: [{ band: 1500, seconds: 0.26, gain: 0.3 }, { band: 5200, at: 0.03, seconds: 0.14, gain: 0.08 }] }),
+  taunt: made({ tones: [{ wave: "triangle", from: 784, seconds: 0.13, gain: 0.12 }, { wave: "triangle", from: 622, at: 0.14, seconds: 0.13, gain: 0.12 }, { wave: "triangle", from: 784, at: 0.28, seconds: 0.2, gain: 0.12 }] }),
+  help: made({ tones: [{ wave: "triangle", from: 660, to: 990, seconds: 0.2, gain: 0.12 }, { wave: "triangle", from: 660, to: 1100, at: 0.24, seconds: 0.28, gain: 0.13 }] }),
+  spot: made({ tones: [{ from: 1568, seconds: 0.09, gain: 0.13 }, { from: 2093, at: 0.1, seconds: 0.2, gain: 0.12 }] }),
+  cheer: made({
+    tones: [{ wave: "triangle", from: 520, to: 880, seconds: 0.3, gain: 0.07 }, { wave: "triangle", from: 660, to: 1040, at: 0.05, seconds: 0.34, gain: 0.06 }, { wave: "triangle", from: 440, to: 780, at: 0.1, seconds: 0.36, gain: 0.06 }],
+    breaths: [{ band: 2600, seconds: 0.5, gain: 0.14 }],
+  }),
   smack: made({ tones: [{ from: 240, to: 90, seconds: 0.12, gain: 0.34 }, { wave: "triangle", from: 880, to: 1320, seconds: 0.06, gain: 0.1 }], breaths: [{ band: 1800, seconds: 0.06, gain: 0.26 }] }),
   slam: made({
     tones: [{ from: 190, to: 38, seconds: 0.42, gain: 0.6 }, { wave: "triangle", from: 1320, to: 1760, at: 0.02, seconds: 0.09, gain: 0.1 }],

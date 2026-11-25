@@ -97,9 +97,18 @@ function cell(room, game) {
 /** The game ends, and whoever is in the jail is let out of it. */
 const end = (room, game, result) => finish(room, result, game.jailed);
 
+/** Whose side a guest is on in a game that runs (shared/game.js `call`). */
+const SIDES = { police: "it", thief: "run", jailed: "out" };
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const keidoro = {
   its: policeOf,
+  ground,
+  sideOf: (game, id) => SIDES[roleIn(game, id)] ?? null,
+  /** Every shout, once the chase is on. */
+  calls: ["taunt", "help", "spot"],
+  callsIn: ["chase"],
+
 
   /** The police stand in the jail and shut their eyes. A thief who had walked off the park's ground is stood back on it (`stood`). */
   begin(room, game) {

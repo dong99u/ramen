@@ -151,7 +151,7 @@ export function nextStep(game, id, { now = 0 } = {}) {
           : game.jailed?.length
             ? ["친구가 잡혀 있어요.", "감옥의 금으로 달려가 부딪히면 모두 풀려나요."]
             : ["경찰을 피해 달아나요.", "경찰의 몸에 닿으면 잡혀요. 잡힌 친구는 감옥에 부딪혀 풀어 줘요."],
-      jailed: ["감옥에서 기다려요.", "친구가 감옥의 금에 부딪히면 풀려나요."],
+      jailed: ["감옥에서 친구를 도와요.", "살려 줘로 친구를 부르고, 저기 있어로 경찰 자리를 알려 줘요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -301,6 +301,9 @@ const STAGES = {
   freed: ({ id, freed }) => [{ fx: "hit", ids: [id], side: "run" }, { fx: "flash", mark: "jail", side: "run" }, { fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
   over: (event) => resultStage(event, winnersOf(event, SEEKERS), JAIL),
 };
+
+/** What the game's shouts are about (play/session.js `callNews`): the jail and its mark on the ground. */
+export const CALLING = { box: JAIL, mark: "jail" };
 
 /** How far the door's mark lies outside the jail's north line, and how long it is, in metres. */
 const DOOR = { out: 0.5, half: 0.6 };

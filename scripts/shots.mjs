@@ -1976,6 +1976,12 @@ const leapInto = (page, [x, z]) =>
       setTimeout(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space", bubbles: true })), 320);
     }
   }, [x, z, page.tag.endsWith("phone")]);
+/** 놀이터 놀이: a guest dashes, as their own hand would: C on a desktop, the round button over the jump button on a phone. */
+const dashOf = async (page) => {
+  if (page.tag.endsWith("phone")) return page.locator("#dash").dispatchEvent("pointerdown", { pointerId: 31, bubbles: true });
+  await page.locator("#world").focus();
+  await page.keyboard.press("KeyC");
+};
 /** 놀이터 놀이: until every page has the game in phase `name` (null: no game). */
 const phaseOn = (pages, name) => Promise.all(pages.map((page) => until(page, (wanted) => (window.__game.state.game?.phase ?? null) === wanted, name, { what: `놀이의 ${name}` })));
 /** 놀이터 놀이: the park and the game's chalk are in, on a page that stands on the field. */
@@ -2490,6 +2496,15 @@ async function keidoro() {
   for (const page of pages) {
     await cost(page, "04-chase");
     await cost(page, "04-chase", { without: true });
+  }
+  // The dash, on both screens: the guest from their own camera, the streak behind them and the two metres it carries them (`dash`, the frames 50 ms apart), and the button's rim empty after it.
+  for (const page of pages) {
+    await standAt(page, page === police ? [8.6, 45.6] : [12.4, 50.4], page === police ? [12.6, 45.6] : [12.4, 46.4], 0.3);
+    await until(page, () => document.getElementById("dash").classList.contains("ready"), null, { what: "대시가 준비됨" });
+    const dashed = frames(page, "dash", { count: 10, everyMs: 50 });
+    await dashOf(page);
+    await dashed;
+    await shot(page, "04-dashed");
   }
   // The police guest runs the bot down. No key: a step off nothing happens (`05-catch-near`), and the bodies meeting is the catch: the two stop dead, and the thief is carried to the jail (`tag`, the frames 50 ms apart).
   await standAt(police, BESIDE, AWAY, 0.5);

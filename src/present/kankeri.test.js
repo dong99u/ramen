@@ -190,7 +190,7 @@ test("화면 위의 띠: 낀 손님은 제 차례에 할 일과 남은 시간, �
   assert.deepEqual(read(banner(hunt(), "it", how)), ["full", "술래예요", "잡힘 0/2", "숨은 친구를 찾아요.", "보이는 친구를 8 m 안에서 잠깐 바라보면 찾았다!", "1:35", "ask"]);
   assert.equal(banner(hunt(), "it", { ...how, touch: true }).hint, banner(hunt(), "it", how).hint, "휴대폰에서도 같은 말이다");
   const racing = hunt({ phase: "racing", found: ["a"], caught: ["b"] });
-  assert.deepEqual([banner(racing, "b", how).detail, banner(racing, "a", how).step, banner(racing, "it", how).step, banner(racing, "b", how).step], ["하루 님 들킴 · 잡힘 1/2", "들켰어요! 깡통으로 뛰어요.", "깡통으로 뛰어요!", "잡혔어요 · 우리에서 기다려요."]);
+  assert.deepEqual([banner(racing, "b", how).detail, banner(racing, "a", how).step, banner(racing, "it", how).step, banner(racing, "b", how).step], ["하루 님 들킴 · 잡힘 1/2", "들켰어요! 깡통으로 뛰어요.", "깡통으로 뛰어요!", "잡혔어요 · 우리에서 친구를 도와요."]);
   assert.deepEqual(
     banner(racing, "a", how).roster,
     [

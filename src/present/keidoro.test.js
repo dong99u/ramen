@@ -143,7 +143,7 @@ test("띠: 제 편, 남은 도둑, 남은 시간, 지금 할 한 가지, 그리�
   assert.deepEqual([...read(banner(game, "p", how)), banner(game, "p", how).hint], ["full", "경찰이에요", "남은 도둑 2/3", "도둑을 잡아요.", "1:35", "ask", "도둑에게 달려가 부딪히면 잡아요."]);
   assert.equal(banner(game, "p", { ...how, touch: true }).hint, banner(game, "p", how).hint, "휴대폰에서도 같은 말이다: 누를 것이 없다");
   assert.deepEqual([banner(game, "c", how).title, banner(game, "b", how).title, banner(game, "a", how).detail], ["도둑이에요", "잡혔어요", "남은 도둑 2/3 · 무적 3초"]);
-  assert.deepEqual(["a", "b", "c"].map((id) => banner(game, id, how).step), ["풀려났어요 · 달아나요!", "감옥에서 기다려요.", "친구가 잡혀 있어요."]);
+  assert.deepEqual(["a", "b", "c"].map((id) => banner(game, id, how).step), ["풀려났어요 · 달아나요!", "감옥에서 친구를 도와요.", "친구가 잡혀 있어요."]);
   assert.deepEqual(
     banner(game, "c", how).roster,
     [

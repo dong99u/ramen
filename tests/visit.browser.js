@@ -2329,6 +2329,26 @@ const leapTo = (page, x, z) =>
     }
   }, [x, z, isPhone(page)]);
 
+/**
+ * 놀이터 놀이의 몸짓: the buttons a thumb presses on a phone (the dash and the shouts), which of them are shown, and
+ * whether any lies over another control (the stick, the jump button, the band, the buttons at the side and the
+ * top, the help box), is smaller than a thumb (44 px) or runs off the screen.
+ */
+const thumbs = (page) =>
+  page.evaluate(() => {
+    const mine = ["dash", "call-0", "call-1"];
+    const boxes = Object.fromEntries([...mine, "jump", "stick", "side", "playground", "top", "talk", "help"].map((id) => [id, document.getElementById(id)]).filter(([, node]) => node && (node.checkVisibility?.() ?? !node.hidden)).map(([id, node]) => [id, node.getBoundingClientRect()]).filter(([, box]) => box.width > 0 && box.height > 0));
+    const over = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+    const ids = Object.keys(boxes);
+    const shown = ids.filter((id) => mine.includes(id));
+    return {
+      shown,
+      out: shown.flatMap((a) => ids.filter((b) => b !== a && (!mine.includes(b) || a < b) && over(boxes[a], boxes[b])).map((b) => `${a}+${b}`)),
+      small: shown.filter((id) => Math.min(boxes[id].width, boxes[id].height) < 44),
+      inside: shown.every((id) => boxes[id].left >= 0 && boxes[id].right <= innerWidth && boxes[id].top >= 0 && boxes[id].bottom <= innerHeight),
+    };
+  });
+
 /** 공원 in a cart of its own, for RAMEN_ONLY=park. */
 async function parkRound() {
   const base = await startServer(RULES).address();
@@ -2515,6 +2535,18 @@ async function kankeriRound() {
   assert.deepEqual((await state(a)).game.players, [a.guestId, b.guestId]);
   await until(c, () => document.getElementById("playground-title").textContent === "깡통차기 진행 중", null, { what: "못 낀 C는 구경하는 띠를 본다" });
   assert.equal(await act(c, "끼기").count(), 0, "못 낀 손님에게는 끼는 키가 없다");
+  // 응원: the guest who stands by has one thing to do. A thumb on it claps, shouts 와아! and is heard from there; nothing of the game changes, and it rests three seconds.
+  await until(c, () => !document.getElementById("call-0").hidden && document.getElementById("call-0").querySelector("b")?.textContent === "응원", null, { what: "구경하는 휴대폰의 응원 버튼" });
+  const watching = await thumbs(c);
+  assert.deepEqual([watching.shown, watching.out, watching.small, watching.inside], [["call-0"], [], [], true], `휴대폰: 응원 버튼은 하나이고 다른 것과 겹치지 않는다 ${JSON.stringify(watching)}`);
+  assert.equal(await c.locator("#dash").isVisible(), false, "구경하는 손님에게는 대시가 없다");
+  await c.locator("#call-0").tap();
+  for (const page of all) await until(page, (id) => window.__game.events.some((event) => event.kind === "game" && event.what === "call" && event.call === "cheer" && event.id === id), c.guestId, { what: `${page.label}: 응원을 들음` });
+  for (const page of [a, b]) await until(page, (id) => window.__game.state.stage.played.includes("clap") && window.__game.state.actors.find((actor) => actor.id === id)?.layer === "clap", c.guestId, { what: `${page.label}: 응원하는 손님이 박수를 친다` });
+  assert.deepEqual([(await state(a)).game.phase, (await state(a)).game.players], ["counting", [a.guestId, b.guestId]], "응원은 판에 아무 일도 일으키지 않는다");
+  await until(c, () => document.getElementById("call-0").classList.contains("wait"), null, { what: "응원한 버튼이 쉰다" });
+  await shot(c, "41-kankeri-cheer-phone");
+  pass("깡통차기 응원: 못 끼고 구경하는 휴대폰의 응원 버튼을 누르면 박수를 치고, 낀 손님들이 그것을 보고 들음");
   // 다시 모으기: only A has it, also behind shut eyes; one press asks, the second calls the game back to its gathering with the same two in it.
   await hostKey(a).waitFor();
   assert.deepEqual([await hostSays(a), await hostKey(b).isVisible(), await hostKey(c).isVisible()], ["다시 모으기", false, false]);
@@ -2649,7 +2681,7 @@ async function kankeriRound() {
   await shot(seeker, `43-kankeri-find-${kind(seeker)}`);
   await shot(first, `43-kankeri-aimed-${kind(first)}`);
   await phase("racing", "술래가 바라본 끝에 부름");
-  assert.equal((await state(seeker)).stage.aim, null, "부르고 나면 고리가 사라진다");
+  await until(seeker, () => window.__game.state.stage.aim === null, null, { what: "부르고 나면 고리가 사라진다" });
   assert.deepEqual([(await state(first)).game.found, (await state(first)).game.caught], [[first.guestId], []], "부른 것만으로는 잡히지 않는다");
   await carded(first, "들켰다! 깡통으로! · 술래보다 먼저 차면 살아요");
   await carded(seeker, `${first.guestName} 찾았다! · 깡통으로 달려가 밟아요`);
@@ -3222,6 +3254,50 @@ async function keidoroRound() {
   assert.deepEqual([chasing.title, chasing.detail, /^\d+:\d\d$/.test(chasing.time)], ["경찰이에요", "남은 도둑 2/2", true], "경찰의 띠: 제 편, 남은 도둑, 남은 시간");
   assert.equal(await cop.locator("#playground-hint").textContent(), "도둑에게 달려가 부딪히면 잡아요.", "경찰의 띠는 몸으로 할 일을 말한다");
   assert.equal((await banner(first)).title, "도둑이에요");
+
+  // 3a. The dash: every player of the chase has it, on C or the round button over the jump button. It carries its guest two metres in a third of a second, the others see the streak, and it rests four seconds: pressed again at once it does nothing.
+  const press = async (page, key, thumb) => {
+    if (isPhone(page)) return page.locator(thumb).dispatchEvent("pointerdown", { pointerId: 31, bubbles: true }).then(() => page.locator(thumb).dispatchEvent("click"));
+    await page.locator("#world").focus();
+    await page.keyboard.press(key);
+  };
+  for (const page of all) await until(page, () => !document.getElementById("dash").hidden && document.getElementById("dash").classList.contains("ready"), null, { what: `${page.label}: 대시 버튼이 준비됨` });
+  const hands = await thumbs(c);
+  assert.deepEqual([hands.out, hands.small, hands.inside, hands.shown.includes("dash")], [[], [], true, true], `휴대폰: 대시와 외침 버튼이 조이스틱, 점프, 띠, 옆 단추와 겹치지 않고 엄지에 맞는 크기다 ${JSON.stringify(hands)}`);
+  await put(first, [5.2, 47.5], [9.2, 47.5]);
+  const before = (await state(first)).pose;
+  const ticks = await game(first, () => window.__game.state.stage.count);
+  await press(first, "KeyC", "#dash");
+  await until(first, ([x, z]) => Math.hypot(window.__game.state.pose.x - x, window.__game.state.pose.z - z) > 1.9, [before.x, before.z], { what: "대시한 손님이 2 m쯤 나아감" });
+  await sleep(500);
+  const after = await state(first);
+  const went = Math.hypot(after.pose.x - before.x, after.pose.z - before.z);
+  assert.ok(went > 1.9 && went < 2.5, `대시는 0.35초에 2.14 m: ${went.toFixed(2)}`);
+  assert.ok(after.pose.x > before.x + 1.8 && Math.abs(after.pose.z - before.z) < 0.4, "보던 쪽으로 곧게 나아간다");
+  await until(first, ([x, z]) => Math.hypot(window.__game.state.me.x - x, window.__game.state.me.z - z) < 0.3, [after.pose.x, after.pose.z], { what: "방도 대시한 자리를 그대로 받아 줌" });
+  assert.ok((await game(first, () => window.__game.state.stage.count)) > ticks, "대시한 손님의 화면에 자국이 남는다");
+  for (const page of [cop, second]) await until(page, (id) => window.__game.events.some((event) => event.kind === "played" && event.play === "dash" && event.id === id) && window.__game.state.stage.played.includes("streak"), first.guestId, { what: `${page.label}: 다른 손님의 대시를 봄` });
+  assert.equal(await first.locator("#dash").evaluate((node) => node.classList.contains("ready")), false, "쓰고 나면 버튼이 쉰다");
+  await press(first, "KeyC", "#dash");
+  await sleep(600);
+  const rested = (await state(first)).pose;
+  assert.ok(Math.hypot(rested.x - after.pose.x, rested.z - after.pose.z) < 0.2, "쉬는 동안 다시 누르면 아무 일도 없다");
+  assert.equal(await cop.locator("#dash").evaluate((node) => !node.hidden), true, "경찰에게도 같은 대시가 있다");
+  await until(first, () => document.getElementById("dash").classList.contains("ready"), null, { what: "4초 뒤 대시가 돌아옴" });
+  pass("케이도로 대시: C나 엄지 버튼으로 0.35초에 2 m를 나아가고, 다른 화면도 그 자국을 보며, 4초를 쉰다");
+
+  // 3b. 메롱: a free thief's one shout. Everyone reads it over their head; the police guest alone gets a mark over where it came from.
+  const shoutKeys = (page) => page.evaluate((thumb) => [0, 1].map((n) => document.getElementById(thumb ? `call-${n}` : `band-call-${n}`)).filter((node) => !node.hidden && node.checkVisibility()).map((node) => node.querySelector("b").textContent), isPhone(page));
+  assert.deepEqual([await shoutKeys(first), await shoutKeys(cop)], [["메롱"], []], "달아나는 도둑에게는 메롱 하나, 경찰에게는 외침이 없다");
+  await press(first, "Digit1", "#call-0");
+  for (const page of all) await until(page, (id) => window.__game.events.some((event) => event.kind === "game" && event.what === "call" && event.call === "taunt" && event.id === id), first.guestId, { what: `${page.label}: 메롱을 들음` });
+  await until(cop, () => window.__game.state.stage.marks.length === 1 && window.__game.state.stage.marks[0].side === "alert", null, { what: "경찰의 화면에 메롱이 난 자리의 표시" });
+  assert.deepEqual((await state(second)).stage.marks, [], "다른 도둑의 화면에는 그 표시가 없다");
+  assert.deepEqual((await first.evaluate(() => window.__keidoro.toasts)).filter((text) => text.includes("메롱")), [], "외침은 말풍선이지 알림이 아니다");
+  await until(first, (thumb) => document.getElementById(thumb ? "call-0" : "band-call-0").classList.contains("wait"), isPhone(first), { what: "외친 버튼이 쉰다" });
+  await shot(cop, `63-keidoro-taunt-police-${kind(cop)}`);
+  await shot(first, `63-keidoro-taunt-thief-${kind(first)}`);
+  pass("케이도로 메롱: 도둑의 외침이 머리 위에 뜨고, 경찰의 화면에만 그 자리가 표시됨");
   const lair = (await state(second)).pose;
   await put(cop, [lair.x - 4, lair.z], [lair.x, lair.z]);
   await put(cop, [lair.x - 1.6, lair.z], [lair.x, lair.z]);
@@ -3255,8 +3331,24 @@ async function keidoroRound() {
   // The police guest looks at the jail from its west side; the free thief comes up on its east.
   await put(cop, [jail.minX - 1.6, jail.minZ + 0.4], middle);
   await settle(cop);
+  // 3c. A caught thief is not idle: 살려 줘 beats the jail for the free thief, 저기 있어 points the nearest police guest out to them, and the band says so.
+  assert.deepEqual(await shoutKeys(second), ["살려 줘", "저기 있어"], "갇힌 도둑의 외침 둘");
+  assert.equal(await second.locator("#playground-hint").textContent(), "살려 줘로 친구를 부르고, 저기 있어로 경찰 자리를 알려 줘요.", "갇힌 도둑의 띠가 할 일을 말한다");
+  assert.equal(await second.locator("#dash").evaluate((node) => node.hidden), true, "감옥 안에서는 대시가 없다");
+  if (isPhone(second)) {
+    const jailedHands = await thumbs(second);
+    assert.deepEqual([jailedHands.out, jailedHands.small, jailedHands.inside, jailedHands.shown], [[], [], true, ["call-0", "call-1"]], `휴대폰: 외침 버튼 둘이 다른 것과 겹치지 않는다 ${JSON.stringify(jailedHands)}`);
+  }
+  await press(second, "Digit1", "#call-0");
+  await until(first, () => window.__game.state.stage.marks.some((mark) => mark.side === "alert" && !mark.id) && window.__game.state.stage.played.includes("flash"), null, { what: "잡히지 않은 도둑의 화면에 감옥 위의 표시" });
+  assert.equal((await state(cop)).stage.marks.length, 0, "경찰의 화면에는 표시가 없다");
+  await press(second, "Digit2", "#call-1");
+  await until(first, (id) => window.__game.state.stage.marks.some((mark) => mark.id === id && mark.side === "it"), cop.guestId, { what: "잡히지 않은 도둑의 화면에 경찰을 가리키는 화살표" });
+  assert.equal((await state(cop)).stage.marks.length, 0, "가리켜진 경찰은 모른다");
+  await shot(first, `64-keidoro-spotted-${kind(first)}`);
   await shot(cop, `64-keidoro-jail-police-${kind(cop)}`);
   await shot(second, `64-keidoro-jailed-${kind(second)}`);
+  pass("케이도로 잡힌 손님: 살려 줘에 감옥이 뛰고, 저기 있어에 가장 가까운 경찰이 가리켜지며, 둘 다 잡히지 않은 도둑의 화면에만 보임");
   pass("케이도로 잡기: 누를 것은 뜨지 않고, 경찰이 도둑에게 걸어가 몸이 닿자 두 몸이 멎었다가 도둑이 감옥으로 들려 가며, 잡힌 도둑은 감옥에 서서 나가지 못함");
 
   // 4. The break-out: the free thief runs into the jail's side, everyone is out, and a name tag counts down what a police guest's touch waits for.

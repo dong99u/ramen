@@ -3,26 +3,33 @@
 // game.js knows no game by name; a new game is one more row of `pages`. What
 // the games' files do alike is play/session.js.
 import { running } from "../../shared/game.js";
-import { KANKERI } from "../../shared/kankeri.js";
+import { daruma as darumaRules } from "../../shared/daruma.js";
+import { KANKERI, kankeri as kankeriRules } from "../../shared/kankeri.js";
+import { keidoro as keidoroRules } from "../../shared/keidoro.js";
 import * as daruma from "./daruma.js";
 import * as kankeri from "./kankeri.js";
 import * as keidoro from "./keidoro.js";
-import { aimStep, fencedBand, hostBand, touching } from "./session.js";
+import { aimStep, callNews, fencedBand, hostBand, shoutBand, shoutsOf, touching } from "./session.js";
 
 const pages = {
   kankeri: { ...kankeri, postOf: () => KANKERI.post },
   daruma,
   keidoro,
 };
+/** The rules of each game as the room has them (shared/): whose side a guest is on, and which shouts the game has. */
+const rules = { kankeri: kankeriRules, daruma: darumaRules, keidoro: keidoroRules };
 const of = (game) => (game ? (pages[game.kind] ?? null) : null);
 
 /**
  * The band over the scene, { size, title, detail, step, hint, time, last, tick, dark, leave, host, roster, result }
  * (play/session.js `band`), or null. `how.where` is where the guest is (`whereOf`), and `how.fenced` whether
  * the edge of the game's ground has just stopped their feet: the hint of a player's band then says why. `host` is
- * the key of the guest whose game it is (play/session.js `hostKey`), the same in every game.
+ * the key of the guest whose game it is (play/session.js `hostKey`), the same in every game, and `calls` the
+ * shouts the guest has right now (`shoutsOf`).
  */
-export const banner = (game, id, how) => fencedBand(hostBand(of(game)?.banner(game, id, how) ?? null, game, id, how.names), how.fenced);
+export const banner = (game, id, how) => shoutBand(fencedBand(hostBand(of(game)?.banner(game, id, how) ?? null, game, id, how.names), how.fenced), shoutsFor(game, id, how.where));
+/** The shouts guest `id`, who is `where`, has in the game right now: [{ what, label, icon }] (play/session.js `shoutsOf`). */
+export const shoutsFor = (game, id, where) => shoutsOf(game ? (rules[game.kind] ?? null) : null, game, id, where, of(game)?.CALLING ?? null);
 /** Where guest `id` is to the game: "play" (in it), "near" (`onGround`: on the game's ground, and not in it), "far" (anywhere else in the room). */
 export const whereOf = (game, id, onGround) => (game?.players.includes(id) ? "play" : onGround ? "near" : "far");
 /**
@@ -68,6 +75,7 @@ export const chantOf = (game, now) => of(game)?.chantOf?.(game, now) ?? null;
 export const placedBy = (event, myId, pose) => pages[event.game]?.placedBy?.(event, myId, pose) ?? null;
 /**
  * What a guest reads and sees of a `game` event, { line, toast, shout, moment, stage } (play/session.js `news`), or
- * null. `how.where` is where the guest is (`whereOf`): a moment is for one who plays or stands by.
+ * null. `how.where` is where the guest is (`whereOf`): a moment is for one who plays or stands by. A shout
+ * (`call`) is told the same in every game (play/session.js `callNews`).
  */
-export const newsOf = (event, how) => pages[event.game]?.newsOf(event, how) ?? null;
+export const newsOf = (event, how) => (event.what === "call" ? callNews(event, how, rules[event.game] ?? null, pages[event.game]?.CALLING ?? null) : (pages[event.game]?.newsOf(event, how) ?? null));

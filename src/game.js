@@ -3,7 +3,7 @@ import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
-import { playing } from "../shared/game.js";
+import { CALLS, paceIn, playing } from "../shared/game.js";
 import { KANKERI } from "../shared/kankeri.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { placeAt } from "../shared/street.js";
@@ -259,6 +259,8 @@ export function createGame({
    * air last frame and when they came down (page ms).
    */
   const body = { touched: {}, inside: {}, aims: [], airborne: false, landedAt: -Infinity };
+  /** 외침: the server ms from which this guest may shout each again (shared/game.js `CALLS`), as this page counts it and the room corrects it. */
+  const called = {};
   /**
    * 단골 도장 (src/regular.js): this browser's record, and what it remembered
    * when the visit began (`memory`: visits with this one counted and the dish
@@ -1128,6 +1130,37 @@ export function createGame({
     },
   });
 
+  /**
+   * 대시 (shared/game.js `PACE`): C, or the round button over the jump button. This guest's own body goes at once,
+   * the way their hand or their feet were heading, and the room is told: it judges how often, and believes only
+   * a dash it took. For a player the game lets run about (not one it holds at a post or in its box).
+   */
+  function dash() {
+    const mine = me();
+    if (!client || !mine || local.gameHold !== "ground" || gamefx.carries(mine.id) || kinds.dash.available(playView())) return false;
+    const { runSpeed, dashMs, dashTimes, dashRestMs } = paceIn(client.rules);
+    const intent = controls.move();
+    const [sin, cos] = [Math.sin(director.heading), Math.cos(director.heading)];
+    const yaw = Math.hypot(intent.x, intent.z) > 0.05 ? Math.atan2(-intent.x * cos + intent.z * sin, intent.x * sin + intent.z * cos) : loco.pose.yaw;
+    loco.dash(yaw, runSpeed * dashTimes, dashMs / 1000);
+    client.play("dash");
+    play.cooling.dash = serverNow() + dashRestMs;
+    gamefx.play([{ fx: "streak", ids: [mine.id], seconds: dashMs / 1000 }]);
+    sting("dash");
+    hud.dashed();
+    return true;
+  }
+
+  /** 외침 (shared/game.js `CALLS`): 1 and 2, or its button. The room judges whose it is and how often, and tells everyone of one it takes. */
+  function call(what) {
+    if (!client || !Object.hasOwn(CALLS, what)) return false;
+    const wait = (called[what] ?? 0) - serverNow();
+    if (wait > 0) return false;
+    if (!client.callGame(what)) return hud.toast(REFUSAL.connecting), false;
+    called[what] = serverNow() + CALLS[what].restMs;
+    return true;
+  }
+
   /** 점프: whether a press now makes the guest's own body jump (play/jump.js `available`, the check the room runs). */
   function mayJump() {
     return Boolean(client) && kinds.jump.available(playView()) === null;
@@ -1316,6 +1349,13 @@ export function createGame({
       },
       react(id, clip, { wait = 0 } = {}) {
         actors.get(id)?.perform(clip, { wait });
+      },
+      /** 대시 of another guest: the streak behind them. The page's own guest dashed already. */
+      dashed(id) {
+        if (id === client.id || document.hidden) return;
+        gamefx.play([{ fx: "streak", ids: [id], seconds: paceIn(client.rules).dashMs / 1000 }]);
+        const at = actors.get(id)?.rig.object.position;
+        if (at) sting("dash", [at.x, 1, at.z], id);
       },
       /** 점프 of another guest, on its arc from `at` on the room's clock. The page's own guest jumped already. */
       leap(id, arc) {
@@ -1677,6 +1717,8 @@ export function createGame({
     }
     if (event.kind === "asked" && mine) local.asked = { why: event.why, until: event.until };
     if (["played", "requested", "declined"].includes(event.kind)) onPlayEvent(event);
+    // 외침: the room knows how long this guest waits for the same shout.
+    if (event.kind === "refused" && event.action === "game" && mine && event.call && event.wait > 0) called[event.call] = event.t + event.wait;
     if (event.kind === "refused" && event.action === "play" && mine) {
       // The room knows how long the kind is closed to this guest: the button dims until then.
       // A guest who is left alone for a while (`rest`) says nothing about the others: the kind stays open.
@@ -1696,6 +1738,8 @@ export function createGame({
       else if (event.reason !== "tooSoon") body.aims = [];
       return;
     }
+    // 외침: a shout the room did not take is nothing to read: its button already shows how long it rests.
+    if (event.kind === "refused" && event.action === "game") return;
     demae.onEvent(event);
     if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
@@ -2346,6 +2390,12 @@ export function createGame({
       hud.setTools([...offers("tool", view), ...(rally ? [rally.tool()] : [])]);
       const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch, fenced: performance.now() < (local.fencedUntil ?? 0) });
       hud.setGame(band);
+      // 놀이터 놀이의 몸짓: the dash of a player the game lets run about, and the shouts of the band, each with how far it has come back.
+      const back = (until, restMs) => Math.max(0, Math.min(1, 1 - (until - serverNow()) / restMs));
+      hud.setMoves({
+        dash: mine && !seated && local.gameHold === "ground" ? { ready: back(play.cooling.dash ?? 0, paceIn(client?.rules).dashRestMs) } : null,
+        calls: (band?.calls ?? []).map((one) => ({ ...one, ready: back(called[one.what] ?? 0, CALLS[one.what].restMs) })),
+      });
       // 놀이터 놀이: each of the last seconds of a gathering, and of a round, is ticked off for those who read its band.
       const tick = band?.tick ?? null;
       if (tick && tick !== local.gameTick) sting("tick");
@@ -2490,6 +2540,10 @@ export function createGame({
     hostGame(action) {
       if (!(action === "start" ? client?.startGame() : client?.regatherGame())) hud.toast(REFUSAL.connecting);
     },
+    /** 놀이터 놀이: the dash, C or its button. */
+    dash,
+    /** 놀이터 놀이: a shout, 1 and 2 or its button. */
+    call,
     /** E, or a press on the prompt: does what the prompt over the thing in focus offers. */
     use: useFocus,
     /** The wheel to open: of the guest in focus, or the guest's own with `self` (hud.js `openWheel`). */

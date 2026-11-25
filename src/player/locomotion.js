@@ -23,9 +23,16 @@ function turnToward(from, to, maxStep) {
  * counting coyote time and the jump buffer in whole ticks, and is drawn
  * blended between the last two ticks. `onJump({ held, from })` is told once
  * a jump's `held` is known: that is when the room hears of it.
+ *
+ * 대시 (shared/game.js `PACE`): `dash` sends the guest off along one heading
+ * at a speed of its own for a moment. Nothing steers it and nothing but a
+ * wall stops it: it is a commitment, which is what makes a sidestep work.
+ * `pose.dashing` says so while it lasts.
  */
 export function createLocomotion({ world, onJump = null }) {
-  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false, running: false, y: 0, floor: 0, airborne: false, leaps: 0 };
+  const pose = { x: 0, z: 20, yaw: Math.PI, moving: false, running: false, y: 0, floor: 0, airborne: false, leaps: 0, dashing: false };
+  /** 대시: the seconds it still lasts, and its velocity. */
+  const burst = { left: 0, vx: 0, vz: 0 };
   let route = [];
   let stuck = 0;
   let onArrive = null;
@@ -58,6 +65,8 @@ export function createLocomotion({ world, onJump = null }) {
       feet = { ...standing(), leaps: feet.leaps };
       pose.y = pose.floor = 0;
       pose.airborne = false;
+      burst.left = 0;
+      pose.dashing = false;
       stop();
       // The loose things of the alley are told where the guest now stands.
       world.physics.slide(pose, 0, 0, AVATAR.radius, 0);
@@ -70,6 +79,12 @@ export function createLocomotion({ world, onJump = null }) {
       facing = Number.isFinite(face) ? face : null;
     },
     stop,
+    /** 대시: off along `yaw` at `speed` m/s for `seconds`, whatever the hand asks for meanwhile. A walk that was under way is over. */
+    dash(yaw, speed, seconds) {
+      stop();
+      Object.assign(burst, { left: seconds, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed });
+      pose.yaw = yaw;
+    },
     /**
      * intent { x, z, run } camera-relative, cameraYaw the heading the camera
      * looks along, jump { presses, held, may }: presses of the jump button
@@ -80,8 +95,15 @@ export function createLocomotion({ world, onJump = null }) {
       let vx = 0;
       let vz = 0;
       const manual = Math.hypot(intent.x, intent.z);
-      const run = manual > 0.05 && Boolean(intent.run);
-      if (manual > 0.05) {
+      const dashing = burst.left > 0;
+      const run = dashing || (manual > 0.05 && Boolean(intent.run));
+      if (dashing) {
+        // The last frame of a dash goes only as far as the dash has left.
+        const share = Math.min(1, burst.left / Math.max(dt, 1e-6));
+        burst.left -= dt;
+        vx = burst.vx * share;
+        vz = burst.vz * share;
+      } else if (manual > 0.05) {
         stop();
         const sin = Math.sin(cameraYaw);
         const cos = Math.cos(cameraYaw);
@@ -136,6 +158,7 @@ export function createLocomotion({ world, onJump = null }) {
       const travelled = Math.hypot(pose.x - before.x, pose.z - before.z);
       pose.moving = travelled > speed * dt * 0.25 && speed > 0.05;
       pose.running = run && pose.moving;
+      pose.dashing = dashing;
       if (route.length) {
         stuck = travelled < speed * dt * 0.2 ? stuck + dt : 0;
         // A walk that cannot get any closer ends where it is, turned the way it was to end.
