@@ -42,7 +42,7 @@
 // and on a phone, the book after a reload, and the seal on the name tag of a guest whose book is full.
 // 데마에 has a server of its own whose every delivery goes to the 선술집: a desktop guest takes the okamochi, another page sees it in
 // their hand and no lantern, walking keeps the soup and a run and a jump spill it, the bowl is handed over for a card and a row on
-// the board, and the phone takes one and gives it up with its strip clear of every other control (RAMEN_ONLY=demae; not in the full visit).
+// the board, and the phone takes one and gives it up with its strip clear of every other control (the last part of the full visit, or RAMEN_ONLY=demae).
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -6066,6 +6066,9 @@ try {
     // 20. 고슈인, on an eleventh server.
     for (const page of guests.splice(0)) await page.context().close();
     await goshuinRound();
+    // 21. 데마에, on a twelfth server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await demaeRound();
   }
 } finally {
   await finish();
