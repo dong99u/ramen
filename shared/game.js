@@ -45,7 +45,8 @@
  * }
  *
  * What the games do alike is here too: putting a guest somewhere (`put`),
- * keeping one inside a chalk box or on the game's ground (`keepIn`), standing
+ * keeping one inside a chalk box or on the game's ground (`keepIn`), how near two bodies are when they touch
+ * (`TOUCH`, `apart`), standing
  * the players on that ground as it begins (`standOn`), the places of a box the caught
  * stand at (`spotIn`), a value the room's rules may change (`ruleOf`), and
  * the key that opens, joins and starts a gathering (`opening`).
@@ -61,6 +62,19 @@ export const GAME = Object.freeze({
   min: 2,
   max: 10,
 });
+
+/**
+ * 몸으로 하는 판정: the acts of a game happen when bodies meet, and a page says so by itself the moment its
+ * guest touches (a tag, a stamp on the can, a hand on the 술래's back). `reach` is how near two guests'
+ * middles are when they touch, or a guest's middle and a thing's; each game has it as a rule of its own that
+ * starts here. `slack` is what the room allows past it for what it has not heard yet: a guest who runs
+ * (3.4 m/s) is known to the room as of their last pose, up to two ticks of the room (12 a second) and the
+ * trip there and back old, 0.8 m with a 70 ms round trip.
+ */
+export const TOUCH = Object.freeze({ reach: 0.9, slack: 0.8 });
+
+/** Metres between two places { x, z }. */
+export const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const touch = (room) => {
   room.rev += 1;

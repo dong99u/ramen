@@ -482,6 +482,9 @@ export const firstPlayKinds = Object.freeze([
   "highfive",
 ]);
 
+/** The rules of the park's games a page plays by, beside the two of ケイドロ that were always told. */
+const gamePublic = ["kankeriStepReach", "kankeriAimMs", "darumaTouchReach"];
+
 export const publicRules = ({
   cookMs,
   serveMs,
@@ -521,9 +524,11 @@ export const publicRules = ({
   catMs,
   cat,
   goldfishRestMs,
-  // ケイドロ: a page offers 잡았다 and 풀어 주기 within the reaches its room judges by.
+  // ケイドロ: a page says 잡았다 and 풀어 주기 within the reaches its room judges by.
   keidoroReach,
   keidoroFreeReach,
+  // 놀이터 놀이: what else a page does by the rule its room judges by (the body on the can, the eyes on a hider, a hand on the 술래's back). A room from before them says none.
+  ...Object.fromEntries(gamePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
   // 데마에: a page spills its soup by the rates its room judges by (shared/demae.js). A room from before the delivery says none.
   ...Object.fromEntries(demaePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
 });

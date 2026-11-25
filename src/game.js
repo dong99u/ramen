@@ -3,6 +3,7 @@ import { affiliationLabel } from "../shared/festival.js";
 import { fieldsOf, plays } from "../shared/play.js";
 import { firstPlayKinds } from "../shared/protocol.js";
 import { LINE, calledSpot, lineSlot } from "../shared/line.js";
+import { playing } from "../shared/game.js";
 import { KANKERI } from "../shared/kankeri.js";
 import { spawnSpots } from "../shared/room-core.js";
 import { placeAt } from "../shared/street.js";
@@ -38,7 +39,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
+import { aimOf, aimsOf, banner as gameBanner, chantOf, contactsOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -122,6 +123,8 @@ const PICK_FAR = 16;
 const ASK_OVER = 0.42;
 /** 놀이터 놀이: how long the band of a player says why their feet stopped at the edge of the game's ground, in ms after they last walked into it. */
 const FENCED_MS = 2500;
+/** 놀이터 놀이: the knock the camera of a guest takes when their body meets another (camera/director.js `knock`): metres and seconds, and of the one that ends a game. */
+const HIT_KNOCK = { size: 0.07, seconds: 0.26, big: 0.13, long: 0.42 };
 /** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
 const MARK_GRACE = 0.12;
 /** Metres as centimetres to a millimetre, for what the browser test reads. */
@@ -249,6 +252,13 @@ export function createGame({
   const offMap = new Set();
   const events = [];
   const local = { started: false, glance: null, peek: null, hover: null, browse: null, closeUp: false, linePlace: -1 };
+  /**
+   * 몸으로 하는 판정, as this page keeps it: `touched` { [contact]: the page ms until which it is not said again },
+   * `inside` the things it was within reach of last frame that have to be run into (play/session.js `touching`),
+   * `aims` what the last frame's look came to (play/playground.js `aimsOf`), and whether the feet were in the
+   * air last frame and when they came down (page ms).
+   */
+  const body = { touched: {}, inside: {}, aims: [], airborne: false, landedAt: -Infinity };
   /**
    * 단골 도장 (src/regular.js): this browser's record, and what it remembered
    * when the visit began (`memory`: visits with this one counted and the dish
@@ -833,8 +843,37 @@ export function createGame({
     press: (thing) => litter.press(thing),
     flash: (mark, side) => gamemarks.flash(mark, side),
     sound: sting,
+    // The hit-stop is on the bodies; the camera of a guest who is one of them takes the knock.
+    knock: (ids, big) => ids.includes(client?.id) && director.knock(big ? HIT_KNOCK.big : HIT_KNOCK.size, big ? HIT_KNOCK.long : HIT_KNOCK.seconds),
     still: reducedMotion,
   });
+
+  /**
+   * 놀이터 놀이: what this guest's body and eyes do in the game by themselves, once a frame. No key does a
+   * game's acts: the page says a contact the moment its guest touches (play/playground.js `contactsOf`), and
+   * whom they look at and the call that comes of holding it (`aimsOf`). The room judges each as it judges a
+   * key (shared/game.js `TOUCH`), and what it turns down is nobody's news.
+   */
+  function bodyPlays(mine) {
+    const clock = performance.now();
+    if (!loco.pose.airborne && body.airborne) body.landedAt = clock;
+    body.airborne = loco.pose.airborne;
+    const game = snapshot?.game ?? null;
+    if (!playing(game, mine.id)) {
+      body.aims = [];
+      body.inside = {};
+      return;
+    }
+    const view = { ...playView(), clock, touched: body.touched, inside: body.inside, feet: { airborne: body.airborne, landedMs: clock - body.landedAt } };
+    const contact = contactsOf(game, view);
+    body.inside = contact.inside;
+    for (const { kind, key, restMs, target, pick } of contact.sends) {
+      body.touched[key] = clock + restMs;
+      client.play(kind, target || pick !== undefined ? { target, pick } : undefined);
+    }
+    body.aims = aimsOf(game, body.aims, view, { yaw: loco.pose.yaw, cameraYaw: director.heading }, clock);
+    for (const { sends } of body.aims) for (const { kind, target } of sends) client.play(kind, target ? { target } : undefined);
+  }
 
   /**
    * The thing of the alley under the tap (`raycaster` is set), out of the
@@ -1649,6 +1688,14 @@ export function createGame({
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
+    // 몸으로 하는 판정: a touch or a look the room did not take was said by the page, not pressed by the guest. Nothing is read out;
+    // a touch that fell short is a puff of dust, and a look starts over.
+    if (event.kind === "refused" && event.action === "play" && kinds[event.play]?.offer === "touch") {
+      if (!mine) return;
+      if (event.reason === "far" && !document.hidden) gamefx.play([{ fx: "puff", at: { x: loco.pose.x, z: loco.pose.z } }]);
+      else if (event.reason !== "tooSoon") body.aims = [];
+      return;
+    }
     demae.onEvent(event);
     if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
@@ -2002,6 +2049,7 @@ export function createGame({
           running: loco.pose.running,
           floor: loco.pose.floor,
         });
+      if (client) bodyPlays(mine);
     }
     // 빈 캔: the cans another guest kicks keep rolling while this one sits.
     litter.update(mine && !seated ? loco.pose : null, client);
@@ -2052,7 +2100,8 @@ export function createGame({
       const attended = snapshot?.owner?.guestId === guest.id || owner.view.talkingTo === guest.id;
       if (SEATED(guest) && attended && owner.cuedAt !== guest.id)
         lookTarget = owner.rig.bones.Head.getWorldPosition(scratch);
-      actor.sync(guest, pose, dt, t, {
+      // A body a contact stops dead (the hit-stop) is not moved on this frame: this page's clock alone, never the room's.
+      actor.sync(guest, pose, staged?.body.freeze ? 0 : dt, t, {
         now: drawnAt,
         cover: world.coverAt(position.x, position.z),
         firstPerson: own && firstPerson,
@@ -2075,6 +2124,9 @@ export function createGame({
       else offMap.delete(guest.id);
       actor.rig.object.visible = !unread;
     }
+    // 놀이터 놀이: the ring round a guest someone keeps their eyes on: this guest's own look by this page's clock, anyone else's as the room tells it.
+    const eyes = body.aims.find((one) => one.aim);
+    gamefx.aim(eyes ? { id: eyes.aim.id, fill: eyes.fill } : aimOf(snapshot?.game ?? null, serverNow(), client?.rules ?? null));
     // 놀이터 놀이: a chant is said a syllable at a time over the head of the guest who chants.
     const chant = chantOf(snapshot?.game ?? null, serverNow());
     if (chant && chant.n !== local.chantN && !hidden.has(chant.id) && !document.hidden) {

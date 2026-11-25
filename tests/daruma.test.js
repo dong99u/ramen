@@ -358,16 +358,20 @@ test("다시 외침: 술래는 1초를 본 뒤 키로 다시 등을 돌리고, �
   assert.deepEqual(whats(park.wait(100)), [["chant", it, null]], "4초를 보면 저절로 다시 외친다");
 });
 
-test("끊었다: 잡히지 않은 손님이 술래가 외치는 동안 기둥에 닿아 누르면 달린 쪽이 이긴다. 멀리서도, 보는 동안에도, 잡힌 손님도, 술래도 못 누른다", () => {
+test("끊었다: 잡히지 않은 손님이 술래가 외치는 동안 술래의 등에 몸이 닿으면(0.9 m에 여유 0.8 m) 달린 쪽이 이긴다. 멀리서도, 보는 동안에도, 잡힌 손님도, 술래도 못 끊는다", () => {
   const park = field({ ...four, watcher1: by(1, -1) });
   const { it, runners } = park.look(Object.keys(four));
   const [first, second] = runners;
   assert.deepEqual(whats(park.walk(second, by(2, -4))), [["moved", second, "step"]]);
   park.play(it, "daruma_turn", { wait: 900 });
   assert.equal(park.game.phase, "chant");
-  assert.equal(park.refusal(park.play(first, "daruma_touch", { wait: 100 })), "far", "기둥까지 가야 한다");
-  park.walk(first, by(0.4, -1.1));
-  assert.equal(park.refusal(park.play(second, "daruma_touch", { wait: 50 })), "far", "칸은 기둥에서 손이 닿지 않는다");
+  assert.equal(park.refusal(park.play(first, "daruma_touch", { wait: 100 })), "far", "술래까지 가야 한다");
+  const reach = R.darumaTouchReach + R.darumaSlack;
+  assert.deepEqual([R.darumaTouchReach, R.darumaSlack, DARUMA.touchReach, DARUMA.slack], [0.9, 0.8, 0.9, 0.8], "몸이 닿는 거리와 늦게 닿는 걸음의 여유는 방의 규칙이다");
+  park.walk(first, [stand.x, stand.z - reach - 0.1]);
+  assert.equal(park.refusal(park.play(first, "daruma_touch", { wait: 50 })), "far", "여유를 넘는 거리에서는 닿은 것이 아니다");
+  park.walk(first, [stand.x, stand.z - reach + 0.05]);
+  assert.equal(park.refusal(park.play(second, "daruma_touch", { wait: 50 })), "caught", "잡힌 손님은 끊지 못한다");
   assert.equal(park.refusal(park.play(it, "daruma_touch", { wait: 50 })), "notRunner");
   assert.equal(park.refusal(park.play("watcher1", "daruma_touch", { wait: 50 })), "notRunner", "끼지 않은 손님");
   park.wait(park.game.until - park.now);

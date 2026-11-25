@@ -6,7 +6,7 @@ import { plays } from "../../shared/play.js";
 import { eventsFor } from "../analytics.js";
 import { interactables } from "../play/focus.js";
 import { helpOffers, places } from "../play/index.js";
-import { banner, chantOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf } from "../play/playground.js";
+import { banner, chantOf, contactsOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf } from "../play/playground.js";
 import { nextStep } from "../play/daruma.js";
 import { EFFECTS, TONES } from "../play/session.js";
 import { playRefusal } from "../play/words.js";
@@ -22,9 +22,10 @@ const look = (more) => ({ ...round, phase: "look", since: NOW - 1500, until: NOW
 const ready = { ...round, phase: "ready", until: NOW + 4200, endsAt: undefined };
 const gathering = { kind: "daruma", phase: "gathering", players: ["a"], by: "a", until: NOW + 12_000 };
 /** The play view of guest `id` (game.js `playView`) with `game` on. */
-const view = (id, game, { kinds = sendable(plays), touch = false } = {}) => ({
+const view = (id, game, { kinds = sendable(plays), touch = false, at = null, rules = null } = {}) => ({
   now: NOW,
-  me: crowd.find((one) => one.id === id),
+  rules,
+  me: { ...crowd.find((one) => one.id === id), ...at },
   cart: { guests: crowd, waiting: [], held: [], ...(game ? { game } : null) },
   cooling: {},
   kinds,
@@ -35,6 +36,8 @@ const gameBadge = (game, id, now) => markOf(game, id, now)?.badge ?? null;
 /** What a guest reads of a band, in the order they read it. */
 const read = (band) => [band.size, band.title, band.detail, band.step, band.time, band.leave];
 const spot = (id, game, how) => places(view(id, game, how)).find((place) => place.kind.startsWith("daruma")) ?? null;
+/** What guest `id`'s body touches right now, as their page says it to the room (play/playground.js `contactsOf`). */
+const touches = (id, game, how) => contactsOf(game, { ...view(id, game, how), clock: 5000, touched: {}, feet: { airborne: false, landedMs: Infinity } }).sends.map((hit) => hit.kind);
 const keys = (id, game) => interactables({ view: view(id, game) }).filter((item) => item.id.startsWith("place:daruma")).map((item) => item.verbs[0].label);
 
 test("기둥의 키: 놀이가 없으면 다루마상, 모으는 동안에는 끼기, 연 손님에게는 시작이고, 다른 놀이가 벌어지면 사라진다", () => {
@@ -51,7 +54,7 @@ test("기둥의 키: 놀이가 없으면 다루마상, 모으는 동안에는 �
   assert.deepEqual(interactables({ view: view("a", null, { kinds: ["clap", "highfive"] }) }).filter((item) => item.id.startsWith("place:daruma")), [], "다루마상을 모르는 지난 서버에서는 키가 뜨지 않는다");
 });
 
-test("술래의 키와 끊었다: 술래에게는 때가 됐을 때만 돌아보기와 다시 외치기가 화면 아래에 뜨고, 달리는 손님에게는 기둥에 닿았을 때 외치는 동안만 끊었다가 뜬다", () => {
+test("술래의 키와 끊었다: 술래에게는 때가 됐을 때만 돌아보기와 다시 외치기가 화면 아래에 뜨고, 끊었다는 키가 아니라 달리는 손님의 몸이 외치는 술래의 등에 닿는 것이다", () => {
   assert.deepEqual(keys("it", chant()), ["돌아보기"]);
   assert.equal(spot("it", chant()).dock, "low", "발이 묶인 술래의 키는 늘 같은 자리에 있다");
   assert.deepEqual(keys("it", chant({ turnAt: NOW + 200 })), [], "아직 이르면 뜨지 않는다");
@@ -59,12 +62,17 @@ test("술래의 키와 끊었다: 술래에게는 때가 됐을 때만 돌아보
   assert.deepEqual(keys("it", look()), ["다시 외치기"]);
   assert.deepEqual(keys("it", look({ turnAt: NOW + 200 })), []);
   assert.deepEqual(keys("it", ready), [], "준비하는 동안에는 누를 것이 없다");
-  assert.deepEqual(keys("a", chant()), ["끊었다!"]);
-  assert.deepEqual(keys("a", look()), [], "술래가 보는 동안에는 뜨지 않는다");
-  assert.deepEqual(keys("b", chant()), [], "기둥에서 먼 손님: 키가 손님을 술래의 눈앞으로 걸어가게 하지 않는다");
-  assert.deepEqual(keys("a", chant({ caught: ["a"] })), [], "잡힌 손님");
-  assert.deepEqual(keys("w", chant()), [], "끼지 않은 손님");
-  assert.equal(playRefusal({ reason: "looking", play: "daruma_touch" }), "술래가 보고 있어요! 다시 외칠 때 누르세요.");
+  assert.deepEqual(keys("a", chant()), [], "달리는 손님에게는 누를 것이 없다");
+  assert.deepEqual(touches("a", chant()), [], "술래에게서 1.1 m: 아직 닿지 않았다");
+  const near = { at: { x: stand.x, z: stand.z - DARUMA.touchReach + 0.05 } };
+  assert.deepEqual(touches("a", chant(), near), ["daruma_touch"], "몸이 닿는 0.9 m 안으로 달려들면 끊었다");
+  assert.deepEqual(touches("a", chant(), { at: { x: stand.x, z: stand.z - DARUMA.touchReach - 0.05 } }), []);
+  assert.deepEqual(touches("a", chant(), { at: { x: stand.x, z: stand.z - 1.4 }, rules: { darumaTouchReach: 1.5 } }), ["daruma_touch"], "방이 바꾼 거리를 따른다");
+  assert.deepEqual(touches("a", look(), near), [], "술래가 보는 동안에는 닿아 있어도 말하지 않는다");
+  assert.deepEqual(touches("a", ready, near), [], "외치기 전");
+  assert.deepEqual(touches("a", chant({ caught: ["a"] }), near), [], "잡힌 손님");
+  assert.deepEqual(touches("it", chant()), [], "술래 자신");
+  assert.deepEqual(touches("w", chant(), near), [], "끼지 않은 손님");
   assert.equal(playRefusal({ reason: "otherGame", play: "kankeri" }), "지금은 다른 놀이를 하고 있어요. 끝나면 열 수 있어요.");
   assert.equal(playRefusal({ reason: "far", play: "daruma" }), "운동장 북쪽 가로등 앞으로 가 주세요.");
 });
@@ -109,8 +117,8 @@ test("외침: 말은 술래의 머리 위와 띠에 한 글자씩 나오고, 술
   const mine = banner(game, "it", how);
   assert.deepEqual([...read(mine), mine.dark], ["full", "다루마…", "잡힘 0/2", "눈을 감고 외치는 중", "1:35", "ask", { count: "다루마…", line: "누르면 빨리 끝내고 돌아봐요.", words: true }]);
   assert.equal(banner(chant({ since: NOW - 300, turnAt: NOW + 900 }), "it", how).dark.line, "눈을 감고 외쳐요.");
-  assert.deepEqual([...read(banner(game, "a", how)), banner(game, "a", how).hint, banner(game, "a", how).dark], ["full", "다루마…", "잡힘 0/2", "지금이에요! 기둥으로 가요.", "1:35", "ask", "기둥에 닿아 E · 끊었다! 말이 끝나면 멈춰요.", null]);
-  assert.equal(banner(game, "a", { ...how, touch: true }).hint, "기둥에 닿아 끊었다!를 누르면 이겨요. 말이 끝나면 멈춰요.");
+  assert.deepEqual([...read(banner(game, "a", how)), banner(game, "a", how).hint, banner(game, "a", how).dark], ["full", "다루마…", "잡힘 0/2", "지금이에요! 술래에게 달려가요.", "1:35", "ask", "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요.", null]);
+  assert.equal(banner(game, "a", { ...how, touch: true }).hint, banner(game, "a", how).hint, "휴대폰에서도 같은 말이다: 누를 것이 없다");
   assert.deepEqual(banner(chant({ caught: ["b"] }), "b", how).detail, "잡힘 1/2");
 });
 
@@ -135,9 +143,9 @@ test("띠: 모으는 동안 누가 시작하는지, 준비, 돌아봄, 낀 손�
   );
   const over = (result) => ({ ...round, phase: "over", result, until: NOW + 5000 });
   const won = banner(over({ winner: "runners", why: "touch", by: "a" }), "b", how);
-  assert.deepEqual([...read(won), won.result], ["full", "달린 쪽의 승리!", "다루마상가 코론다 · 하루 님이 기둥에 닿았어요", null, null, false, "runners"]);
+  assert.deepEqual([...read(won), won.result], ["full", "달린 쪽의 승리!", "다루마상가 코론다 · 하루 님이 술래의 등에 닿았어요", null, null, false, "runners"]);
   assert.deepEqual(won.roster.map((row) => [row.name, row.badge, row.side, Boolean(row.dim)]), [["하루", "승리", "win", false], ["민지", "승리", "win", false], ["동규", "술래", "it", true]], "결과의 명단은 이긴 손님부터");
-  assert.equal(banner(over({ winner: "runners", why: "touch", by: "a" }), "a", how).detail, "다루마상가 코론다 · 기둥에 닿았어요");
+  assert.equal(banner(over({ winner: "runners", why: "touch", by: "a" }), "a", how).detail, "다루마상가 코론다 · 술래의 등에 닿았어요");
   const lost = over({ winner: "it", why: "caught" });
   assert.deepEqual([banner(lost, "it", how).title, banner(lost, "w", { ...how, where: "near" }).title, banner(lost, "w", { ...how, where: "far" }).title], ["술래의 승리!", "술래 동규 님의 승리!", "공원의 다루마상가 코론다 · 술래 동규 님의 승리!"]);
   assert.deepEqual([banner(lost, "w", { ...how, where: "near" }).size, banner(lost, "w", { ...how, where: "far" }).size], ["full", "chip"], "공원에서 구경하는 손님은 결과를 같이 보고, 방의 다른 곳에서는 한 줄로 읽는다");
@@ -180,7 +188,7 @@ test("지금 할 한 가지: 낀 손님이 띠에서 읽는 말", () => {
   assert.deepEqual(nextStep(chant(), "it", { now: NOW }), { status: "눈을 감고 외치는 중", detail: "E · 돌아보기" });
   assert.equal(nextStep(chant(), "it", { now: NOW, touch: true }).detail, "화면의 돌아보기를 눌러요.");
   assert.equal(nextStep(chant({ turnAt: NOW + 500 }), "it", { now: NOW }).detail, "조금 있으면 돌아볼 수 있어요.");
-  assert.equal(nextStep(chant(), "a").status, "지금이에요! 기둥으로 가요.");
+  assert.deepEqual(nextStep(chant(), "a"), { status: "지금이에요! 술래에게 달려가요.", detail: "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요." });
   assert.equal(nextStep(look(), "a").status, "멈춰요!");
   assert.equal(nextStep(look({ caught: ["b"] }), "b").status, "잡혔어요 · 기둥 옆에서 기다려요.");
   assert.equal(nextStep(look(), "w"), null);
@@ -249,9 +257,9 @@ test("일어난 일의 카드와 무대: 시작, 첫 외침, 움직였다, 끊�
   const stage = (event) => told(event, "w")?.stage ?? [];
   assert.deepEqual(stage(moved), [{ fx: "bang", ids: ["a"] }, { fx: "whisk", ids: ["a"], side: "out" }], "움직인 손님 위의 느낌표, 그리고 칸으로");
   const touched = stage({ ...cut, out: ["b"] });
-  assert.deepEqual(touched.slice(0, 2), [{ fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: { x: stand.x, z: stand.z }, side: "run" }], "기둥 둘레가 번쩍이며 터진다");
-  assert.deepEqual(touched.slice(2).map((effect) => [effect.fx, effect.ids ?? effect.side, effect.wait > 0]), [["cheer", ["a", "b"], true], ["burst", "run", true], ["hop", [], true]], "달린 쪽이 모두 기뻐 뛰고, 칸이 터지며 잡혀 있던 손님이 풀려난다");
-  assert.ok(touched[3].at.x > box.minX && touched[3].at.x < box.maxX && touched[3].at.z > box.minZ && touched[3].at.z < box.maxZ);
+  assert.deepEqual(touched.slice(0, 3), [{ fx: "hit", ids: ["a", "it"], side: "run", big: true }, { fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: { x: stand.x, z: stand.z }, side: "run" }], "닿은 손님과 술래가 그 자리에서 멎고, 기둥 둘레가 번쩍이며 터진다");
+  assert.deepEqual(touched.slice(3).map((effect) => [effect.fx, effect.ids ?? effect.side, effect.wait > 0]), [["cheer", ["a", "b"], true], ["burst", "run", true], ["hop", [], true]], "달린 쪽이 모두 기뻐 뛰고, 칸이 터지며 잡혀 있던 손님이 풀려난다");
+  assert.ok(touched[4].at.x > box.minX && touched[4].at.x < box.maxX && touched[4].at.z > box.minZ && touched[4].at.z < box.maxZ);
   assert.deepEqual(stage({ ...won, why: "caught", out: ["a", "b"] }).map((effect) => [effect.fx, effect.ids ?? effect.side]), [["cheer", ["it"]], ["burst", "run"], ["hop", ["a", "b"]]], "술래가 이기면 술래가 뛰고, 칸에 있던 손님은 뛰어나온다");
   assert.deepEqual(stage({ ...won, out: [] }).map((effect) => effect.fx), ["cheer"]);
   assert.deepEqual([stage(start), stage(first)], [[], []]);

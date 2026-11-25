@@ -23,12 +23,17 @@
 // a row an event and a cell a reader's part in it (`momentOf`), and its
 // stages as another (`stageOf`).
 //
+// The acts of a game are done with the body, not with a key (`touching`,
+// `aimStep`): a game names what its guests touch as `CONTACTS` and whom
+// they call out by looking as `AIMS`, and this page says so to the room by
+// itself (game.js). Their kinds are in the page's list as `toucher`s.
+//
 // The ground says a game is on as well (`marksIn`): a game names its chalk
 // as `places` and how each is lit in each of its phases, and every game's
 // chalk gathers and ends alike.
 //
 // Nothing here keeps state.
-import { GAME, itsOf, keepIn, running } from "../../shared/game.js";
+import { GAME, apart, itsOf, keepIn, running } from "../../shared/game.js";
 import { allowed } from "./emote.js";
 import { named } from "./words.js";
 
@@ -218,6 +223,124 @@ export const opener = ({ kind, icon, words, at, stand }) => ({
   stage() {},
 });
 
+/**
+ * A kind of the play table that no key does: the page sends it by itself
+ * when its guest's body touches what the kind is about (`touching`), or
+ * their eyes have been on it long enough (`aimStep`). It is in the page's
+ * list so the room's table and the page's have the same kinds; nothing is
+ * offered, and a refusal of it is not read out.
+ */
+export const toucher = ({ kind, label, icon }) => ({
+  kind,
+  label,
+  icon,
+  offer: "touch",
+  clips: {},
+  available: (view, target) => allowed(kind, view, target, { hands: false }),
+  // What happens in a game is told by the game's own events (`newsOf`), never by a `played`.
+  line: () => null,
+  stage() {},
+});
+
+/** Page ms before the same contact is said again when a game's row names none: a touch the room turned down (a pose it had not heard yet) is said again while the bodies still touch. */
+const TOUCH_REST_MS = 250;
+/** Page ms after the feet come down within which a contact is a landing on the thing. */
+export const LANDED_MS = 260;
+
+/**
+ * 몸으로 하는 판정: what this guest's body touches right now, as the page
+ * says it to the room: { sends: [{ kind, key, restMs, target?, pick? }],
+ * inside }. `rows` is a game's `CONTACTS`, a row a kind:
+ *
+ *   kind     the kind of the play table the contact is (its own conditions, `allowed`, say who touches and when)
+ *   metres   (view) how near the guest's middle is to the target's when they touch: the room's rule, as its welcome has it
+ *   targets  (view) what there is to touch: guests of the snapshot, or places { x, z }
+ *   restMs   page ms before the same contact is said again
+ *   lands    the thing can be come down on out of a jump: in the air over it nothing is said, and a contact within
+ *            `LANDED_MS` of the feet coming down says so (`pick` 1)
+ *   enters   the contact is running into the thing, not standing at it: it is said on the frame the guest comes
+ *            within reach and not again until they have stepped out of it. A guest who waits on the thing for it
+ *            to matter (a thief on the jail's line before anyone is in it) has to step off and run in again.
+ *
+ * `view` is the play view (game.js `playView`) with `clock` (page ms),
+ * `touched` { [key]: the page ms until which that contact rests },
+ * `inside` (what the last frame answered as `inside`: the contacts of
+ * `enters` rows the guest was within reach of) and `feet` { airborne,
+ * landedMs: page ms since the feet came down }.
+ */
+export function touching(rows, view) {
+  const inside = {};
+  if (!afoot(view)) return { sends: [], inside };
+  const sends = [];
+  for (const row of rows) {
+    if (row.lands && view.feet?.airborne) continue;
+    const reach = row.metres(view);
+    for (const target of row.targets(view)) {
+      const key = `${row.kind}:${target.id ?? ""}`;
+      if (apart(view.me, target) > reach) continue;
+      if (row.enters) inside[key] = true;
+      if ((view.touched?.[key] ?? 0) > view.clock || (row.enters && view.inside?.[key])) continue;
+      if (allowed(row.kind, view, target.id ? target : null, { hands: false })) continue;
+      const landed = Boolean(row.lands) && (view.feet?.landedMs ?? Infinity) <= LANDED_MS;
+      sends.push({ kind: row.kind, key, restMs: row.restMs ?? TOUCH_REST_MS, ...(target.id ? { target: target.id } : null), ...(landed ? { pick: 1 } : null) });
+    }
+  }
+  return { sends, inside };
+}
+
+/** How far off the middle of where the guest or the camera looks a guest may be and still be looked at, in radians: `hold` for the one already looked at, so a step of theirs does not break it. */
+export const AIM_CONE = Object.freeze({ take: 0.4, hold: 0.55 });
+const turnOff = (angle) => Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+
+/**
+ * Whom this guest has their eyes on, out of the guests a game's aim is for
+ * (`row.targets(view)`): within `row.metres`, with nothing between
+ * (`view.sees`, game.js `inSight`), and the nearest to the middle of where
+ * the guest's body (`look.yaw`) or their camera (`look.cameraYaw`) looks,
+ * inside `AIM_CONE`. `held` is the id looked at last frame. Null for nobody.
+ */
+export function eyed(row, view, look, held = null) {
+  if (!afoot(view)) return null;
+  let best = null;
+  let least = Infinity;
+  for (const target of row.targets(view)) {
+    if (apart(view.me, target) > row.metres || allowed(row.begin, view, target, { hands: false })) continue;
+    const bearing = Math.atan2(target.x - view.me.x, target.z - view.me.z);
+    const off = Math.min(turnOff(bearing - look.yaw), turnOff(bearing - look.cameraYaw));
+    if (off > (target.id === held ? AIM_CONE.hold : AIM_CONE.take) || off >= least) continue;
+    if (!(view.sees?.(target) ?? true)) continue;
+    least = off;
+    best = target;
+  }
+  return best;
+}
+
+/**
+ * 바라보고 부르기: one frame of a held aim. `row` is a row of a game's `AIMS`:
+ *
+ *   kind     the kind of the play table the aim ends in (찾았다)
+ *   begin    the kind that tells the room whom the guest looks at, from now
+ *   drop     the kind that tells it they look at nobody
+ *   metres   how far off a guest can be looked at
+ *   ms       (view) how long the eyes stay on them: the room's rule
+ *   targets  (view) the guests it is for
+ *
+ * `aim` is what the last frame answered ({ id, since, called }, or null)
+ * and `clock` page ms. Answers { aim, sends: [{ kind, target? }], fill }:
+ * the aim now, what the page says to the room about it, and 0..1 how far
+ * the ring round the guest looked at has filled. Looking at someone else
+ * starts over; looking away, or the guest getting behind something, drops
+ * it; held for `ms` it calls them out, once.
+ */
+export function aimStep(row, aim, view, look, clock) {
+  const target = eyed(row, view, look, aim?.id ?? null);
+  if (!target) return { aim: null, sends: aim && !aim.called ? [{ kind: row.drop }] : [], fill: 0 };
+  if (target.id !== aim?.id) return { aim: { id: target.id, since: clock, called: false }, sends: [{ kind: row.begin, target: target.id }], fill: 0 };
+  const fill = Math.min(1, (clock - aim.since) / row.ms(view));
+  if (fill < 1 || aim.called) return { aim, sends: [], fill };
+  return { aim: { ...aim, called: true }, sends: [{ kind: row.kind, target: target.id }], fill };
+}
+
 /** The seconds of the beat before a game begins that its players read big over the middle of the screen. */
 const COUNT_FROM = 3;
 /** The seconds before a gathering nobody starts is called off from which its band says so. */
@@ -338,13 +461,21 @@ export function momentOf(table, event, how, { words = {}, ...cast } = {}) {
  *   { fx: "pulse", ids }         the ring under each guest's feet beats once
  *   { fx: "cheer", ids }         each guest jumps for joy where they stand, and gold stars fly from them
  *   { fx: "flash", mark, side }  the game's mark on the ground of that name (`marksIn`) flashes in the colour of `side`
+ *   { fx: "hit", ids, side, big }
+ *                                bodies met (a tag, a hand on a back, a body on the jail's line): the guests of `ids` stop
+ *                                dead for a few frames, stars fly from between them and the camera of one who is in it
+ *                                is knocked; `big` is the one that ends a game
+ *   { fx: "slam", id, at, thing }
+ *                                guest `id` came down on `at` { x, z } out of the air: a stomp with twice the ring and the
+ *                                stars, the thing squashed flat and the body stopped dead where it landed
+ *   { fx: "puff", at }           dust at `at` { x, z }: a touch that missed by a little
  *
  * Any of them may say `wait`, the seconds it holds off: what follows a
  * catch (the winners' cheer, the caught let out of the box) waits for the
  * catch to land. An effect on a guest the reader is not to see
  * (`hidesFrom`) is not played for that guest.
  */
-export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse", "cheer", "flash"]);
+export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse", "cheer", "flash", "hit", "slam", "puff"]);
 
 /** Seconds the end of a game waits for what ended it (a stamp on the can, a body on its way to the box) before its own stage. */
 const AFTER_THE_LAST = 1.05;

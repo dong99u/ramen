@@ -54,10 +54,10 @@ function field(spots = {}, rules = {}) {
       return kit.wait(room.rules.gameStartMs);
     },
     /** A play of the table, as the page's message would arrive; the events it made. */
-    play(id, kind, target) {
-      const parsed = parseClientMessage(JSON.stringify(toServer.play(kind, target ? { target } : undefined)));
+    play(id, kind, target, { wait = 600, pick } = {}) {
+      const parsed = parseClientMessage(JSON.stringify(toServer.play(kind, { ...(target ? { target } : null), pick })));
       assert.equal(parsed.ok, true, parsed.code);
-      return feed({ type: "play", id, ...parsed.msg }, 600);
+      return feed({ type: "play", id, ...parsed.msg }, wait);
     },
     /** The page of guest `by` says the can is at (dx, dz) from the middle of the circle. */
     roll(by, [dx, dz], { rest = false, wait = 80 } = {}) {
@@ -89,10 +89,15 @@ function field(spots = {}, rules = {}) {
       assert.equal(kit.game.phase, "hunting");
       return { it, hiders };
     },
-    /** The 술래 calls a hider out and gets a foot on the can. */
+    /** The 술래 keeps their eyes on a hider for the time it takes and calls them out; the events of the call. */
+    call(it, id) {
+      kit.play(it, "kankeri_aim", id);
+      return kit.play(it, "kankeri_find", id);
+    },
+    /** The 술래 calls a hider out and runs into the can. */
     catch(it, id) {
       kit.walk(it, off(2, -3));
-      kit.play(it, "kankeri_find", id);
+      kit.call(it, id);
       kit.walk(it, off(0, -0.6));
       return kit.play(it, "kankeri_step");
     },
@@ -254,15 +259,18 @@ test("찾았다: 술래가 8 m 안의 손님을 부르는 것만으로는 잡히
   assert.equal(park.refusal(park.play(first, "kankeri_find", second)), "notIt", "술래만 부른다");
   park.walk(first, off(7, 6));
   park.walk(it, off(0, -2));
+  assert.equal(park.refusal(park.play(it, "kankeri_aim", first)), "far", "8 m 밖은 바라봐도 소용없다");
   assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "far", "8 m 밖");
-  assert.equal(park.refusal(park.play(it, "kankeri_step")), "far", "깡통에서 멀다");
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "nobody", "부른 손님이 없다");
   park.walk(it, off(1, 1));
-  assert.deepEqual(park.play(it, "kankeri_find", first).map((event) => [event.what, event.id, event.to]), [["found", it, first]]);
+  assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "noAim", "바라보지 않고는 부르지 못한다");
+  assert.deepEqual(park.call(it, first).map((event) => [event.what, event.id, event.to]), [["found", it, first]]);
   assert.deepEqual([park.game.phase, park.game.found, park.game.caught], ["racing", [first], []]);
   assert.equal(roleIn(park.game, first), "found");
   assert.equal(park.refusal(park.play(it, "kankeri_find", first)), "found", "두 번 부르지 않는다");
   park.walk(first, off(6, 5));
   assert.deepEqual([park.guest(first).x, park.guest(first).z], off(6, 5), "불린 손님은 아직 뛸 수 있다");
+  park.walk(it, off(2, 2));
   assert.equal(park.refusal(park.play(it, "kankeri_step")), "far", "깡통까지 돌아가야 한다");
   park.walk(it, off(0.3, -0.5));
   const stepped = park.play(it, "kankeri_step");
@@ -311,7 +319,7 @@ test("깡통 차기: 불린 손님도 술래보다 먼저 차면 잡히지 않�
   const park = field(three);
   const { it, hiders } = park.hunt();
   park.walk(it, off(3, -3));
-  park.play(it, "kankeri_find", hiders[0]);
+  park.call(it, hiders[0]);
   park.walk(hiders[0], off(0.4, 0));
   assert.equal(park.roll(hiders[0], [-2, 0])[0].what, "kicked");
   park.walk(it, off(0, -0.5));
@@ -354,7 +362,7 @@ test("끝: 모두 잡히면 술래가 이기고, 결과는 모두에게 가며, 
   const { it, hiders } = park.hunt();
   park.catch(it, hiders[0]);
   park.walk(it, off(2, -3));
-  park.play(it, "kankeri_find", hiders[1]);
+  park.call(it, hiders[1]);
   park.walk(it, off(0, -0.6));
   const ended = park.play(it, "kankeri_step");
   assert.deepEqual(ended.map((event) => event.what), ["caught", "over"]);
@@ -402,7 +410,7 @@ test("나가기: 불린 손님이 나가면 술래는 다시 찾고, 숨은 손�
   const park = field(three);
   const { it, hiders } = park.hunt();
   park.walk(it, off(3, -3));
-  park.play(it, "kankeri_find", hiders[0]);
+  park.call(it, hiders[0]);
   park.leave(hiders[0]);
   assert.deepEqual([park.game.phase, park.game.found], ["hunting", []]);
   const off2 = park.leave(hiders[1]).filter((event) => event.kind === "game");
@@ -469,7 +477,7 @@ test("나가기 버튼: 찾는 동안 불린 손님이 나가면 술래는 다�
   const { it, hiders } = park.hunt(fourIds);
   park.catch(it, hiders[0]);
   park.walk(it, off(3, -3));
-  park.play(it, "kankeri_find", hiders[1]);
+  park.call(it, hiders[1]);
   assert.equal(park.game.phase, "racing");
   assert.deepEqual(whats(park.quit(hiders[1])), [["leave", hiders[1], 3]]);
   assert.deepEqual([park.game.phase, park.game.found, park.game.caught], ["hunting", [], [hiders[0]]]);
@@ -677,7 +685,7 @@ test("다시 모으기: 세는 동안, 불린 손님이 있는 동안, 깡통이
 
   const racing = hostHides();
   racing.park.walk(racing.it, off(2, -3));
-  racing.park.play(racing.it, "kankeri_find", racing.hiders[0]);
+  racing.park.call(racing.it, racing.hiders[0]);
   assert.deepEqual([racing.park.game.phase, racing.park.game.found], ["racing", [racing.hiders[0]]]);
   assert.deepEqual(racing.park.host("haruharu", "regather")[0].out, [], "불렸을 뿐인 손님은 우리에 없었다");
   assert.deepEqual(racing.park.game, gathered(fourIds, "haruharu", racing.park.now));
@@ -719,4 +727,99 @@ test("연 손님: 벌어진 판에서도 결과가 뜬 뒤에도, 연 손님이 
   assert.deepEqual(park.game, gathered(["dongdong", "yunayuna"], "dongdong", park.now));
   park.leave("dongdong");
   assert.equal(park.game.by, "yunayuna", "방을 나가도 같다");
+});
+
+test("몸으로 밟기: 깡통 밟기는 키가 아니라 술래의 몸이 깡통에 닿은 것이고, 방은 0.9 m에 늦게 닿는 걸음의 여유 0.8 m까지 받는다", () => {
+  const R = defaultRules;
+  assert.deepEqual([R.kankeriStepReach, R.kankeriSlack, KANKERI.stepReach, KANKERI.slack], [0.9, 0.8, 0.9, 0.8], "닿는 거리와 여유는 방의 규칙이다");
+  assert.equal(plays.kankeri_step.target, undefined, "서서 누르는 자리가 없다: 닿은 것은 화면이 스스로 말한다");
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.walk(it, off(2, -3));
+  park.call(it, hiders[0]);
+  const reach = R.kankeriStepReach + R.kankeriSlack;
+  park.walk(it, off(0, -(reach + 0.1)));
+  assert.equal(park.refusal(park.play(it, "kankeri_step")), "far", "여유를 넘는 거리에서는 닿은 것이 아니다");
+  assert.equal(park.game.phase, "racing");
+  park.walk(it, off(0, -(reach - 0.05)));
+  const stepped = park.play(it, "kankeri_step");
+  assert.deepEqual(stepped.map((event) => [event.what, event.caught, event.perfect ?? false]), [["caught", [hiders[0]], false]], "달려와 부딪힌 것은 그냥 밟은 것이다");
+
+  const near = field(three, { kankeriStepReach: 0.4, kankeriSlack: 0.1 });
+  const round = near.hunt();
+  near.walk(round.it, off(2, -3));
+  near.call(round.it, round.hiders[0]);
+  near.walk(round.it, off(0, -0.6));
+  assert.equal(near.refusal(near.play(round.it, "kankeri_step")), "far", "방이 줄인 거리를 따른다");
+  near.walk(round.it, off(0, -0.45));
+  assert.equal(near.play(round.it, "kankeri_step")[0].what, "caught");
+});
+
+test("완벽한 밟기: 술래가 뛰어올라 깡통 위에 내려서면 같은 잡기가 perfect로 알려지고, 방이 본 점프가 없으면 화면이 그렇게 말해도 그냥 밟기다", () => {
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  park.walk(it, off(2, -3));
+  park.call(it, hiders[0]);
+  park.walk(it, off(0, -0.5));
+  park.play(it, "jump", null, { wait: 100, pick: 8 });
+  const landed = park.play(it, "kankeri_step", null, { wait: 450, pick: 1 });
+  assert.deepEqual(landed.filter((event) => event.kind === "game").map((event) => [event.what, event.caught, event.perfect]), [["caught", [hiders[0]], true]]);
+  assert.deepEqual(park.game.caught, [hiders[0]], "결과는 그냥 밟기와 같다");
+
+  park.call(it, hiders[1]);
+  const claimed = park.play(it, "kankeri_step", null, { wait: KANKERI.stompMs + 100, pick: 1 });
+  assert.deepEqual(claimed.map((event) => [event.what, event.perfect ?? false]).slice(0, 1), [["caught", false]], "점프가 오래전이면 그냥 밟기다");
+
+  const liar = field(three);
+  const round = liar.hunt();
+  liar.walk(round.it, off(2, -3));
+  liar.call(round.it, round.hiders[0]);
+  liar.walk(round.it, off(0, -0.5));
+  assert.equal(liar.play(round.it, "kankeri_step", null, { pick: 1 })[0].perfect, undefined, "뛰지 않은 손님의 화면이 내려섰다고 말해도 방은 믿지 않는다");
+});
+
+test("바라보고 부르기: 찾았다는 술래가 숨은 손님을 0.5초 바라본 끝에 나오고, 방이 그 시간을 잰다. 그 전에는 이르고, 눈을 떼면 없던 일이 된다", () => {
+  const R = defaultRules;
+  assert.deepEqual([R.kankeriAimMs, KANKERI.aimMs], [500, 500]);
+  const park = field(three);
+  const { it, hiders } = park.hunt();
+  const [first, second] = hiders;
+  park.walk(it, off(1, 1));
+  assert.equal(park.refusal(park.play(first, "kankeri_aim", second)), "notIt", "술래만 바라본다");
+  assert.deepEqual(park.play(it, "kankeri_aim", first, { wait: 100 }), [], "바라보기 시작한 것은 소식이 아니다");
+  assert.deepEqual(park.game.aim, { id: first, since: park.now }, "누구를 언제부터 보는지는 판에 실려, 그 손님의 화면도 읽는다");
+  const early = park.play(it, "kankeri_find", first, { wait: 200 });
+  assert.equal(park.refusal(early), "early", "0.5초가 되기 전에는 부르지 못한다");
+  assert.ok(early[0].wait > 0 && early[0].wait <= R.kankeriAimMs, `남은 시간과 함께 거절된다: ${early[0].wait}`);
+  assert.equal(park.game.phase, "hunting");
+  assert.equal(park.refusal(park.play(it, "kankeri_find", second, { wait: 300 })), "noAim", "바라본 손님만 부른다");
+  assert.deepEqual(park.play(it, "kankeri_find", first, { wait: 0 }).map((event) => [event.what, event.to]), [["found", first]], "0.5초를 채우면 불린다");
+  assert.equal(park.game.aim ?? null, null, "부르고 나면 바라보는 손님이 없다");
+
+  // 숨은 손님이 가려지면 술래의 화면이 눈을 뗐다고 말한다: 채우던 것은 없던 일이 된다.
+  park.play(it, "kankeri_aim", second, { wait: 100 });
+  assert.equal(park.game.aim.id, second);
+  assert.deepEqual(park.play(it, "kankeri_drop", null, { wait: 300 }), []);
+  assert.equal(park.game.aim ?? null, null);
+  assert.equal(park.refusal(park.play(it, "kankeri_find", second, { wait: 300 })), "noAim", "가려진 뒤에는 시간이 지나도 불리지 않는다");
+  assert.equal(roleIn(park.game, second), "hider");
+  // 다시 보이면 처음부터 다시 채운다.
+  park.play(it, "kankeri_aim", second, { wait: 100 });
+  assert.equal(park.refusal(park.play(it, "kankeri_find", second, { wait: 100 })), "early");
+  assert.equal(park.play(it, "kankeri_find", second, { wait: 400 })[0].what, "found");
+
+  const quiet = field(three);
+  const round = quiet.hunt();
+  quiet.walk(round.it, off(1, 1));
+  quiet.play(round.it, "kankeri_aim", round.hiders[0], { wait: 100 });
+  quiet.wait(R.kankeriAimMs + KANKERI.aimStaleMs + 100);
+  assert.equal(quiet.game.aim ?? null, null, "말이 끊긴 화면의 바라보기는 방이 잊는다");
+  assert.equal(quiet.refusal(quiet.play(round.it, "kankeri_find", round.hiders[0], { wait: 0 })), "noAim");
+
+  const slow = field(three, { kankeriAimMs: 2000 });
+  const long = slow.hunt();
+  slow.walk(long.it, off(1, 1));
+  slow.play(long.it, "kankeri_aim", long.hiders[0], { wait: 100 });
+  assert.equal(slow.refusal(slow.play(long.it, "kankeri_find", long.hiders[0], { wait: 1000 })), "early", "방이 늘린 시간을 따른다");
+  for (const kind of ["kankeri_aim", "kankeri_drop"]) assert.ok(sendable(plays).includes(kind), `${kind}: 방이 받는 놀이로 인사에 실린다`);
 });

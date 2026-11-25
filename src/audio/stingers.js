@@ -83,7 +83,8 @@ const made = ({ tones = [], breaths = [] }) => (context, output, when, volume) =
  * The stingers by name: the whistle that starts a game and sends the 술래
  * off, the tick of the last seconds of a gathering, the alarm of a guest
  * found, the thud of a foot on the can, the whoop of a body whisked away,
- * the pop of a burst, the fanfare of the freed, and the result won or lost.
+ * the pop of a burst, the fanfare of the freed, the result won or lost, the
+ * smack of two bodies meeting and the slam of a body coming down on the can.
  */
 export const STINGERS = {
   whistle: made({
@@ -127,5 +128,10 @@ export const STINGERS = {
       { wave: "triangle", from: 466, at: 0.22, seconds: 0.22, gain: 0.12 },
       { wave: "triangle", from: 392, to: 330, at: 0.44, seconds: 0.6, gain: 0.12 },
     ],
+  }),
+  smack: made({ tones: [{ from: 240, to: 90, seconds: 0.12, gain: 0.34 }, { wave: "triangle", from: 880, to: 1320, seconds: 0.06, gain: 0.1 }], breaths: [{ band: 1800, seconds: 0.06, gain: 0.26 }] }),
+  slam: made({
+    tones: [{ from: 190, to: 38, seconds: 0.42, gain: 0.6 }, { wave: "triangle", from: 1320, to: 1760, at: 0.02, seconds: 0.09, gain: 0.1 }],
+    breaths: [{ band: 700, seconds: 0.12, gain: 0.42, kind: "lowpass" }, { band: 4200, at: 0.01, seconds: 0.08, gain: 0.12 }],
   }),
 };

@@ -4,7 +4,8 @@
  * and chants 「だるまさんが転んだ」. While the chant runs the others come nearer
  * from the start line; at its last syllable the 술래 turns and looks, and
  * whoever moves then is caught and waits beside the post. A runner who gets
- * to the post during a chant and cuts in (끊었다!) wins it for the runners.
+ * to the 술래 during a chant and touches their back (끊었다!) wins it for the
+ * runners: nobody presses a key, the runner's page says so on contact.
  * The 술래 wins by catching everyone, or by keeping them off until the time
  * is up.
  *
@@ -25,7 +26,7 @@
  * and when (`posedAt`), and the jumps of the play table.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
+import { TOUCH, apart, finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 
 const { post, stand, line, box, ground } = contract.world.park.daruma;
 /**
@@ -49,8 +50,10 @@ export const DARUMA = Object.freeze({
   syllables: Object.freeze(["다", "루", "마", "상", "가", "코", "론", "다"]),
   /** Metres from where the 술래 stands within which a guest opens or joins a game. */
   joinReach: 2.2,
-  /** Metres from where the 술래 stands within which a runner cuts in. */
-  touchReach: 1.5,
+  /** Metres from where the 술래 stands at which a runner touches their back: the room's `darumaTouchReach`, or this. */
+  touchReach: TOUCH.reach,
+  /** Metres the room allows past that for what it has not heard yet (shared/game.js `TOUCH`): the room's `darumaSlack`, or this. */
+  slack: TOUCH.slack,
   /** Metres a runner may be off where they stood when the look began before they have moved: the room's `darumaStill`, or this. */
   still: 0.3,
   /** How long the runners have to get behind the line: the room's `darumaReadyMs`, or this. */
@@ -289,10 +292,9 @@ export const darumaKinds = {
       return [news(room, "rush", game.it, { until: game.until })];
     },
   },
-  /** 끊었다!: a runner who is not caught, at the post while the 술래 chants, wins the game for the runners. */
+  /** 끊었다!: a runner who is not caught and touches the 술래's back while they chant wins the game for the runners. The page says it by itself on contact. */
   daruma_touch: {
     who: "standing",
-    target: { place: () => DARUMA.stand, metres: DARUMA.touchReach },
     cooldownMs: 300,
     needs({ actor, cart }) {
       const game = darumaOf(cart);
@@ -301,6 +303,7 @@ export const darumaKinds = {
       if (role !== "runner") return role === "caught" ? "caught" : "notRunner";
       return game.phase === "chant" ? null : "looking";
     },
+    guard: (room, actor) => (apart(actor, DARUMA.stand) > ofRoom(room, "touchReach") + ofRoom(room, "slack") ? "far" : null),
     apply: (room, actor) => end(room, room.game, { winner: "runners", why: "touch", by: actor.id }),
   },
 };

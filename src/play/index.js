@@ -13,7 +13,10 @@
 //                let go like a key: input/controls.js reads it, so it has no
 //                click), "round" (a beat of a game the guest is playing, sent
 //                by that game: nothing is offered; so is 데마에's 그만두기,
-//                sent by the delivery's own strip) or "auto" (the room starts
+//                sent by the delivery's own strip), "touch" (an act of a game
+//                on the field that the body does: the page sends it by itself
+//                when its guest touches or looks long enough, play/session.js
+//                `toucher`; nothing is offered) or "auto" (the room starts
 //                it; nothing is offered)
 //   available    null when the guest can do it now, else { reason, ... } as the
 //                room's refusal would say it (see emote.js `allowed` for the view)

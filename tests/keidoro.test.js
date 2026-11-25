@@ -144,7 +144,7 @@ test("규칙: 시간과 거리는 모두 방의 규칙이라 ROOM_RULES로 바�
     assert.ok(Number.isFinite(R[rule]) && R[rule] > 0, `${rule}: 서버가 ROOM_RULES에서 받아들이는 양수 규칙`);
     assert.equal(R[rule], KEIDORO[own], rule);
   }
-  assert.deepEqual([R.keidoroCountMs, R.keidoroRoundMs, R.keidoroSafeMs, R.keidoroReach, R.keidoroFreeReach, R.keidoroSlack], [10000, 180000, 3000, 1.3, 1, 0.8]);
+  assert.deepEqual([R.keidoroCountMs, R.keidoroRoundMs, R.keidoroSafeMs, R.keidoroReach, R.keidoroFreeReach, R.keidoroSlack], [10000, 180000, 3000, 0.9, 0.5, 0.8]);
   const seen = publicRules({ ...R, keidoroReach: 2, keidoroFreeReach: 1.5 });
   assert.deepEqual([seen.keidoroReach, seen.keidoroFreeReach, "keidoroSlack" in seen], [2, 1.5, false]);
   const quick = park(three, { keidoroCountMs: 500, keidoroRoundMs: 2000, keidoroReach: 3, keidoroSlack: 0.1 });
@@ -264,7 +264,7 @@ test("세기: 경찰은 감옥 안에 서서 10초 동안 움직이지 못하고
   assert.deepEqual([p.guest(police[0]).x, p.guest(police[0]).z], out(3), "다 세면 경찰도 걷는다");
 });
 
-test("잡기: 방은 두 손님의 자리로 판정한다. 1.3 m에 늦게 닿는 걸음의 여유 0.8 m까지 잡히고, 잡힌 도둑은 감옥에 서서 나가지 못하며, 낀 모두가 듣는다", () => {
+test("잡기: 방은 두 손님의 자리로 판정한다. 몸이 닿는 0.9 m에 늦게 닿는 걸음의 여유 0.8 m까지 잡히고, 잡힌 도둑은 감옥에 서서 나가지 못하며, 낀 모두가 듣는다", () => {
   const p = park(four);
   const { police, thieves } = p.chase();
   const [cop, mate] = police;
@@ -293,7 +293,7 @@ test("잡기: 방은 두 손님의 자리로 판정한다. 1.3 m에 늦게 닿�
   assert.deepEqual(p.game.jailed, [first]);
 });
 
-test("풀어 주기: 잡히지 않은 도둑이 감옥의 변에 닿아 누르면 갇힌 도둑이 모두 풀려나고, 3초 동안은 다시 잡히지 않는다. 경찰과 갇힌 도둑은 풀지 못한다", () => {
+test("풀어 주기: 잡히지 않은 도둑이 감옥의 변에 몸이 닿으면(0.5 m에 여유 0.8 m) 갇힌 도둑이 모두 풀려나고, 3초 동안은 다시 잡히지 않는다. 경찰과 갇힌 도둑은 풀지 못한다", () => {
   const p = park(crowd(5));
   const { police, thieves } = p.chase();
   const [cop] = police;

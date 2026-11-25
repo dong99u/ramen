@@ -1,12 +1,12 @@
 // だるまさんが転んだ (shared/daruma.js) on the page: the key at the post, the
-// 술래's one key, the runner's 끊었다, and what a guest reads of a game that is
-// on: the mark they wear (on the name tag and round their feet), the band with
+// 술래's one key, the runner's hand on the 술래's back (`CONTACTS`), and what a
+// guest reads of a game that is on: the mark they wear (on the name tag and round their feet), the band with
 // the chant, the next thing to do and the roster, and of each thing that
 // happens the sentence, the moment and the stage. Nothing here keeps state.
 import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
-import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, toucher, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { post, stand, line, box, ground, syllables } = DARUMA;
@@ -86,32 +86,15 @@ const turn = {
   stage() {},
 };
 
-/** 끊었다!: a runner's key at the post while the 술래 chants. It is offered only from where it can be done: no key walks a runner into the 술래's look. */
-const touch = {
-  kind: "daruma_touch",
-  label: "끊었다!",
-  icon: "highfive",
-  offer: "place",
-  clips: {},
-  available: (view) => allowed("daruma_touch", view),
-  spots(view) {
-    const game = gameOf(view);
-    if (!afoot(view) || roleIn(game, view.me.id) !== "runner" || (game.phase !== "chant" && game.phase !== "look")) return [];
-    if (Math.hypot(view.me.x - stand.x, view.me.z - stand.z) > DARUMA.touchReach) return [];
-    return [
-      {
-        at: POST_AT,
-        reach: 0.5,
-        stand: { x: view.me.x, z: view.me.z, yaw: Math.atan2(post.x - view.me.x, post.z - view.me.z) },
-        status: "기둥에 닿았어요!",
-        detail: "술래가 외치는 동안 누르면 이겨요.",
-        off: allowed("daruma_touch", view),
-      },
-    ];
-  },
-  line: () => null,
-  stage() {},
-};
+/** 끊었다!: no key does it. The page says it when the runner's body touches the 술래's (`CONTACTS`). */
+const touch = toucher({ kind: "daruma_touch", label: "끊었다!", icon: "highfive" });
+
+/**
+ * 몸으로 하는 판정 (play/session.js `touching`): a runner's body on the
+ * 술래's back, while they chant, is 끊었다. During a look the kind's own
+ * condition keeps it unsaid, and a runner that near has moved anyway.
+ */
+export const CONTACTS = [{ kind: "daruma_touch", metres: (view) => view.rules?.darumaTouchReach ?? DARUMA.touchReach, targets: (view) => (gameOf(view)?.phase === "chant" ? [POST] : []) }];
 
 export default [open, turn, touch];
 
@@ -188,13 +171,13 @@ export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
     },
     chant: {
       it: ["눈을 감고 외치는 중", now >= game.turnAt && !game.rushAt ? press("돌아보기") : "조금 있으면 돌아볼 수 있어요."],
-      runner: ["지금이에요! 기둥으로 가요.", thumb ? "기둥에 닿아 끊었다!를 누르면 이겨요. 말이 끝나면 멈춰요." : "기둥에 닿아 E · 끊었다! 말이 끝나면 멈춰요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 기둥에 닿으면 같이 이겨요."],
+      runner: ["지금이에요! 술래에게 달려가요.", "술래의 등에 몸이 닿으면 이겨요. 말이 끝나면 멈춰요."],
+      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 술래의 등에 닿으면 같이 이겨요."],
     },
     look: {
       it: ["움직이는 친구는 잡혀요.", now >= game.turnAt ? press("다시 외치기") : "잠깐 지켜봐요."],
       runner: ["멈춰요!", "술래가 보는 동안 걷거나 뛰면 잡혀요. 박수나 인사는 괜찮아요."],
-      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 기둥에 닿으면 같이 이겨요."],
+      caught: ["잡혔어요 · 기둥 옆에서 기다려요.", "친구가 술래의 등에 닿으면 같이 이겨요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -220,7 +203,7 @@ export function banner(game, id, { now, names, where = "far", touch: thumb = fal
   if (game.phase === "over") {
     const { winner, why, by } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "달린 쪽의 승리!";
-    const how = winner === "it" ? ENDED[why] : by === id ? "기둥에 닿았어요" : `${named(names, by)}이 기둥에 닿았어요`;
+    const how = winner === "it" ? ENDED[why] : by === id ? "술래의 등에 닿았어요" : `${named(names, by)}이 술래의 등에 닿았어요`;
     return resultBanner(WORDS, where, { winner, title, why: how, roster });
   }
   if (SIZES[where] === "chip") return chipBanner(game, WORDS);
@@ -327,13 +310,13 @@ const POST = { x: stand.x, z: stand.z };
 const BOX = { x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 };
 /**
  * The stages of the game (play/session.js `stageOf`): a "!" over the runner
- * who moved, whisked into the box, a burst at the post a runner reached, and
- * the result (`resultStage`).
+ * who moved, whisked into the box, the runner and the 술래 stopped dead where
+ * the hand met the back and a burst at the post, and the result (`resultStage`).
  */
 const STAGES = {
   regather: (event) => regatherStage(event, BOX),
   moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
-  over: (event) => [...(event.winner === "runners" ? [{ fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
+  over: (event) => [...(event.winner === "runners" ? [{ fx: "hit", ids: [event.by, event.it], side: "run", big: true }, { fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
 };
 
 /** The game's chalk (play/session.js `marksIn`): the start line, the ground round the post a runner has to reach, and the box of the caught. */

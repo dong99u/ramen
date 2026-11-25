@@ -7,7 +7,9 @@ const STARS = { count: 14, speed: 3.4, size: 0.34, seconds: 0.75, gravity: 7.5, 
 /** A ring that spreads on the ground: from and to which radius (m), for how long (s), and how high it lies. */
 const RIPPLE = { from: 0.3, to: 1.9, seconds: 0.6, lift: 0.045 };
 /** How big the ring of each beat is, in the radius it spreads to. */
-const REACH = { burst: 2.1, stomp: 1.9, land: 1.4, cheer: 1.1 };
+const REACH = { burst: 2.1, stomp: 1.9, land: 1.4, cheer: 1.1, hit: 1.2, slam: 3.1, puff: 0.7 };
+/** The ring that fills round a guest someone keeps their eyes on: its radius (m), how high it lies, and how many pieces it fills by. */
+const AIM = { inner: 0.62, outer: 0.78, lift: 0.06, pieces: 48 };
 /** Metres over the ground a body's stars come from: about its middle. */
 const WAIST = 0.9;
 
@@ -51,13 +53,15 @@ let rippleShape = null;
  *               flashes the game's mark on the ground of that name (vfx/gamemarks.js)
  *   sound(name, at, by)
  *               a stinger (audio/stingers.js) at [x, y, z], the listener's own when it is `by` them
+ *   knock(ids, big)
+ *               bodies met: the camera of a guest who is one of `ids` takes a knock, a harder one when `big`
  *   still       the guest asked for less motion: bodies fade from place to place, and nothing flies
  *
  * An effect that has a guest's body (play/staging.js `BODY`) is drawn by the
  * frame loop: `bodyOf(id, pose)` answers where that body is this frame and
  * how it is squashed, over the pose the room has it at.
  */
-export function createGameFx({ scene, actors, unseen, bang, press, flash, sound, still = false }) {
+export function createGameFx({ scene, actors, unseen, bang, press, flash, sound, knock = () => {}, still = false }) {
   /** The bodies an effect has: id → { fx, age, from, side, at, thing, trail }. */
   const acts = new Map();
   /** The stars in the air, a burst an entry: { paints, stars: [{ sprite, vx, vy, vz, size }], age, seconds, gravity }. */
@@ -128,7 +132,56 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     pulse: ({ ids }) => ids.filter(seen).forEach((id) => actors.get(id).pulse()),
     cheer: ({ ids }) => ids.filter(seen).forEach((id) => take(id, "cheer")),
     flash: ({ mark, side }) => flash(mark, side),
+    hit: ({ ids, side, big = false }) => {
+      const bodies = ids.filter((id) => actors.has(id));
+      if (!bodies.length) return;
+      // Between the bodies that met, at the height of a hand.
+      const at = bodies.map(feet).reduce((sum, one) => ({ x: sum.x + one.x / bodies.length, y: sum.y + one.y / bodies.length, z: sum.z + one.z / bodies.length }), { x: 0, y: 0, z: 0 });
+      for (const id of bodies) take(id, "hit");
+      // One big star where they met, there for the frames the bodies stand still, and the small ones that fly from it.
+      stars([at.x, at.y + WAIST, at.z], side, { count: 1, speed: 0, size: big ? 1.9 : 1.3, seconds: 0.16, gravity: 0 });
+      stars([at.x, at.y + WAIST, at.z], side, big ? { count: 22, speed: STARS.speed * 1.2 } : { count: 10, speed: STARS.speed * 0.8, size: STARS.size * 0.8 });
+      ripple(at, at.y, side, big ? REACH.burst : REACH.hit);
+      sound("smack", [at.x, WAIST, at.z], bodies[0]);
+      knock(bodies, big);
+    },
+    slam: ({ id, at, thing }) => {
+      if (actors.has(id)) take(id, "slam");
+      stars([at.x, 0.3, at.z], "alert", { count: 1, speed: 0, size: 2, seconds: 0.2, gravity: 0 });
+      stars([at.x, 0.2, at.z], "it", { count: 26, speed: STARS.speed * 1.3 });
+      stars([at.x, 0.2, at.z], "alert", { count: 10, speed: STARS.speed * 0.7, size: STARS.size * 0.7 });
+      ripple(at, 0, "it", REACH.slam);
+      ripple(at, 0, "alert", REACH.stomp);
+      if (thing) press(thing);
+      sound("slam", [at.x, 0.2, at.z], id);
+      knock([id], true);
+    },
+    puff: ({ at }) => {
+      stars([at.x, 0.12, at.z], "out", { count: 5, speed: STARS.speed * 0.3, size: STARS.size * 0.6, seconds: 0.4, gravity: 1.5 });
+      ripple(at, 0, "out", REACH.puff);
+    },
   };
+
+  /** The ring round a guest someone keeps their eyes on: one mesh, drawn as far round as it has filled. */
+  let aimRing = null;
+  function drawAim(aim) {
+    if (!aim || !seen(aim.id)) {
+      if (aimRing) aimRing.visible = false;
+      return;
+    }
+    if (!aimRing) {
+      const shape = new THREE.RingGeometry(AIM.inner, AIM.outer, AIM.pieces, 1, Math.PI / 2, -Math.PI * 2).rotateX(-Math.PI / 2);
+      aimRing = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color: SIDES.alert.colour, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
+      aimRing.renderOrder = 2;
+      scene.add(aimRing);
+    }
+    const { x, y, z } = feet(aim.id);
+    aimRing.position.set(x, y + AIM.lift, z);
+    // Two triangles a piece: the ring is drawn as far round as the look has lasted. For a guest who asked for less motion it is whole, and only brightens.
+    aimRing.geometry.setDrawRange(0, still ? AIM.pieces * 6 : Math.max(1, Math.ceil(aim.fill * AIM.pieces)) * 6);
+    aimRing.material.opacity = still ? 0.25 + 0.7 * aim.fill : 0.95;
+    aimRing.visible = true;
+  }
 
   /** Plays one effect now. */
   function stage(effect) {
@@ -191,6 +244,8 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     carries(id) {
       return Boolean(BODY[acts.get(id)?.fx]?.carries);
     },
+    /** The guest someone keeps their eyes on this frame, { id, fill } with `fill` 0..1, or null: the ring round their feet. Called once a frame, after the bodies are drawn. */
+    aim: drawAim,
     /** Once a frame, before the bodies are drawn. */
     update(dt) {
       for (const held of waiting.splice(0)) {
@@ -251,7 +306,7 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
     },
     /** What is being played, for the browser test: the bodies effects have, what is in the air and on the ground, the last effects by name and how many have been played in all. */
     describe() {
-      return { acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played], count: staged };
+      return { aim: aimRing?.visible ? Math.round((aimRing.geometry.drawRange.count / (AIM.pieces * 6)) * 100) / 100 : null, acts: [...acts].map(([id, act]) => ({ id, fx: act.fx, age: Math.round(act.age * 100) / 100 })), stars: bursts.reduce((sum, burst) => sum + burst.stars.length, 0), ripples: ripples.length, played: [...played], count: staged };
     },
     dispose() {
       for (const burst of bursts.splice(0)) {
@@ -264,6 +319,12 @@ export function createGameFx({ scene, actors, unseen, bang, press, flash, sound,
       }
       acts.clear();
       waiting.length = 0;
+      if (aimRing) {
+        aimRing.removeFromParent();
+        aimRing.geometry.dispose();
+        aimRing.material.dispose();
+        aimRing = null;
+      }
     },
   };
 }

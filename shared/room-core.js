@@ -75,6 +75,10 @@ export const defaultRules = Object.freeze({
   kankeriCountMs: 10000,
   kankeriRecountMs: 5000,
   kankeriRoundMs: 180000,
+  // 몸으로 하는 판정 (shared/game.js `TOUCH`): how near the 술래's body is to the can to have a foot on it, what the room allows past that, and how long they look at a hider to call them out.
+  kankeriStepReach: 0.9,
+  kankeriSlack: 0.8,
+  kankeriAimMs: 500,
   // だるまさんが転んだ (shared/daruma.js): its times, and the metres a runner may be off their mark under the 술래's eyes.
   darumaReadyMs: 8000,
   darumaChantMinMs: 1200,
@@ -85,12 +89,14 @@ export const defaultRules = Object.freeze({
   darumaLookMaxMs: 4000,
   darumaRoundMs: 120000,
   darumaStill: 0.3,
+  darumaTouchReach: 0.9,
+  darumaSlack: 0.8,
   // ケイドロ (shared/keidoro.js): its times, the metres a police guest catches within and a thief frees within, and what the room allows past them.
   keidoroCountMs: 10000,
   keidoroRoundMs: 180000,
   keidoroSafeMs: 3000,
-  keidoroReach: 1.3,
-  keidoroFreeReach: 1,
+  keidoroReach: 0.9,
+  keidoroFreeReach: 0.5,
   keidoroSlack: 0.8,
   // 고슈인 (shared/rally.js): how many seals fill a book. Every stand, unless a test wants a short rally.
   goshuinFull: STANDS.length,
