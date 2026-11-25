@@ -521,6 +521,8 @@ export function createHud({
     tools = list;
     if (key === toolKey) return;
     toolKey = key;
+    // A phone's game band hangs under this column (style.css), however many buttons it has.
+    game.style.setProperty("--side-n", String(Math.max(1, list.length)));
     $("side").innerHTML = list
       .map(
         (offer) =>

@@ -1435,7 +1435,7 @@ button.said:hover,
  */
 @media (max-width: 720px) {
   #playground {
-    top: calc(116px + var(--safe-t));
+    top: calc(60px + var(--side-n, 1) * 56px + var(--safe-t));
     max-width: calc(100vw - 20px);
     column-gap: 10px;
     padding: 10px 11px 11px 14px;
