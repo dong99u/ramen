@@ -7,8 +7,10 @@
 // sentence, the moment and the stage. Nothing here keeps state.
 import { keepIn, running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
+import { CALLS } from "../../shared/game.js";
 import { KICK_CAN, KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
+import { briefOf, commonFirsts, minutes, ruled, seconds } from "./guide.js";
 import { SESSION_MOMENTS, SIZES, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, toucher, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
@@ -18,7 +20,7 @@ const SEEKERS = "it";
 /** Over the can: where its prompt floats, and what a tap on it means. */
 const CAN_AT = [circle.x, KINDS.kick.half * 2 + 0.35, circle.z];
 /** The game's words for its gathering (play/session.js). */
-const WORDS = {
+export const WORDS = {
   name: "깡통차기",
   native: "缶蹴り",
   thing: "깡통",
@@ -26,7 +28,7 @@ const WORDS = {
   join: { key: "운동장 원에서 E를 누르면 껴요.", touch: "운동장 원의 깡통을 누르면 껴요." },
 };
 /** The parts of the game, as a guest wears them (play/session.js): the word on the name tag and the side that colours it. */
-const ROLES = {
+export const ROLES = {
   player: { badge: "참가", side: "wait" },
   it: { badge: "술래", side: "it" },
   hider: { badge: "숨는 중", side: "run" },
@@ -35,6 +37,55 @@ const ROLES = {
 };
 /** Metres from the middle of the circle a guest walks up to before the key is sent. */
 const STAND = { join: 1 };
+
+/**
+ * 놀이 방법 (play/guide.js): the game in plain words, with the numbers of the
+ * room it is played in (`rules`: its welcome's, or the game's own).
+ */
+export function guideOf(rules = null) {
+  const count = seconds(ruled(rules, "kankeriCountMs", KANKERI.countMs));
+  const recount = seconds(ruled(rules, "kankeriRecountMs", KANKERI.recountMs));
+  const round = minutes(ruled(rules, "kankeriRoundMs", KANKERI.roundMs));
+  const shown = seconds(CALLS.taunt.showMs);
+  const run = { key: "Shift로 달리고 C로 대시해요. 깡통은 달려가 몸으로 차요.", touch: "막대를 끝까지 밀어 달리고 바람 버튼으로 대시해요. 깡통은 달려가 몸으로 차요." };
+  return {
+    intro: "술래 몰래 깡통을 차서 친구를 구하는 숨바꼭질 · 일본의 缶蹴り",
+    steps: [
+      { icon: "hide", title: "숨어요", text: `술래가 눈을 감고 ${count}초를 세요. 그동안 술래 눈에 안 띄는 곳에 숨어요.` },
+      { icon: "eye", title: "술래가 찾아요", text: `술래가 ${KANKERI.sight} m 안에서 보이는 친구를 잠깐 바라보면 "찾았다!" 불린 거예요.` },
+      { icon: "can", title: "깡통으로 달려요", text: "불려도 아직 잡힌 게 아니에요. 술래가 먼저 깡통에 닿으면 우리에 갇혀요." },
+      { icon: "unlock", title: "깡통을 차면 모두 풀려나요", text: `달려가 깡통을 원 밖으로 차면 갇힌 친구가 다 풀려나고, 술래는 ${recount}초를 다시 세요.` },
+    ],
+    win: { it: "술래는 숨은 친구를 모두 우리에 넣으면 이겨요.", hiders: `숨은 쪽은 ${round}분 동안 한 명이라도 버티면 이겨요.` },
+    roles: {
+      player: { goal: "친구가 모이면 연 손님이 시작해요.", watch: "시작하면 방이 술래 한 명을 뽑아요.", how: { key: "깡통 앞에서 E로 끼고, X로 나가요.", touch: "깡통을 눌러 끼고, 띠의 나가기로 나가요." } },
+      it: {
+        goal: "숨은 친구를 찾아 부르고, 깡통을 밟아 모두 잡아요.",
+        watch: "깡통에서 멀어지면 숨은 친구가 와서 차 버려요.",
+        how: { key: "보이는 친구를 잠깐 바라보면 찾았다! 그다음 깡통으로 달려가 부딪혀요.", touch: "화면을 끌어 보이는 친구를 바라보면 찾았다! 그다음 깡통으로 달려가 부딪혀요." },
+      },
+      hider: { goal: "들키지 않고 버티거나, 깡통을 차서 잡힌 친구를 구해요.", watch: "술래가 바라보면 발밑의 고리가 차올라요. 다 차기 전에 가려진 곳으로!", how: run },
+      found: { goal: "술래보다 먼저 깡통을 원 밖으로 차요.", watch: "술래가 먼저 깡통에 닿으면 우리에 갇혀요.", how: run },
+      caught: {
+        goal: "친구가 깡통을 차 주면 풀려나요. 그동안 친구를 도와요.",
+        watch: "우리 밖으로는 걸어 나갈 수 없어요.",
+        how: { key: "띠의 살려 줘, 저기 있어 키로 친구에게 알려요.", touch: "살려 줘, 저기 있어 버튼으로 친구에게 알려요." },
+      },
+    },
+    firsts: {
+      ...commonFirsts(rules),
+      found: "들켰어요! 아직 잡힌 게 아니에요. 술래보다 먼저 깡통을 원 밖으로 차면 살아요.",
+      caught: "잡혔어요. 친구가 깡통을 차면 풀려나요. 살려 줘와 저기 있어로 친구를 도와요.",
+      freed: "풀려났어요! 술래가 다시 세는 동안 얼른 숨어요.",
+      call: `여기야로 술래를 꾀어낼 수 있어요. 대신 술래에게 내 자리가 ${shown}초 동안 보여요.`,
+    },
+  };
+}
+/** The guide with the game's own numbers. */
+export const GUIDE = guideOf();
+
+/** The situation of the game's own a guest is in, for the line they read the first time (play/guide.js `SITUATIONS`): called out. */
+export const situationOf = (game, id) => (roleIn(game, id) === "found" ? "found" : null);
 
 /** Where a guest at `me` stands to use the can: on the ring `radius` round it, on their own side, facing it. */
 function standBy(me, radius) {
@@ -184,7 +235,7 @@ const ENDED = { caught: "모두 잡혔어요", time: "끝까지 버텼어요" };
  * (`resultBanner`) is the whole band, with the roster and its winners, for
  * a guest who played or stands by, and a chip for one elsewhere in the room.
  */
-export function banner(game, id, { now, names, where = "far" }) {
+export function banner(game, id, { now, names, where = "far", touch = false, rules = null }) {
   if (!game || game.kind !== "kankeri") return null;
   const role = roleIn(game, id);
   const it = game.it ? named(names, game.it) : null;
@@ -208,6 +259,8 @@ export function banner(game, id, { now, names, where = "far" }) {
     const again = game.phase === "recount";
     return band("full", {
       ...mine,
+      // The count in is when a guest reads what their part is: not the count after a kick, which they have played up to.
+      brief: again ? null : briefOf(guideOf(rules), ROLES, role, touch),
       title: role === "it" ? "눈을 감고 세는 중" : `술래 ${it}이 세는 중`,
       detail: again ? "깡통이 차였어요 · 모두 풀려났어요" : tally,
       dark: role === "it" ? { count: time, line: again ? "깡통이 차였어요. 다섯을 다시 세요." : "눈을 감고 열을 세요." } : null,

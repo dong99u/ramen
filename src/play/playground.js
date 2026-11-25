@@ -9,6 +9,7 @@ import { keidoro as keidoroRules } from "../../shared/keidoro.js";
 import * as daruma from "./daruma.js";
 import * as kankeri from "./kankeri.js";
 import * as keidoro from "./keidoro.js";
+import { controlsOf, firstOf, teachBand } from "./guide.js";
 import { aimStep, callNews, fencedBand, hostBand, shoutBand, shoutsOf, touching } from "./session.js";
 
 const pages = {
@@ -27,7 +28,36 @@ const of = (game) => (game ? (pages[game.kind] ?? null) : null);
  * the key of the guest whose game it is (play/session.js `hostKey`), the same in every game, and `calls` the
  * shouts the guest has right now (`shoutsOf`).
  */
-export const banner = (game, id, how) => shoutBand(fencedBand(hostBand(of(game)?.banner(game, id, how) ?? null, game, id, how.names), how.fenced), shoutsFor(game, id, how.where));
+export function banner(game, id, how) {
+  const shouts = shoutsFor(game, id, how.where);
+  const model = shoutBand(fencedBand(hostBand(of(game)?.banner(game, id, how) ?? null, game, id, how.names), how.fenced), shouts);
+  return model ? teachBand(model, game.kind, firstFor(game, id, how, shouts)) : model;
+}
+
+/**
+ * The line guest `id` reads of a situation they are in for the first time (play/guide.js `firstOf`), or null:
+ * for a player of a game that runs whose page says what they have read (`how.learnt`). The situations are the
+ * edge of the park (`how.fenced`), the game's own (`situationOf`: called out, just let out), being freed
+ * (`how.freed`), being caught, having a shout to shout, and having the dash (`how.dash`).
+ */
+function firstFor(game, id, how, shouts) {
+  if (!how.learnt || how.where !== "play" || !running(game)) return null;
+  const side = rules[game.kind]?.sideOf(game, id) ?? null;
+  const now = [how.fenced && "fenced", of(game).situationOf?.(game, id, how.now) ?? null, how.freed && "freed", side === "out" && "caught", side === "run" && shouts.length > 0 && "call", how.dash && "dash"].filter(Boolean);
+  return firstOf(of(game).guideOf(how.rules ?? null), game.kind, now, how.learnt);
+}
+
+/**
+ * 놀이 방법: the card of game `kind` as the HUD draws it (hud.js `showGuide`), { kind, name, native, intro, steps,
+ * win, controls }, with the numbers of the room (`rules`) and the controls of the device in hand (`touch`). Null
+ * for a kind that is no game.
+ */
+export function guideCard(kind, { rules = null, touch = false } = {}) {
+  const page = pages[kind];
+  if (!page) return null;
+  const { intro, steps, win } = page.guideOf(rules);
+  return { kind, name: page.WORDS.name, native: page.WORDS.native, intro, steps, win: Object.values(win), controls: controlsOf(touch, rules) };
+}
 /** The shouts guest `id`, who is `where`, has in the game right now: [{ what, label, icon }] (play/session.js `shoutsOf`). */
 export const shoutsFor = (game, id, where) => shoutsOf(game ? (rules[game.kind] ?? null) : null, game, id, where, of(game)?.CALLING ?? null);
 /** Where guest `id` is to the game: "play" (in it), "near" (`onGround`: on the game's ground, and not in it), "far" (anywhere else in the room). */

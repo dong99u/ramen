@@ -2330,6 +2330,29 @@ const leapTo = (page, x, z) =>
   }, [x, z, isPhone(page)]);
 
 /**
+ * 놀이 방법: a guest who has been here before. Their browser has every game's card as read and every first-time
+ * line as said (src/play/guide.js `readLearnt`), so nothing teaches itself to them. Before they enter.
+ */
+const seasoned = (page) =>
+  page.evaluate(() => {
+    const games = ["kankeri", "daruma", "keidoro"];
+    const firsts = games.flatMap((kind) => ["fenced", "found", "freed", "caught", "call", "dash"].map((one) => `${kind}:${one}`));
+    localStorage.setItem("ramen-guide", JSON.stringify({ cards: games, firsts }));
+  });
+/** Whether two boxes of a page lie over one another, by the ids of their elements; one that is not shown lies over nothing. */
+const overlaps = (page, mine, others) =>
+  page.evaluate(([own, rest]) => {
+    const box = (id) => {
+      const node = document.getElementById(id);
+      if (!node || !(node.checkVisibility?.() ?? !node.hidden)) return null;
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 ? rect : null;
+    };
+    const p = box(own);
+    return p ? rest.filter((id) => { const q = box(id); return q && p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; }) : null;
+  }, [mine, others]);
+
+/**
  * 놀이터 놀이의 몸짓: the buttons a thumb presses on a phone (the dash and the shouts), which of them are shown, and
  * whether any lies over another control (the stick, the jump button, the band, the buttons at the side and the
  * top, the help box), is smaller than a thumb (44 px) or runs off the screen.
@@ -2377,10 +2400,13 @@ async function kankeriRound() {
   assert.ok(base, "깡통차기 서버 주소를 읽지 못했다");
   const address = `${base}/?room=kankeri-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
   const a = await openGuest("데스크톱 A (깡통차기)", desktop, { address });
+  await seasoned(a);
   await enter(a, "동규", "a", 0);
   const b = await openGuest("데스크톱 B (깡통차기)", desktop, { address });
+  await seasoned(b);
   await enter(b, "하루", "b", 1);
   const c = await openGuest("휴대폰 C (깡통차기)", phone, { address });
+  await seasoned(c);
   await enter(c, "민지", "d", 2);
   const all = [a, b, c];
   await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
@@ -2840,10 +2866,13 @@ async function darumaRound() {
   assert.ok(base, "다루마상 서버 주소를 읽지 못했다");
   const address = `${base}/?room=daruma-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
   const a = await openGuest("데스크톱 A (다루마상)", desktop, { address });
+  await seasoned(a);
   await enter(a, "동규", "a", 0);
   const b = await openGuest("데스크톱 B (다루마상)", desktop, { address });
+  await seasoned(b);
   await enter(b, "하루", "b", 1);
   const c = await openGuest("휴대폰 C (다루마상)", phone, { address });
+  await seasoned(c);
   await enter(c, "민지", "d", 2);
   const all = [a, b, c];
   await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
@@ -3094,6 +3123,8 @@ async function keidoroRound() {
   const a = await openGuest("데스크톱 A (케이도로)", desktop, { address });
   await enter(a, "동규", "a", 0);
   const b = await openGuest("데스크톱 B (케이도로)", desktop, { address });
+  // 놀이 방법: B has played before; A and the phone are new to the game, and are taught it.
+  await seasoned(b);
   await enter(b, "하루", "b", 1);
   const c = await openGuest("휴대폰 C (케이도로)", phone, { address });
   await enter(c, "민지", "d", 2);
@@ -3179,8 +3210,43 @@ async function keidoroRound() {
   await shot(a, "60-keidoro-jail-desktop");
   await shot(c, "60-keidoro-jail-phone");
   assert.equal((await state(a)).game, null, "아직 놀이가 없다");
+  // 놀이 방법, before a game is opened: at a game's place the help box has the key to its card. B, at the can, reads 깡통차기's and puts it away with Esc.
+  const guide = (page) =>
+    page.evaluate(() => {
+      const panel = document.getElementById("guide");
+      const px = (node) => parseFloat(getComputedStyle(node).fontSize);
+      const body = document.getElementById("guide-body");
+      return panel.hidden
+        ? null
+        : {
+            kind: panel.dataset.kind,
+            title: document.getElementById("guide-title").textContent,
+            intro: document.getElementById("guide-intro").textContent,
+            steps: [...document.querySelectorAll("#guide-steps li strong")].map((node) => node.textContent),
+            icons: document.querySelectorAll("#guide-steps .guide-icon svg").length,
+            win: document.querySelectorAll("#guide-win li").length,
+            controls: [...document.querySelectorAll("#guide-controls dt")].map((node) => node.textContent),
+            sizes: { title: px(document.getElementById("guide-title")), step: Math.min(...[...document.querySelectorAll("#guide-steps strong, #guide h3")].map(px)), text: Math.min(...[...document.querySelectorAll("#guide-intro, #guide-steps .guide-text, #guide-win li, #guide-controls dt, #guide-controls dd")].map(px)) },
+            scrolls: body.scrollHeight > body.clientHeight + 1 ? getComputedStyle(body).overflowY : "fits",
+            inside: (({ left, right, top, bottom }) => left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight)(panel.getBoundingClientRect()),
+          };
+    });
+  await act(b, "놀이 방법").waitFor();
+  await act(b, "놀이 방법").click();
+  const canCard = await until(b, () => !document.getElementById("guide").hidden, null, { what: "깡통 앞에서 연 놀이 방법" }).then(() => guide(b));
+  assert.deepEqual([canCard.kind, canCard.title, canCard.steps.length], ["kankeri", "깡통차기", 4], "깡통 앞의 놀이 방법은 깡통차기의 것이다");
+  await b.locator("#world").focus();
+  await b.keyboard.press("Escape");
+  assert.equal(await guide(b), null, "Esc로 닫힌다");
   await useFocus(a, NAME);
   await phase("gathering", "모으는 중");
+  // A has never played: the card comes up by itself as they open the game, and can be read from alone.
+  const opened = await until(a, () => !document.getElementById("guide").hidden, null, { what: "처음 연 손님에게 놀이 방법이 저절로 뜸" }).then(() => guide(a));
+  assert.deepEqual([opened.kind, opened.title, opened.steps, opened.icons, opened.win], ["keidoro", NAME, ["경찰과 도둑으로 나뉘어요", "도둑은 달아나요", "몸이 닿으면 잡혀요", "감옥에 부딪히면 풀려나요"], 4, 2], "이름, 차례대로의 네 걸음과 그림, 두 편이 이기는 법");
+  assert.ok(opened.sizes.title >= 20 && opened.sizes.step >= 20 && opened.sizes.text >= 16 && opened.inside, `데스크톱: 제목은 20px, 글은 16px 이상이고 화면 안에 있다 ${JSON.stringify(opened.sizes)}`);
+  assert.ok(opened.controls.includes("W A S D") && opened.controls.includes("C"), "키보드의 조작을 말한다");
+  assert.match(opened.intro, /경찰과 도둑/);
+  await shot(a, "61-keidoro-guide-desktop");
   await toasted(a, `${NAME}를 열었어요. 친구가 모이면 시작을 누르세요.`);
   await toasted(b, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥에서 E를 누르면 껴요.`);
   await toasted(c, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥을 누르면 껴요.`);
@@ -3190,8 +3256,38 @@ async function keidoroRound() {
   await put(b, by(-0.8, 0.6));
   await useFocus(b, "끼기");
   await toasted(b, `${NAME}에 꼈어요 · 2명`);
+  await sleep(600);
+  assert.equal(await guide(b), null, "해 본 손님에게는 저절로 뜨지 않는다");
+  // The host reads the card with the game's keys in reach: 시작 is on the band and over the jail, and the card covers neither.
+  await a.locator("#playground-host").waitFor();
+  await act(a, "시작").waitFor();
+  assert.deepEqual(await overlaps(a, "guide", ["playground", "prompt", "help"]), [], "연 손님의 시작 키를 카드가 가리지 않는다");
   await useFocus(c, "끼기");
   await toasted(a, `민지 님이 ${NAME}에 꼈어요 · 3명`);
+  // The phone is new too: its card lies between the band and the thumbs, and scrolls there.
+  const thumbed = await until(c, () => !document.getElementById("guide").hidden, null, { what: "처음 낀 휴대폰에 놀이 방법이 저절로 뜸" }).then(() => guide(c));
+  assert.deepEqual([thumbed.kind, thumbed.steps.length, thumbed.inside], ["keidoro", 4, true]);
+  assert.ok(thumbed.sizes.title >= 20 && thumbed.sizes.step >= 20 && thumbed.sizes.text >= 16, `휴대폰: 제목은 20px, 글은 16px 이상 ${JSON.stringify(thumbed.sizes)}`);
+  assert.ok(thumbed.controls.includes("왼쪽 막대") && !thumbed.controls.includes("W A S D"), "엄지의 조작을 말한다");
+  assert.ok(["auto", "scroll", "fits"].includes(thumbed.scrolls), "길면 그 안에서 스크롤된다");
+  assert.deepEqual(await overlaps(c, "guide", ["playground", "stick", "jump", "top", "playground-leave", "band-guide"]), [], "휴대폰: 카드가 띠와 띠의 키, 조이스틱, 점프 버튼을 가리지 않는다");
+  await shot(c, "61-keidoro-guide-phone");
+  // It closes with a tap outside it, and the band's own key brings it back.
+  await c.touchscreen.tap(8, (await c.evaluate(() => document.getElementById("guide").getBoundingClientRect().bottom)) + 6);
+  assert.equal(await guide(c), null, "바깥을 누르면 닫힌다");
+  await c.locator("#band-guide").tap();
+  assert.equal((await guide(c)).kind, "keidoro", "띠의 놀이 방법 키로 다시 연다");
+  await c.locator("#guide-close").tap();
+  assert.equal(await guide(c), null, "닫기로 닫힌다");
+  await a.locator("#guide-ok").click();
+  assert.equal(await guide(a), null);
+  await a.locator("#world").focus();
+  await a.keyboard.press("Slash");
+  assert.equal((await guide(a))?.kind, "keidoro", "?로 다시 연다");
+  await a.keyboard.press("Slash");
+  assert.equal(await guide(a), null, "?로 닫는다");
+  assert.deepEqual([(await game(a, () => window.__game.game.learnt.cards)), (await game(b, () => window.__game.game.learnt.cards.length))], [["keidoro"], 3], "읽은 카드는 브라우저에 남는다");
+  pass("놀이 방법: 처음 연 손님과 처음 낀 휴대폰에 카드가 저절로 뜨고, 해 본 손님에게는 뜨지 않으며, ?와 띠의 키로 다시 열고, 휴대폰에서 띠와 조이스틱과 점프를 가리지 않음");
   await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
   await until(c, (title) => document.getElementById("playground-title").textContent === title, `${NAME} · 3명`, { what: "휴대폰의 띠에 세 명" });
   assert.equal((await banner(c)).detail, "친구를 모으는 중");
@@ -3216,6 +3312,26 @@ async function keidoroRound() {
   await carded(cop, "내가 경찰! · 눈을 감고 열을 세요");
   await carded(first, `나는 도둑! · 경찰은 ${cop.guestName} · 달아나요!`);
   const counting = await until(cop, () => !document.getElementById("dark").hidden && /^\d+$/.test(document.getElementById("dark-count").textContent), null, { what: "경찰의 어두운 화면과 세는 숫자" }).then(() => banner(cop));
+  // 내 역할: after the card of the role, each reads their own brief while the count runs: the police guest under the count on the dark screen, a thief as a card at the side.
+  const briefOf = (page, id) => page.evaluate((root) => { const node = document.getElementById(root); return node.checkVisibility() ? [".brief-badge", ".brief-goal", ".brief-watch", ".brief-how"].map((part) => node.querySelector(part).textContent) : null; }, id);
+  await until(cop, () => document.getElementById("dark-brief").checkVisibility(), null, { what: "경찰의 어두운 화면에 역할 소개" });
+  assert.deepEqual([(await briefOf(cop, "dark-brief")).slice(0, 2), await briefOf(cop, "brief")], [["경찰", "도둑을 모두 감옥에 넣어요."], null], "경찰의 소개는 숫자 아래에 뜨고 옆의 카드는 없다");
+  for (const thief of [first, second]) {
+    await until(thief, () => document.getElementById("brief").checkVisibility(), null, { what: `${thief.label}: 도둑의 역할 소개` });
+    const brief = await briefOf(thief, "brief");
+    assert.deepEqual(brief.slice(0, 3), ["도둑", "잡히지 않고 버티고, 잡힌 친구를 풀어 줘요.", "경찰의 몸에 닿으면 잡혀요. 풀어 주는 사람은 무적이 아니에요."]);
+    assert.match(brief[3], isPhone(thief) ? /막대를 끝까지/ : /Shift로 달리고 C로 대시/, "손에 든 기기의 조작을 말한다");
+    const placed = await thief.evaluate(() => { const box = document.getElementById("brief").getBoundingClientRect(); return { middle: box.left < innerWidth / 2 && box.right > innerWidth / 2 && box.top < innerHeight / 2 && box.bottom > innerHeight / 2, inside: box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, text: Math.min(...[...document.querySelectorAll("#brief .brief-goal, #brief .brief-watch, #brief .brief-how")].map((node) => parseFloat(getComputedStyle(node).fontSize))) }; });
+    assert.deepEqual([placed.middle, placed.inside, placed.text >= 16], [false, true, true], `${thief.label}: 소개는 화면 한가운데를 가리지 않고 글이 16px 이상이다 ${JSON.stringify(placed)}`);
+    assert.deepEqual(await overlaps(thief, "brief", ["playground", "stick", "jump", "dash", "side", "top", "help", "moment"]), [], `${thief.label}: 소개가 띠, 조이스틱, 점프, 대시와 겹치지 않는다`);
+  }
+  await shot(cop, `62-keidoro-brief-police-${kind(cop)}`);
+  await shot(first, `62-keidoro-brief-thief-${kind(first)}`);
+  await shot(second, `62-keidoro-brief-thief-${kind(second)}`);
+  // A thief puts theirs away; the other's goes by itself when the count ends.
+  if (isPhone(second)) await second.locator("#brief-close").tap();
+  else await second.locator("#brief-close").click();
+  assert.equal(await briefOf(second, "brief"), null, "닫기로 치운다");
   assert.deepEqual([counting.dark, counting.line], [true, "경찰이에요. 눈을 감고 열을 세요."]);
   const posted = (await state(cop)).pose;
   assert.ok(inJail(posted), `경찰은 감옥 안에 선다 (${posted.x}, ${posted.z})`);
@@ -3246,6 +3362,13 @@ async function keidoroRound() {
   await carded(cop, "잡으러 간다! · 도둑에게 부딪히면 잡아요");
   await carded(first, "경찰이 온다! · 달아나요!");
   await until(cop, () => document.getElementById("dark").hidden, null, { what: "경찰의 화면이 밝아짐" });
+  for (const page of all) await until(page, () => !document.getElementById("brief").checkVisibility() && !document.getElementById("dark-brief").checkVisibility(), null, { what: `${page.label}: 다 세면 역할 소개가 사라짐` });
+  // 처음 겪는 일: a guest new to the game reads one larger line the first time a thing comes up; B, who has played, reads the short hint only.
+  for (const page of all) {
+    const taught = await until(page, () => document.getElementById("playground-step").textContent !== "", null, { what: `${page.label}: 쫓는 판의 띠` }).then(() => page.evaluate(() => { const node = document.getElementById("playground-first"); return [node.textContent, node.checkVisibility(), document.getElementById("playground-hint").checkVisibility(), parseFloat(getComputedStyle(node).fontSize)]; }));
+    if (page === b) assert.deepEqual(taught.slice(0, 3), ["", false, true], "해 본 손님의 띠에는 짧은 한 줄만 있다");
+    else assert.ok(/^(메롱으로 경찰을 놀릴 수 있어요|대시가 준비됐어요)/.test(taught[0]) && taught[1] && !taught[2] && taught[3] >= 16, `${page.label}: 처음인 손님의 띠는 큰 한 줄로 설명한다 ${JSON.stringify(taught)}`);
+  }
   pass("케이도로 세기: 경찰의 화면은 어둡고 발은 감옥에 묶여 있으며, 도둑은 달아나되 공원 문턱에서 멈춤");
 
   // 3. The catch: no key does it. Nothing happens from across the field or a step short; the police guest who runs into the thief has caught them, and the caught thief is kept in the jail.

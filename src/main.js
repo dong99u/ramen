@@ -182,6 +182,9 @@ const hud = createHud({
   onCall(what) {
     game?.call(what);
   },
+  onGuide(kind) {
+    game?.openGuide(kind);
+  },
   async onMute() {
     muted = audio.running;
     await audio.setMuted(muted);

@@ -83,7 +83,7 @@ export function markIn(roles, game, role, won = false) {
 export const SIZES = Object.freeze({ play: "full", near: "watch", far: "chip" });
 
 /** A band as the HUD draws it (hud.js `setGame`): `parts` over a band that says nothing. */
-export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, last: false, tick: null, count: null, dark: null, leave: false, host: null, calls: [], roster: [], ...parts });
+export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, first: null, brief: null, guide: null, time: null, last: false, tick: null, count: null, dark: null, leave: false, host: null, calls: [], roster: [], ...parts });
 
 /** The seconds a game's clock has left when it turns to the alarm colour and each one is ticked off. */
 const LAST = 10;
@@ -202,7 +202,8 @@ export const opener = ({ kind, icon, words, at, stand }) => ({
     const game = view.cart?.game ?? null;
     if (game && (game.kind !== kind || game.phase !== "gathering")) return [];
     const key = gatheringKey(view, words);
-    return key ? [{ at, reach: 0.5, stand: stand(view.me), ...key, off: allowed(kind, view) }] : [];
+    // `guide`: the place is where the game's 놀이 방법 is asked for, before a guest is in it (game.js).
+    return key ? [{ at, reach: 0.5, stand: stand(view.me), ...key, guide: kind, off: allowed(kind, view) }] : [];
   },
   /**
    * The line of the help box at the place while it has no key, for a guest

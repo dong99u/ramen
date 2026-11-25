@@ -197,19 +197,42 @@
       </div>
 
       <div id="side" role="group" aria-label="골목에서 할 수 있는 일" hidden></div>
-      <div id="dark" aria-hidden="true" hidden><strong id="dark-count"></strong><span id="dark-line"></span></div>
+      <div id="dark" aria-hidden="true" hidden>
+        <strong id="dark-count"></strong><span id="dark-line"></span>
+        <div class="brief" id="dark-brief" hidden><b class="brief-badge"></b><strong class="brief-goal"></strong><span class="brief-watch"></span><span class="brief-how"></span></div>
+      </div>
       <section id="playground" aria-label="놀이" hidden>
         <p id="playground-head"><strong id="playground-title"></strong><span id="playground-detail"></span></p>
         <b id="playground-time" aria-hidden="true"></b>
         <button class="key" id="playground-leave" type="button" aria-label="놀이에서 나가기" hidden><kbd>X</kbd><span>나가기</span></button>
         <strong id="playground-step"></strong>
         <span id="playground-hint"></span>
+        <strong id="playground-first"></strong>
         <ul id="playground-roster" aria-label="낀 손님"></ul>
         <button class="key" id="playground-host" type="button" hidden><kbd>Z</kbd><span></span></button>
         <div id="playground-keys">
           <button class="key call" id="band-call-0" type="button" hidden><kbd>1</kbd><span></span></button>
           <button class="key call" id="band-call-1" type="button" hidden><kbd>2</kbd><span></span></button>
+          <button class="key" id="band-guide" type="button" hidden><kbd>?</kbd><span>놀이 방법</span></button>
         </div>
+      </section>
+      <aside class="brief" id="brief" aria-label="내 역할" hidden>
+        <b class="brief-badge"></b><strong class="brief-goal"></strong><span class="brief-watch"></span><span class="brief-how"></span>
+        <button class="tool icon-only" id="brief-close" type="button" aria-label="닫기"><i data-i="close"></i></button>
+      </aside>
+      <section id="guide" role="dialog" aria-labelledby="guide-title" hidden>
+        <header class="guide-head">
+          <div><h2 id="guide-title"></h2><p id="guide-intro"></p></div>
+          <button class="tool icon-only" id="guide-close" type="button" aria-label="닫기"><i data-i="close"></i></button>
+        </header>
+        <div id="guide-body">
+          <ol id="guide-steps"></ol>
+          <h3>누가 이기나요</h3>
+          <ul id="guide-win"></ul>
+          <h3 id="guide-controls-title"></h3>
+          <dl id="guide-controls"></dl>
+        </div>
+        <footer class="guide-foot"><button class="key main" id="guide-ok" type="button"><span>알겠어요</span></button></footer>
       </section>
       <div id="shoot" aria-hidden="true"><strong id="count"></strong><i id="flash"></i></div>
       <div id="moment" aria-hidden="true" hidden><strong id="moment-title"></strong><span id="moment-sub"></span></div>

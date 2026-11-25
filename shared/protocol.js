@@ -484,8 +484,25 @@ export const firstPlayKinds = Object.freeze([
   "highfive",
 ]);
 
-/** The rules of the park's games a page plays by, beside the two of ケイドロ that were always told. */
-const gamePublic = ["kankeriStepReach", "kankeriAimMs", "darumaTouchReach", "gameRunSpeed", "dashMs", "dashTimes", "dashRestMs"];
+/** The rules of the park's games a page plays by and teaches by, beside the two of ケイドロ that were always told. */
+const gamePublic = [
+  "kankeriStepReach",
+  "kankeriAimMs",
+  "darumaTouchReach",
+  "gameRunSpeed",
+  "dashMs",
+  "dashTimes",
+  "dashRestMs",
+  // 놀이 방법 (src/play/guide.js): the times a game's card says are this room's.
+  "kankeriCountMs",
+  "kankeriRecountMs",
+  "kankeriRoundMs",
+  "darumaReadyMs",
+  "darumaRoundMs",
+  "keidoroCountMs",
+  "keidoroSafeMs",
+  "keidoroRoundMs",
+];
 
 export const publicRules = ({
   cookMs,

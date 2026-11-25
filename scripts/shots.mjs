@@ -1976,6 +1976,46 @@ const leapInto = (page, [x, z]) =>
       setTimeout(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "Space", bubbles: true })), 320);
     }
   }, [x, z, page.tag.endsWith("phone")]);
+/**
+ * 놀이 방법: a guest who has been here before, so nothing teaches itself over the pictures: every game's card is read
+ * and every first-time line said (src/play/guide.js), but for the lines named in `but` ("kind:situation"). Before they enter.
+ */
+const seasoned = (page, but = []) =>
+  page.evaluate((keep) => {
+    const games = ["kankeri", "daruma", "keidoro"];
+    const firsts = games.flatMap((kind) => ["fenced", "found", "freed", "caught", "call", "dash"].map((one) => `${kind}:${one}`)).filter((key) => !keep.includes(key));
+    localStorage.setItem("ramen-guide", JSON.stringify({ cards: games, firsts }));
+  }, but);
+/** 놀이 방법: the card of the game that is on, opened with the band's own key (? on a desktop, the key itself on a phone), shot as `name`, and put away. */
+async function guideShot(page, name) {
+  if (page.tag.endsWith("phone")) await page.locator("#band-guide").tap();
+  else {
+    await page.locator("#world").focus();
+    await page.keyboard.press("Slash");
+  }
+  await until(page, () => !document.getElementById("guide").hidden, null, { what: "놀이 방법 카드" });
+  await sleep(350);
+  await shot(page, name);
+  if (!page.tag.endsWith("phone")) {
+    // The rest of the card, scrolled to: who wins and the controls.
+    await page.evaluate(() => document.getElementById("guide-body").scrollTo(0, 9999));
+    await sleep(200);
+    await shot(page, `${name}-more`);
+  } else {
+    for (const n of [1, 2]) {
+      await page.evaluate((k) => { const body = document.getElementById("guide-body"); body.scrollTo(0, (body.scrollHeight - body.clientHeight) * (k / 2)); }, n);
+      await sleep(200);
+      await shot(page, `${name}-more-${n}`);
+    }
+  }
+  await page.locator("#guide-close").click();
+}
+/** 내 역할: once a page shows its role's brief (the card at the side, or the lines under the count behind shut eyes), shot as `name`. */
+async function briefShot(page, name) {
+  await until(page, () => document.getElementById("brief").checkVisibility() || document.getElementById("dark-brief").checkVisibility(), null, { what: "역할 소개" });
+  await sleep(250);
+  await shot(page, name);
+}
 /** 놀이터 놀이: a guest dashes, as their own hand would: C on a desktop, the round button over the jump button on a phone. */
 const dashOf = async (page) => {
   if (page.tag.endsWith("phone")) return page.locator("#dash").dispatchEvent("pointerdown", { pointerId: 31, bubbles: true });
@@ -2020,11 +2060,13 @@ async function kankeri() {
   /** Where the desktop stands for the can's key: beside the circle and clear of the pen, which is ケイドロ's jail and has a key of its own. */
   const CAN_SIDE = at(1.5, 1.6);
   const desk = await open("kankeri-desktop", DESKTOP, `room=${room}&quality=high&weather=${SKY}`, base);
+  await seasoned(desk, ["kankeri:found"]);
   await enter(desk, "동규", "a", 0);
   await start(desk);
   /** Where a guest first stands, in the alley: where the desktop looks on from when it is not in the park. */
   const home = (await state(desk)).pose;
   const phone = await open("kankeri-phone", PHONE, `room=${room}&quality=low&weather=${SKY}`, base);
+  await seasoned(phone, ["kankeri:found"]);
   await enter(phone, "민지", "d", 2);
   await start(phone);
   const pages = [desk, phone];
@@ -2073,8 +2115,12 @@ async function kankeri() {
     await sleep(600);
     if (round < 2) await shot(opener, "02-gathering-start");
     if (round < 2) await shot(joiner, "02-gathering-joined");
+    // 놀이 방법: the game's card on both screens, while the gathering waits for its host.
+    if (round < 1) for (const page of pages) await guideShot(page, "02-guide");
     await press(opener, "시작");
     await phaseIs("counting");
+    // 내 역할: each page's own brief while the 술래 counts.
+    if (round < 1) await Promise.all(pages.map((page) => briefShot(page, "03-brief")));
     await sleep(450);
     if (round < 1) for (const page of pages) await shot(page, "02-start");
     const { it } = (await state(desk)).game;
@@ -2271,10 +2317,13 @@ async function kankeri() {
 
 /** 놀이터 놀이: two guests of a stage, a desktop on the high tier and a phone on the low one, in `room` of the server at `base`. */
 async function fieldPair(tag, base, room) {
+  // Both have played before, but have never been caught in this game: the band's larger line of a first time is in the pictures of a catch.
   const desk = await open(`${tag}-desktop`, DESKTOP, `room=${room}&quality=high&weather=${SKY}`, base);
+  await seasoned(desk, [`${tag}:caught`]);
   await enter(desk, "동규", "a", 0);
   await start(desk);
   const phone = await open(`${tag}-phone`, PHONE, `room=${room}&quality=low&weather=${SKY}`, base);
+  await seasoned(phone, [`${tag}:caught`]);
   await enter(phone, "민지", "d", 2);
   await start(phone);
   return [desk, phone];
@@ -2304,8 +2353,12 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
     await until(desk, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
     await desk.locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
     await sleep(600);
+    // 놀이 방법: the game's card on both screens, while the gathering waits for its host.
+    if (round === 0) for (const page of pages) await guideShot(page, "02-guide");
     await pressKey(desk, "시작");
     await phaseOn(pages, first);
+    // 내 역할: each page's own brief while the game counts in (the first round's: whichever part the room dealt them).
+    if (round === 0) await Promise.all(pages.map((page) => briefShot(page, "03-brief")));
     const game = (await state(desk)).game;
     const its = game.its ?? [game.it];
     const seeker = pages.find((page) => its.includes(page.guestId)) ?? null;
@@ -2327,7 +2380,8 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
  * (`end`) with the result. Then two bots play and the two guests stand by.
  */
 async function daruma() {
-  const rules = { darumaReadyMs: 5000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
+  // The wait at the line is long enough for the role's brief to be shot and for the room to have the runner behind the line: it believes a player only as fast as they can run.
+  const rules = { darumaReadyMs: 14000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
