@@ -26,7 +26,8 @@
 //                                      triangles beside the alley's own; park-desktop-high-rain, park-phone-low-snow, ... for one)
 //
 //   node scripts/shots.mjs kankeri    (깡통차기 on the park's field, desktop high and phone low: the can in its chalk circle, the key over it
-//                                      while a game gathers, the 술래's count behind shut eyes, 찾았다 over a hider, the pen and the result;
+//                                      while a game gathers, the 술래's count behind shut eyes, 찾았다 over a hider, the pen and the result,
+//                                      with the card of each moment and the frames of a catch and of a kick that frees the pen;
 //                                      rounds are played until each of the two has been 술래 once)
 //
 //   node scripts/shots.mjs around  (골목 under rain and under snow: the vending machine and the can, 건배, the bench, the cat on every perch and changing perch, a stroke, a photo)
@@ -63,12 +64,15 @@ const glArgs = software
   ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
   : ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
 
-const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SHOTS_DPR ?? 1) };
+/** SHOTS_MOTION=reduce shoots as a guest who asked for less motion sees it. */
+const MOTION = process.env.SHOTS_MOTION === "reduce" ? { reducedMotion: "reduce" } : {};
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SHOTS_DPR ?? 1), ...MOTION };
 const PHONE = {
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,
   isMobile: true,
   hasTouch: true,
+  ...MOTION,
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1303,6 +1307,43 @@ async function freeShot(page, name, cam, at, fov = 45) {
 }
 
 /**
+ * Frames of a stage of a 놀이터 놀이 (src/vfx/gamefx.js) as the page draws them, from the guest's own camera: it
+ * starts when the next effect is played and saves `count` pictures `everyMs` apart, each noted with how far in it
+ * is and which bodies the effects have. Begin it before the key that sets the stage off.
+ */
+async function frames(page, name, { count = 8, everyMs = 120 } = {}) {
+  const taken = await page.evaluate(
+    ([most, gap]) =>
+      new Promise((resolve) => {
+        const handle = window.__game;
+        const stage = handle.game.gamefx;
+        const base = stage.describe().played.length;
+        const pictures = [];
+        let began = null;
+        let last = -Infinity;
+        const asked = performance.now();
+        const step = (t) => {
+          const now = stage.describe();
+          if (began === null && now.played.length > base) began = t;
+          if (began !== null && t - last >= gap) {
+            last = t;
+            pictures.push({ picture: handle.screenshot("image/jpeg", 0.86), note: `${Math.round(t - began)}ms ${now.acts.map((act) => `${act.fx} ${act.age}`).join(", ")} stars ${now.stars} rings ${now.ripples}` });
+          }
+          if (pictures.length >= most || (began === null && performance.now() - asked > 20000)) return resolve(pictures);
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    [count, everyMs],
+  );
+  assert.ok(taken.length, `${page.tag}: ${name}의 장면이 벌어지지 않았다`);
+  taken.forEach((frame, n) => {
+    writeFileSync(`${out}${page.tag}-${name}-${n}.jpg`, Buffer.from(frame.picture.split(",")[1], "base64"));
+    console.log(`SHOT ${page.tag}-${name}-${n}.jpg  ${frame.note}`);
+  });
+}
+
+/**
  * Frames of the cat in motion as they are drawn, one every other frame of the page, from a camera of our
  * own: it starts when the cat begins to hop ("hop") or to arrive ("arriving") and saves `count` pictures.
  * Answers what the cat was doing in each.
@@ -1868,7 +1909,12 @@ async function park(device, options, tier, sky) {
  * from outside and from inside, and the result. Then two bots play and the
  * two guests look on: the chip in the alley while it gathers and while it
  * runs, the band of a guest who stands by on the field, and the help box at
- * the can of a game that runs.
+ * the can of a game that runs. The moments are shot too: the card of the
+ * start, of the hunt, of a find, of a catch and of a kick, and the frames of
+ * a catch (the 술래's stamp and the body carried to the pen, as the 술래, as
+ * another hider and as the caught guest see it) and of a kick that frees the
+ * pen (`frames`). Last, on a server that gathers for nine seconds, the 3, 2,
+ * 1 of a gathering and the start it runs into.
  */
 async function kankeri() {
   const rules = { gatherMs: 120000, kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
@@ -1901,7 +1947,7 @@ async function kankeri() {
   const press = async (page, label) => {
     const button = page.locator("#prompt").getByRole("button", { name: label });
     await button.waitFor();
-    if (page === phone) return button.tap();
+    if (page.tag.endsWith("phone")) return button.tap();
     await page.locator("#world").focus();
     await page.keyboard.press("KeyE");
   };
@@ -1943,6 +1989,8 @@ async function kankeri() {
     if (round < 2) await shot(opener, "02-gathering-start");
     await press(opener, "지금 시작");
     await phaseIs("counting");
+    await sleep(450);
+    if (round < 1) for (const page of pages) await shot(page, "02-start");
     const { it } = (await state(desk)).game;
     const seeker = pages.find((page) => page.guestId === it) ?? null;
     if (!seeker) {
@@ -1961,20 +2009,55 @@ async function kankeri() {
     await snap(hider, "03-count-hider");
     bot.stand(...at(-4.5, -1.5));
     await phaseIs("hunting");
+    await sleep(500);
+    await snap(seeker, "03-hunt-it");
+    const film = done.has(seeker) ? async () => [] : frames;
+    // The bot is called out and caught first: the 술래's stamp on the can and a body whisked to the pen, as the 술래 and as a hider see them.
+    await stand(seeker, at(0.4, -0.5), at(-4.5, -1.5), 0.4);
+    await stand(hider, at(4.2, -2.2), at(-1.5, 0.6), 0.2);
+    await press(seeker, "찾았다!");
+    await until(seeker, (id) => window.__game.state.game?.found.includes(id), bot.id, { what: "봇을 부름" });
+    await seeker.evaluate((turn) => window.__game.game.director.faceAlong(turn), toward(at(0.4, -0.5), at(-2, 1.5)));
+    await settle(seeker);
+    const far = Promise.all([film(seeker, "catch-by-it"), film(hider, "catch-watched")]);
+    await press(seeker, "깡통 밟기");
+    await far;
+    await until(seeker, (id) => window.__game.state.game?.caught.includes(id), bot.id, { what: "봇이 잡힘" });
+    // The hider kicks the can out of its circle: the burst at the can and at the pen, and the freed bot's hop.
+    await stand(seeker, at(3.2, -2.4), at(0, 1.4), 0.25);
+    await stand(hider, at(-1.3, 0), at(2.8, 0), 0);
+    const kick = film(seeker, "free");
+    await hider.evaluate(([x, z]) => window.__game.walkTo(x, z), at(2.8, 0));
+    await phaseIs("recount");
+    await sleep(350);
+    await snap(hider, "05-kicked");
+    await kick;
+    bot.stand(...at(-4.5, -1.5));
+    await stand(hider, at(4.2, -2.2), [circle.x, circle.z], 0.45);
+    await phaseIs("hunting");
     await stand(seeker, at(1.6, -0.6), at(4.2, -2.2), 0.55);
     await seeker.locator("#prompt").getByRole("button", { name: "찾았다!" }).waitFor();
     await sleep(500);
     await snap(seeker, "04-find");
     await press(seeker, "찾았다!");
     await phaseIs("racing");
-    await sleep(700);
+    await sleep(600);
     await snap(hider, "04-found");
+    await snap(seeker, "04-found-it");
     await seeker.evaluate(([x, z]) => window.__game.walkTo(x, z), at(0.6, -0.6));
     await until(seeker, () => !window.__game.state.walking, null, { what: "술래가 깡통으로" });
     await seeker.locator("#prompt").getByRole("button", { name: "깡통 밟기" }).waitFor();
     await snap(seeker, "05-step-on-the-can");
+    // The catch on the caught guest's own screen: the camera goes with the body, and the card says it.
+    const own = film(hider, "catch-own");
     await press(seeker, "깡통 밟기");
     await until(seeker, (id) => window.__game.state.game?.caught.includes(id), hider.guestId, { what: "잡힘" });
+    await sleep(450);
+    for (const page of done.has(seeker) ? [] : pages) {
+      await page.screenshot({ path: `${out}${page.tag}-05-${page === seeker ? "got" : "caught"}.jpg`, type: "jpeg", quality: 88 });
+      console.log(`SHOT ${page.tag}-05-${page === seeker ? "got" : "caught"}.jpg`);
+    }
+    await own;
     await until(hider, ([minX, maxX]) => window.__game.state.pose.x >= minX && window.__game.state.pose.x <= maxX && window.__game.state.pose.z > 51, [pen.minX, pen.maxX], { what: "우리에 섬" });
     await stand(seeker, at(2.6, 1.3), [pen.minX + 0.3, pen.minZ + 0.6], -0.45);
     await sleep(900);
@@ -2029,6 +2112,30 @@ async function kankeri() {
   bot.leave();
   for (const page of pages) await page.context().close();
   field.child.kill();
+
+  // The last seconds of a gathering, on a server that gathers for nine: the 3, 2, 1 over the middle of both screens, and the card of the start it runs into.
+  const brief = serve({ ...rules, gatherMs: 9000 });
+  const briefBase = await brief.url;
+  const briefRoom = roomCode();
+  const pair = [];
+  for (const [tag, options, name, body, scarf, quality] of [["kankeri-desktop", DESKTOP, "동규", "a", 0, "high"], ["kankeri-phone", PHONE, "민지", "d", 2, "low"]]) {
+    const page = await open(tag, options, `room=${briefRoom}&quality=${quality}`, briefBase);
+    await enter(page, name, body, scarf);
+    await start(page);
+    await stand(page, pair.length ? at(-2.2, 0.9) : CAN_SIDE);
+    await until(page, () => window.__game.state.districts.park === "in" && window.__game.state.litter.some((can) => can.id === "kick_can"), null, { what: "공원과 깡통" });
+    pair.push(page);
+  }
+  await press(pair[0], "깡통차기");
+  await press(pair[1], "끼기");
+  await Promise.all(pair.map((page) => until(page, () => document.getElementById("count").textContent === "3", null, { what: "모으기의 마지막 3초" })));
+  await sleep(250);
+  for (const page of pair) await shot(page, "11-count");
+  await Promise.all(pair.map((page) => until(page, () => window.__game.state.game?.phase === "counting", null, { what: "세고 나서 시작" })));
+  await sleep(450);
+  for (const page of pair) await shot(page, "11-start");
+  for (const page of pair) await page.context().close();
+  brief.child.kill();
 }
 
 /**
