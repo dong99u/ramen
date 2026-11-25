@@ -55,6 +55,7 @@ export const PLAY_REFUSAL = {
   noRound: "먼저 시작해 주세요.",
   empty: "다 썼어요.",
   stamped: "이미 도장을 받은 스탬프대예요.",
+  carrying: "지금 들고 있는 배달부터 가져다 주세요.",
   playing: ({ of }) => (of === "them" ? "그 손님은 놀이 중이에요. 끝나면 청해 주세요." : "놀이 중에는 청할 수 없어요."),
   // 깡통차기 (shared/kankeri.js).
   running: "지금은 한 판이 벌어지고 있어요. 끝나면 다시 열 수 있어요.",
@@ -156,6 +157,23 @@ export const KIND_REFUSAL = {
   keidoro_free: { far: "감옥에 닿아야 풀어 줄 수 있어요.", caught: "잡혀 있어요. 친구가 풀어 줘야 해요.", nobody: "잡힌 친구가 없어요." },
   kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
   kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
+  // 데마에 (shared/demae.js).
+  demae: {
+    pose: { me: "일어서서 포장마차 옆 오카모치 앞으로 가 주세요." },
+    phase: { me: "일어서서 포장마차 옆 오카모치 앞으로 가 주세요." },
+    far: "포장마차 옆 오카모치 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 배달을 나갈 수 없어요.",
+    playing: "놀이에 낀 동안은 배달을 나갈 수 없어요.",
+    full: ({ held }) => `${HELD[held] ?? HELD.can} 든 손으로는 오카모치를 들 수 없어요.`,
+    tooSoon: ({ wait }) => `다음 그릇을 담는 중이에요. ${secondsOf(wait)}초 뒤에 다시 와 주세요.`,
+  },
+  demae_done: { far: "주소 앞까지 가서 건네 주세요.", noRound: "들고 있는 배달이 없어요." },
+  demae_quit: { noRound: "들고 있는 배달이 없어요." },
+  demae_bump: {
+    noRound: "배달 중인 손님에게만 할 수 있어요.",
+    pose: { me: "일어서서 곁으로 가 주세요.", them: "서 있는 손님에게만 할 수 있어요." },
+    far: "바로 곁까지 가야 칠 수 있어요.",
+  },
   // 고슈인 (shared/rally.js).
   goshuin: {
     stamped: "이 스탬프대의 도장은 이미 받았어요.",
@@ -167,7 +185,7 @@ export const KIND_REFUSAL = {
 };
 
 /** What a guest has in the hand, as a full hand's sentence names it (`held` of the refusal; absent, the can). */
-const HELD = { can: "캔을", tako: "타코야키를" };
+const HELD = { can: "캔을", tako: "타코야키를", okamochi: "오카모치를" };
 
 /** What `target` means for a kind that is done at a place: the place is not there right now. */
 const NOT_THERE = { pet: "고양이가 지금은 손이 닿지 않아요." };

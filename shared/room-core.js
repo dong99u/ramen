@@ -7,6 +7,7 @@ import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
 import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
+import { DEMAE_RULES } from "./demae.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { STANDS, fullAt, sealCount, sealIds, sealsOf } from "./rally.js";
 import { STREET } from "./street.js";
@@ -92,6 +93,8 @@ export const defaultRules = Object.freeze({
   keidoroSlack: 0.8,
   // 고슈인 (shared/rally.js): how many seals fill a book. Every stand, unless a test wants a short rally.
   goshuinFull: STANDS.length,
+  // 데마에 (shared/demae.js): the limit, the rest between two, the speeds the room believes, and what spills the soup.
+  ...DEMAE_RULES,
   sky: null,
 });
 

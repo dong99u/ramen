@@ -12,7 +12,8 @@
     "props": "/models/props.glb",
     "festival": "/models/festival.glb",
     "park": "/models/park.glb",
-    "rally": "/models/rally.glb"
+    "rally": "/models/rally.glb",
+    "demae": "/models/demae.glb"
   },
   "modelsLow": {
     "alley": "/models/alley_low.glb",
@@ -2077,6 +2078,17 @@
         "stamp_stand": "An empty on the ground under the middle of the desk, parenting two meshes: `stamp_stand_wood` (the desk, the posts, the stamp's handle; one grain) and `stamp_stand_paint` (the lettering, the ink pad, the sheets, the cord and the roof on M_tile, and the signboard, a box of lit paper, on M_paper_lantern). The desk's top is 0.80 m up, the signboard runs from 1.10 to 1.36 m and the roof's ridge is at 1.58 m; the whole is 0.65 m wide and 0.42 m deep.",
         "col_stamp_stand": "The walk collider: 0.56 m wide, 0.42 m deep and 0.98 m tall, the same box as shared/rally.js RALLY.box, which is what the page and the tests place. The posts and the roof above it are thinner than a guest and collide with nothing.",
         "materials": "The festival's palette: M_wood_dark, M_tile and M_paper_lantern, each colour a vertex-colour tint. There is no light_ anchor: the signboard only glows, and a little of its warmth is in the vertex colour of the desk under it. The lettering (スタンプ, 印) is geometry."
+      }
+    },
+    "demae": {
+      "required": [
+        "okamochi",
+        "demae_lantern"
+      ],
+      "notes": {
+        "use": "The two things of 데마에 (shared/demae.js), each at the file's origin, front on +Z. Nothing is shown as loaded: the page hangs a copy of `okamochi` from the grip of every guest who carries a delivery and stands one at the cart, and stands `demae_lantern` at the address of this page's own guest.",
+        "okamochi": "The delivery box (岡持ち): a tin box 0.26 m wide, 0.19 m deep and 0.31 m tall with a sliding front, the mark 出前 on its front and back, and a wooden handle over its top. One mesh on M_tile. Its origin is the middle of the handle, where the fist closes: the box hangs from 0.075 m to 0.385 m below it. Stood on the ground it is lifted by 0.385 m.",
+        "demae_lantern": "A red paper lantern lettered 出前, hung from the arm of a 2.5 m pole on a cross foot; its origin is on the ground under the pole and the lantern hangs 0.3 m toward +Z, from 1.72 to 2.2 m up. Two primitives: the pole, the hoops and the lettering on M_tile, the paper on M_paper_lantern. It has no collider and no light_ anchor: only the guest who carries the delivery sees it."
       }
     }
   },

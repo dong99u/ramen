@@ -53,8 +53,8 @@ test("놀이 표의 종류마다 화면 쪽 항목이 하나씩 있고, 이름�
   for (const [name, kind] of Object.entries(kinds)) {
     const rule = plays[name];
     assert.equal(kind.kind, name);
-    // A place's label floats in its prompt, which has room for one letter more (the festival's "오미쿠지 뽑기").
-    assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 7 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
+    // A place's label floats in its prompt, which has room for a letter or two more (the festival's "오미쿠지 뽑기", the delivery's "배달 왔습니다!").
+    assert.ok(kind.label.length > 0 && kind.label.length <= (kind.offer === "place" ? 8 : 6), `${name}: 버튼에 들어가는 짧은 이름`);
     assert.ok(drawn.includes(kind.icon), `${name}: 그림 "${kind.icon}"이 icons.js에 있다`);
     assert.ok(["emote", "guest", "place", "prompt", "tool", "stick", "round", "auto"].includes(kind.offer), `${name}: 내놓는 자리`);
     assert.equal(kind.offer === "auto", Boolean(rule.auto), `${name}: 방이 시작하는 종류만 내놓지 않는다`);
@@ -183,11 +183,22 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief stamped";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief stamped carrying";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
   const own = [
+    ["demae", { reason: "far" }, "포장마차 옆 오카모치 앞으로 가 주세요."],
+    ["demae", { reason: "queued" }, "줄에 선 동안은 배달을 나갈 수 없어요."],
+    ["demae", { reason: "playing", of: "me" }, "놀이에 낀 동안은 배달을 나갈 수 없어요."],
+    ["demae", { reason: "carrying" }, "지금 들고 있는 배달부터 가져다 주세요."],
+    ["demae", { reason: "full", of: "me", held: "can" }, "캔을 든 손으로는 오카모치를 들 수 없어요."],
+    ["demae", { reason: "tooSoon", wait: 2100 }, "다음 그릇을 담는 중이에요. 3초 뒤에 다시 와 주세요."],
+    ["can", { reason: "full", of: "me", held: "okamochi" }, "오카모치를 든 손으로는 할 수 없어요."],
+    ["highfive", { reason: "full", of: "them", held: "okamochi" }, "그 손님은 손에 오카모치를 들고 있어요."],
+    ["demae_done", { reason: "far" }, "주소 앞까지 가서 건네 주세요."],
+    ["demae_bump", { reason: "noRound" }, "배달 중인 손님에게만 할 수 있어요."],
+    ["demae_bump", { reason: "calm" }, "이 손님은 조용히 드시고 싶대요."],
     ["heckle", { reason: "pose", of: "me", need: "standing" }, "줄에 서 있을 때만 재촉할 수 있어요."],
     ["heckle", { reason: "pose", of: "them", need: "seated" }, "앉아 있는 손님만 재촉할 수 있어요."],
     ["heckle", { reason: "line" }, "줄을 선 손님만 재촉할 수 있어요."],

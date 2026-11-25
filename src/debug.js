@@ -68,6 +68,8 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         })),
         adScreen: game.world.adScreen.state,
         festival: game.festival.describe(),
+        /** 데마에: this guest's delivery as the page has it: the bowl, the strip, the card and the board (src/demae/index.js). */
+        demae: game.demae.describe(),
         /** 고슈인: this guest's book as the page has it, and whether it is open (src/rally/index.js). */
         rally: game.rally?.describe() ?? null,
         fireworks: game.fireworks.describe(),

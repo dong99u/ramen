@@ -207,6 +207,26 @@ test("타코야키: a tray bought and a ball shared are events of their own, fro
   assert.deepEqual(eventFor({ kind: "played", id: me, play: "constructor" }, me, view), ["played", { play: "constructor", with_other: false }]);
 });
 
+test("데마에: 받은 배달, 방이 센 배달, 실패한 배달이 저마다 한 번씩이고, 반의 이름은 가지 않는다", () => {
+  assert.deepEqual(eventsFor({ kind: "played", id: me, play: "demae", to: "cafe", until: 99 }, me, view), [["demae_started", { to: "cafe" }]]);
+  assert.deepEqual(eventsFor({ kind: "played", id: me, play: "demae_done", to: "cafe", score: 173 }, me, view), [], "건넨 그릇은 delivered가 센다");
+  assert.deepEqual(
+    eventsFor({ kind: "delivered", id: me, only: me, to: "cafe", soup: 87, ms: 14249, score: 173, speed: 0.83, way: 14, rank: 2 }, me, view),
+    [["demae_delivered", { to: "cafe", soup: 87, seconds: 14, score: 173, ranked: true }]],
+  );
+  assert.equal(eventsFor({ kind: "delivered", id: me, only: me, to: "cafe", soup: 87, ms: 14249, score: 173, rank: null }, me, view)[0][1].ranked, false);
+  for (const why of ["late", "quit", "sat", "line", "game", "stray", "tooFast", "soup"])
+    assert.deepEqual(eventsFor({ kind: "undelivered", id: me, to: "jungle", why }, me, view), [["demae_failed", { to: "jungle", why }]]);
+  for (const event of [
+    { kind: "played", id: "you", play: "demae", to: "cafe" },
+    { kind: "played", id: "you", play: "demae_done", to: "cafe", score: 120 },
+    { kind: "undelivered", id: "you", to: "cafe", why: "late" },
+  ])
+    assert.deepEqual(eventsFor(event, me, view), [], JSON.stringify(event));
+  assert.deepEqual(eventsFor({ kind: "played", id: "you", play: "demae_bump", to: me }, me, view), [["played_on_me", { play: "demae_bump", by: "guest" }]], "툭 치기는 내게 한 장난");
+  assert.deepEqual(eventsFor({ kind: "played", id: me, play: "demae_bump", to: "you" }, me, view)[0][0], "played");
+});
+
 test("someone else's events are not this guest's to report", () => {
   assert.equal(eventFor({ kind: "sat", id: "you", stool: 1 }, me, view), null);
   assert.equal(eventFor({ kind: "joined", id: "you" }, me, view), null);

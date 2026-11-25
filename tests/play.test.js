@@ -200,6 +200,11 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "keidoro_catch",
     "keidoro_free",
     "goshuin",
+    "demae",
+    "demae_done",
+    "demae_quit",
+    "demae_watch",
+    "demae_bump",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(
@@ -236,6 +241,7 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     goldfish: [{ x: -1.42, z: 16.95 }],
     shooting: [{ x: 3.92, z: 18.175 }],
     goshuin: STANDS.map((stand) => ({ x: useSpot(stand).x, z: useSpot(stand).z })),
+    demae: [{ x: 3.42, z: -1.45 }],
   });
 });
 
