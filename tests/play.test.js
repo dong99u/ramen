@@ -202,6 +202,8 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "keidoro",
     "keidoro_catch",
     "keidoro_free",
+    "beigoma",
+    "beigoma_throw",
     "goshuin",
     "demae",
     "demae_done",

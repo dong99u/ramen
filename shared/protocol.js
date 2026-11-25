@@ -502,6 +502,9 @@ const gamePublic = [
   "keidoroCountMs",
   "keidoroSafeMs",
   "keidoroRoundMs",
+  "beigomaThrowMs",
+  "beigomaBattleMs",
+  "beigomaThrowReach",
 ];
 
 export const publicRules = ({

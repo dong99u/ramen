@@ -203,6 +203,17 @@ def check(street, nodes, tris):
     # The dodgeball court's middle line runs through the circle; either side of it the earth is bare.
     say(not chalk(cx + cr / 2, cz + 0.4) and not chalk(cx - cr / 2, cz - 0.4), "inside the circle the earth is bare but for the court's middle line")
 
+    # ベーゴマ: a chalk ring west of the can, opened at a stand just west of it, on the same ground.
+    dohyo, place = park["beigoma"]["dohyo"], park["beigoma"]["stand"]
+    bx, bz, br = dohyo["x"], dohyo["z"], dohyo["radius"]
+    say(bx + br < cx - cr, "the dohyo sits west of the can's circle, clear of it")
+    say(abs(bz - cz) < 1e-6 and abs(br - 2.0) < 1e-6, "the dohyo is the ring west of the can")
+    say(math.hypot(place["x"] - bx, place["z"] - bz) > br and math.hypot(place["x"] - bx, place["z"] - bz) - br <= 1.2, "the stand is outside the dohyo and within a throw of its line")
+    say(park["beigoma"]["ground"] == park["kankeri"]["ground"], "ベーゴマ is played on the same ground")
+    hoop = [(bx + br * math.cos(2 * math.pi * (i + 0.5) / 24), bz + br * math.sin(2 * math.pi * (i + 0.5) / 24)) for i in range(24)]
+    say(all(chalk(x, z) for x, z in hoop), "the dohyo is drawn in chalk all the way round")
+    say(not chalk(bx, bz), "inside the dohyo the earth is bare")
+
     # ケイドロ: nothing of its own is drawn. Its jail is the pen, its gate is on the pen's far side from the can, its ground is the walk.
     jail, door, ground = park["keidoro"]["jail"], park["keidoro"]["gate"], park["keidoro"]["ground"]
     say(jail == pen, "the jail of ケイドロ is the pen of 깡통차기")

@@ -6,6 +6,7 @@ import { GOLDFISH } from "./goldfish.js";
 import { darumaKinds } from "./daruma.js";
 import { kankeriKinds } from "./kankeri.js";
 import { keidoroKinds } from "./keidoro.js";
+import { beigomaKinds } from "./beigoma.js";
 import { CORK, SHOOTING, readCorkPick } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
@@ -566,7 +567,7 @@ const bodyKinds = {
 };
 
 /** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then what every game of the park's field has alike (the dash) and the games themselves, then the stamp rally, then the delivery. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...gameKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds, ...demaeKinds });
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...gameKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...beigomaKinds, ...goshuinKinds, ...demaeKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

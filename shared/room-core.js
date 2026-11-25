@@ -6,6 +6,7 @@ import { PACE, advance as advanceGame, call as callGame, leave as leaveGame, pac
 import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
+import { beigoma } from "./beigoma.js";
 import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
 import { DEMAE_RULES } from "./demae.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
@@ -16,7 +17,7 @@ import { advance, can, freshVisit } from "./visit.js";
 const { world } = contract;
 
 /** 놀이터 놀이: the games of the park's field, by kind (shared/game.js). */
-const games = { kankeri, daruma, keidoro };
+const games = { kankeri, daruma, keidoro, beigoma };
 
 export const defaultRules = Object.freeze({
   // Six on the stools, a full line behind them and a few more walking up or looking on.
@@ -103,6 +104,10 @@ export const defaultRules = Object.freeze({
   keidoroReach: 0.9,
   keidoroFreeReach: 0.5,
   keidoroSlack: 0.8,
+  // ベーゴマ (shared/beigoma.js): how long the players have to throw, how long the tops spin, and how far from the chalk a throw is allowed.
+  beigomaThrowMs: 45000,
+  beigomaBattleMs: 90000,
+  beigomaThrowReach: 1.2,
   // 고슈인 (shared/rally.js): how many seals fill a book. Every stand, unless a test wants a short rally.
   goshuinFull: STANDS.length,
   // 데마에 (shared/demae.js): the limit, the rest between two, the speeds the room believes, and what spills the soup.
