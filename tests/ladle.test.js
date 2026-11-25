@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { demaePublic } from "../shared/demae.js";
 import { dishById, fullBowl } from "../shared/dishes.js";
 import { heckleLines, plays, whyNot } from "../shared/play.js";
 import { publicRules, readClientMessage, sendable, toClient, toServer } from "../shared/protocol.js";
@@ -181,7 +182,7 @@ test("표의 조건: 재촉하기, 의자 흔들기, 토핑 뺏어 먹기, 이�
     assert.equal(plays[kind].prank, undefined, kind + ": 장난이 아니어서 장난 받지 않기로 막지 못한다");
   assert.deepEqual(
     sendable(plays),
-    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step", "daruma", "daruma_turn", "daruma_touch", "keidoro", "keidoro_catch", "keidoro_free", "goshuin"],
+    ["clap", "bow", "laugh", "rub_hands", "highfive", "heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step", "daruma", "daruma_turn", "daruma_touch", "keidoro", "keidoro_catch", "keidoro_free", "goshuin", "demae", "demae_done", "demae_quit", "demae_bump"],
     "국자와 장난 다음에 골목의 여섯, 그리고 축제의 금붕어 뜨기와 타코야키",
   );
   for (const kind of ["rap", "scold"])
@@ -1117,6 +1118,6 @@ test("국자의 시간은 규칙이다: ROOM_RULES로 줄일 수 있고, 화면�
   assert.deepEqual({ rapLeadMs, tellMs }, { rapLeadMs: 300, tellMs: 800 });
   assert.deepEqual(
     Object.keys(publicRules(defaultRules)),
-    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "lineMax", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs", "canMs", "catMs", "cat", "goldfishRestMs", "keidoroReach", "keidoroFreeReach"],
+    ["cookMs", "serveMs", "greetMs", "biteMs", "sayMs", "capacity", "lineMax", "callMs", "holdMs", "askMs", "pickMs", "rapLeadMs", "tellMs", "canMs", "catMs", "cat", "goldfishRestMs", "keidoroReach", "keidoroFreeReach", ...demaePublic],
   );
 });

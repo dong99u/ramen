@@ -6,6 +6,7 @@
 // Owner  { mode, guestId, dish, until }
 // Event  { kind, id, ... }
 import contract from "../../shared/contract.json" with { type: "json" };
+import { addressById } from "../../shared/demae.js";
 import { dishById, fullBowl } from "../../shared/dishes.js";
 import { LINE } from "../../shared/line.js";
 import { playLine } from "../play/index.js";
@@ -249,6 +250,8 @@ const RAP_LINE = {
 export const OWNER_LINE = {
   rap: (event) => RAP_LINE[event.why] ?? null,
   scold: () => "줄에서 떠들지 마세요!",
+  // 데마에 (shared/demae.js): where the bowl goes, as he calls it out to the guest who takes it.
+  demae: (event) => `${addressById[event.to]?.to ?? "손님 댁에"} 한 그릇이요! 국물 안 쏟게 조심해요~`,
   greeted: () => "어서 오세요! 추운데 얼른 앉으세요.",
   greetedFull: () => "어서 오세요! 자리가 다 찼어요. 줄을 서시면 불러 드릴게요.",
   greetedWaiting: () => "어서 오세요! 자리 나면 바로 불러 드릴게요.",

@@ -21,6 +21,7 @@ import { createMenuBoard } from "./menu/board.js";
 import { createFestival } from "./festival/index.js";
 import { createFireworks } from "./festival/fireworks.js";
 import { BOOK_TOOL, createRally } from "./rally/index.js";
+import { createDemae } from "./demae/index.js";
 import { sealedIds, wearsSeal } from "./rally/book.js";
 import { readFestAct } from "./festival/places.js";
 import { helpWith, readPlayAct } from "./play/bar.js";
@@ -421,6 +422,8 @@ export function createGame({
     if (line !== skyLine) hud.setSky((skyLine = line));
   }
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
+  /** 데마에: this guest's own delivery, its strip and its card, and tonight's board at the cart (demae/index.js). */
+  const demae = createDemae({ scene, hud, me, client: () => client, play: (kind) => doPlay(kind), serverNow });
   /** 축제: the boards of the alley and the sheets its places open (festival/index.js). */
   const festival = createFestival({
     scene,
@@ -435,6 +438,8 @@ export function createGame({
     stall: () => mounted?.parts.shoot ?? null,
     camera,
     canvas: engine.canvas,
+    // 데마에's board is one of tonight's: it follows the same room and the same GET /festival.
+    boards: { demae },
   });
   /** 불꽃놀이: the shows over the alley and a guest's own firework (festival/fireworks.js). */
   const fireworks = createFireworks({
@@ -1549,6 +1554,11 @@ export function createGame({
       hud.announce(line);
       return false;
     }
+    // 데마에: the bowl is handed over with what this page has left in it, and the room judges that (demae/index.js).
+    if (kind === "demae_done") {
+      loco.stop();
+      return demae.handOver();
+    }
     // A thing of the alley is used standing still.
     if (entry.offer === "place") loco.stop();
     const detail = { ...(targetId ? { target: targetId } : null), ...(pick === null ? null : { pick }) };
@@ -1600,6 +1610,7 @@ export function createGame({
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
+    demae.onEvent(event);
     if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
     const guest = snapshot?.guests.find((item) => item.id === event.id);
@@ -1950,6 +1961,8 @@ export function createGame({
     }
     // 빈 캔: the cans another guest kicks keep rolling while this one sits.
     litter.update(mine && !seated ? loco.pose : null, client);
+    // 데마에: the soup in this guest's own bowl is spilt by how they move, and by a kicked can that rolls into them.
+    if (local.started) demae.update(dt, { pose: mine && !seated ? loco.pose : null, heading: director.heading, cans: demae.carrying ? litter.describe() : null });
 
     if (local.peek && (performance.now() > local.peek.until || !seated)) local.peek = null;
     const glance = local.glance ?? local.peek?.side ?? null;
@@ -2415,6 +2428,8 @@ export function createGame({
     },
     festival,
     fireworks,
+    /** 데마에: this guest's delivery as the page has it (src/demae/index.js). */
+    demae,
     /** 고슈인: the guest's book (src/rally/index.js), or null before the visit begins. */
     get rally() {
       return rally;
@@ -2477,6 +2492,7 @@ export function createGame({
       controls.dispose();
       mounted?.dispose();
       festival.dispose();
+      demae.dispose();
       fireworks.dispose();
       rally?.dispose();
       for (const actor of actors.values()) actor.dispose();

@@ -3,6 +3,7 @@ import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
+import { demaePublic, readSoup } from "./demae.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
 import { readFloor } from "./jump.js";
@@ -309,6 +310,12 @@ const parsers = {
     return ok({ type: "goldfish", caught, ms: raw.ms });
   },
 
+  /** 데마에: the soup left in the bowl the guest hands over, 0 to 100. The room knows the time and the way, and judges whether it could be. */
+  demae(raw) {
+    const soup = readSoup(raw.soup);
+    return soup === null ? bad("soup") : ok({ type: "demae", soup });
+  },
+
   /** 사격: the corks of one round, each with when it was fired and the prize it knocked down. The room judges whether it could be. */
   shooting(raw) {
     const shots = readShots(raw.shots);
@@ -495,6 +502,7 @@ export const publicRules = ({
   goldfishRestMs,
   keidoroReach,
   keidoroFreeReach,
+  ...rest
 }) => ({
   cookMs,
   serveMs,
@@ -516,6 +524,8 @@ export const publicRules = ({
   // ケイドロ: a page offers 잡았다 and 풀어 주기 within the reaches its room judges by.
   keidoroReach,
   keidoroFreeReach,
+  // 데마에: a page spills its soup by the rates its room judges by (shared/demae.js). A room from before the delivery says none.
+  ...Object.fromEntries(demaePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
 });
 
 export const toClient = {
@@ -600,6 +610,7 @@ export const toServer = {
   firework: (preset) => ({ type: "firework", preset }),
   goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
   shooting: (shots) => ({ type: "shooting", shots }),
+  demae: (soup) => ({ type: "demae", soup }),
   /** Where this page has the loose thing `id` it is moving, to the millimetre, and whether it lies still. */
   loose: (id, { at, rot, rest }) => ({
     type: "loose",

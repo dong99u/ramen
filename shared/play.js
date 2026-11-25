@@ -10,6 +10,7 @@ import { CORK, SHOOTING, readCorkPick } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
 import { STANDS, goshuinKinds, useSpot } from "./rally.js";
+import { demaeKinds, jumped, pickupSpot } from "./demae.js";
 
 const { world, clips } = contract;
 const ground = ([x, , z]) => Object.freeze({ x, z });
@@ -26,6 +27,8 @@ export const places = Object.freeze({
   shooting: [ground(world.festival.shooting.use.at)],
   // 고슈인: a spot in front of each stamp stand (shared/rally.js), told apart by `pick`.
   goshuin: STANDS.map((stand) => Object.freeze({ x: useSpot(stand).x, z: useSpot(stand).z })),
+  // 데마에: where a delivery is taken, at the cart's flank (shared/demae.js). Where it goes is the room's pick, judged there.
+  demae: [pickupSpot],
 });
 
 const clipMs = (name) => Math.round(clips.guest[name].duration * 1000);
@@ -554,12 +557,16 @@ const bodyKinds = {
     unseen: true,
     needs: ({ actor, cart }) =>
       afoot({ actor }) ?? (actor.scoop || actor.aim ? { reason: "pose", of: "me", need: "standing" } : null) ?? (inLine(cart, actor.id) ? "line" : null),
-    apply: (room, actor, target, { pick }) => ({ held: pick, from: actor.floor ?? 0 }),
+    apply(room, actor, target, { pick }) {
+      // 데마에: a jump under a delivery is the room's to remember (shared/demae.js `judge`).
+      jumped(actor);
+      return { held: pick, from: actor.floor ?? 0 };
+    },
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field, then the stamp rally. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds });
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field, then the stamp rally, then the delivery. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds, ...demaeKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

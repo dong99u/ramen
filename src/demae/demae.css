@@ -1,0 +1,246 @@
+/* 데마에: the strip of a delivery that is on (where to, the soup, the time, 그만두기) and the result card.
+   Both stand where the game's banner stands: under the toast on a wide screen, over the stick on a phone. */
+#demae,
+#demae-card {
+  position: absolute;
+  left: 50%;
+  top: calc(112px + var(--safe-t));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  border-radius: 14px;
+  background: rgba(13, 15, 24, 0.86);
+  border: 1px solid var(--panel-line);
+  z-index: 3;
+}
+#demae[hidden],
+#demae-card[hidden],
+#game.closeup #demae,
+#game.shooting #demae,
+#game.wheeling #demae {
+  display: none;
+}
+/* the game's banner, when one is up for a guest who walks by the field, keeps its place and the strip goes under it */
+#playground:not([hidden]) ~ #demae,
+#playground:not([hidden]) ~ #demae-card {
+  top: calc(176px + var(--safe-t));
+}
+#demae {
+  --slosh: 0;
+  display: grid;
+  grid-template-columns: auto minmax(120px, 190px) auto auto;
+  grid-template-areas: "to soup time quit" "way soup time quit";
+  column-gap: 12px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 8px 10px 9px 14px;
+  pointer-events: none;
+}
+.dm-to {
+  grid-area: to;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.dm-mark {
+  padding: 1px 5px 2px;
+  border-radius: 5px;
+  background: #c4321e;
+  color: #fff4e0;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.dm-way {
+  grid-area: way;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: rgba(255, 244, 228, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+#demae-arrow {
+  display: inline-flex;
+  color: var(--warm);
+  transition: transform 0.12s linear;
+}
+#demae-arrow .icon {
+  width: 15px;
+  height: 15px;
+}
+.dm-soup {
+  grid-area: soup;
+  position: relative;
+  height: 26px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 226, 190, 0.22);
+  overflow: hidden;
+}
+/* the broth: it reddens and shivers as it sloshes */
+#demae-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(180deg, #f3c877, #d9963f);
+  filter: saturate(calc(1 + var(--slosh) * 0.9)) hue-rotate(calc(var(--slosh) * -28deg));
+  transition: width 0.18s linear;
+}
+#demae-soup,
+#demae-note {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13.5px;
+  font-weight: 800;
+  font-style: normal;
+  color: #20140a;
+  text-shadow: 0 0 6px rgba(255, 240, 210, 0.9);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#demae-soup {
+  left: 8px;
+}
+#demae-note {
+  right: 5px;
+  padding: 1px 6px 2px;
+  border-radius: 6px;
+  background: rgba(255, 244, 228, 0.94);
+  color: #a31708;
+  text-shadow: none;
+  font-size: 12.5px;
+}
+#demae-note:empty {
+  display: none;
+}
+#demae.hit .dm-soup {
+  animation: demae-hit 0.5s ease-out;
+}
+@keyframes demae-hit {
+  0% {
+    transform: translateX(0);
+    box-shadow: 0 0 0 3px rgba(255, 90, 60, 0.85);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+  100% {
+    transform: translateX(0);
+    box-shadow: 0 0 0 0 rgba(255, 90, 60, 0);
+  }
+}
+.dm-time {
+  grid-area: time;
+  min-width: 4ch;
+  text-align: right;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffb267;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#demae.hurry .dm-time {
+  font-size: 16px;
+  color: #ff7a5c;
+}
+#demae-quit {
+  grid-area: quit;
+  pointer-events: auto;
+}
+
+#demae-card {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 12px 22px 13px;
+  border-color: rgba(255, 178, 103, 0.6);
+  text-align: center;
+  cursor: pointer;
+  word-break: keep-all;
+}
+#demae-card[hidden] {
+  display: none;
+}
+#demae-card h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+#demae-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(255, 244, 228, 0.78);
+}
+#demae-card .dc-big {
+  font-size: 30px;
+  line-height: 1.15;
+  color: #ffb267;
+  font-variant-numeric: tabular-nums;
+}
+#demae-card .dc-best {
+  color: #ffd9a8;
+}
+#demae-card[data-kind="failed"] {
+  border-color: var(--panel-line);
+}
+#demae-card[data-kind="failed"] h3 {
+  color: #ff9d86;
+}
+
+/* on a phone the top is the help box's and the toast's: the strip sits over the stick, two rows of it */
+@media (max-width: 720px) {
+  #demae,
+  #demae-card {
+    top: auto;
+    bottom: calc(196px + var(--safe-b));
+  }
+  #playground:not([hidden]) ~ #demae,
+  #playground:not([hidden]) ~ #demae-card {
+    top: auto;
+    bottom: calc(262px + var(--safe-b));
+  }
+  #demae {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "to way time" "soup soup quit";
+    column-gap: 10px;
+    row-gap: 6px;
+    width: calc(100vw - 24px);
+    max-width: 380px;
+    padding: 8px 10px 9px 12px;
+  }
+  .dm-to {
+    min-width: 0;
+  }
+  .dm-to strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dm-time {
+    font-size: 18px;
+  }
+  #demae-card {
+    max-width: min(340px, calc(100vw - 24px));
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #demae,
+  #demae-card {
+    top: calc(8px + var(--safe-t));
+    bottom: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #demae.hit .dm-soup {
+    animation: none;
+  }
+}

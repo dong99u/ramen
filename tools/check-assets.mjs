@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
-// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival park rally]
+// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival park rally demae]
 // A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,8 @@ const budgets = {
   park: { triangles: 80_000, megabytes: 1, texture: 1024 },
   // The stamp stand is drawn at every place of shared/rally.js: it stays a few hundred triangles and a few kilobytes.
   rally: { triangles: 1_500, megabytes: 0.05, texture: 64 },
+  // 데마에: the okamochi in a guest's hand and the lantern at the door. A few hundred triangles each and no picture.
+  demae: { triangles: 1_500, megabytes: 0.05, texture: 64 },
 };
 // The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
 const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
@@ -292,6 +294,13 @@ function check(given) {
         problems.push("col_stamp_stand " + side + " is " + box?.[side]?.toFixed(3) + ", shared/rally.js RALLY.box says " + value);
     if ((gltf.meshes ?? []).reduce((sum, mesh) => sum + mesh.primitives.length, 0) > 4)
       problems.push("more than three drawn primitives: every stand in view costs that many draw calls");
+  }
+  if (kind === "demae") {
+    // Ten guests may each carry one: the box in a hand is one draw call, the lantern at the door two.
+    const drawn = Object.fromEntries((gltf.nodes ?? []).filter((node) => node.mesh !== undefined).map((node) => [node.name, gltf.meshes[node.mesh].primitives.length]));
+    if (drawn.okamochi !== 1) problems.push("okamochi has " + drawn.okamochi + " primitives: every box in a hand should cost one draw call");
+    if (!(drawn.demae_lantern <= 2)) problems.push("demae_lantern has " + drawn.demae_lantern + " primitives, more than two");
+    if ((gltf.images ?? []).length) problems.push("demae.glb carries a picture: its colours are vertex colours");
   }
   if (kind === "ramen")
     for (const node of gltf.nodes ?? []) {

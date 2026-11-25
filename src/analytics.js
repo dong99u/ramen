@@ -40,6 +40,12 @@
  *   goshuin_completed { stand }  the press that filled the 고슈인초, with the stand it ended at
  *   goshuin_opened { seals, of, via }  the 고슈인초 was opened: how many seals of how many, `via`
  *                  button (its button or key) | full (it opened itself when it filled)
+ *   demae_started   { to }  this guest took a delivery (shared/demae.js): the address the room picked
+ *   demae_delivered { to, soup, seconds, score, ranked }  the room counted the bowl they handed over: the soup
+ *                  left (0 to 100), the room's time, the points, and whether it counted for a class (never which)
+ *   demae_failed    { to, why }  the delivery ended with no bowl counted: `why` late (the limit) | quit (그만두기) |
+ *                  sat | line | game (they did something else) | stray (walked off with it) | tooFast | soup (the
+ *                  room would not believe the result)
  *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
  *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
  *                  key (Tab held) | button (인사) | prompt (더 보기 on a prompt) | press (a long press on a guest)
@@ -113,6 +119,9 @@ const fromRoom = {
   scooped: (event) => ["goldfish_scooped", { fish: event.fish, score: event.score, ranked: event.rank != null }],
   // 사격: how a round went and whether it counted for a class, never which class.
   shot_scored: (event) => ["shooting_scored", { shots: event.shots, hits: event.hits, score: event.score, ranked: event.rank != null }],
+  // 데마에: how a delivery went and whether it counted for a class, never which class; and how one ended with nothing counted.
+  delivered: (event) => ["demae_delivered", { to: event.to, soup: event.soup, seconds: Math.round(event.ms / 1000), score: event.score, ranked: event.rank != null }],
+  undelivered: (event) => ["demae_failed", { to: event.to, why: event.why }],
 };
 
 /** The jumps of a visit that are told: the first, and then whether it caught on. */
@@ -125,6 +134,9 @@ const fromPlay = {
   jump: (event, view) => (JUMPS_TOLD.includes(view.jumps) ? ["jumped", { count: view.jumps, up: event.from > 0 }] : null),
   // 사격: a cork is a beat of a round, which `shooting_scored` counts whole.
   cork: () => null,
+  // 데마에: taking one is its start; the bowl handed over is `demae_delivered`, which the room tells this guest apart.
+  demae: (event) => ["demae_started", { to: event.to }],
+  demae_done: () => null,
   // 고슈인: which stand, and once more when that seal filled the book.
   goshuin: (event) => [
     ["goshuin_stamped", { stand: event.stand, full: Boolean(event.full) }],

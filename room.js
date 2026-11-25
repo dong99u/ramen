@@ -18,6 +18,7 @@ import {
 } from "./shared/room-core.js";
 import { affiliationLabel } from "./shared/festival.js";
 import { readShows, showAround, takesLaunch } from "./shared/fireworks.js";
+import { carriedBy, judge as judgeDemae } from "./shared/demae.js";
 import { judge } from "./shared/goldfish.js";
 import { judge as judgeShooting } from "./shared/shooting.js";
 import { LINE } from "./shared/line.js";
@@ -734,6 +735,32 @@ export function attachRoom(server, options = {}) {
     if (ranked) broadcast(toClient.board("shooting", ranked.standings));
   }
 
+  /**
+   * 데마에: the bowl the guest hands over at the address, judged against
+   * what the room kept of the delivery: when and where it was taken, where
+   * the guest stands now, and the jumps and bumps it saw
+   * (shared/demae.js `judge`). A result that could be counts for the
+   * guest's 소속 tonight and every cart hears the new standings; one that
+   * could not is refused, and the delivery has failed. A guest who carries
+   * nothing is only refused.
+   */
+  function demae(conn, msg) {
+    const { seat } = conn;
+    const guest = seat.hall.core.guests.get(seat.id);
+    const now = config.now();
+    const judged = judgeDemae({ soup: msg.soup, carried: carriedBy(guest), pose: guest, now, rules: seat.hall.core.rules });
+    const done = { type: "play", id: seat.id, kind: "demae_done", judged: true };
+    if (judged.reason) {
+      tell(conn, toClient.event({ kind: "refused", id: seat.id, t: now, only: seat.id, action: "demae", reason: judged.reason }));
+      // Short of the door the bowl is still in the hand: the guest walks the last steps and hands it over again.
+      if (guest.demae != null && judged.reason !== "far") feed(seat.hall, { ...done, why: judged.reason });
+      return;
+    }
+    const ranked = guest.aff ? alley.score("demae", guest.aff, judged.score) : null;
+    feed(seat.hall, { ...done, ...judged, rank: ranked?.rank ?? null });
+    if (ranked) broadcast(toClient.board("demae", ranked.standings));
+  }
+
   const relay = (conn, msg) => feed(conn.seat.hall, inputFor[msg.type](msg, conn.seat.id));
 
   const seated = {
@@ -753,6 +780,7 @@ export function attachRoom(server, options = {}) {
     firework,
     goldfish,
     shooting,
+    demae,
     star: relay,
     game: relay,
     go,
