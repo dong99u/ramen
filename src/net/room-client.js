@@ -829,6 +829,14 @@ export function connectRoom(options = {}) {
     leaveGame() {
       return post(toServer.leaveGame());
     },
+    /** 놀이터 놀이: the host of the gathering starts it, and the room answers everyone with `starting`. From anyone else it is nothing. False when it could not be sent. */
+    startGame() {
+      return post(toServer.startGame());
+    },
+    /** 놀이터 놀이: the host calls the game that runs, or its result, back to the gathering (`regather`). From anyone else it is nothing. False when it could not be sent. */
+    regatherGame() {
+      return post(toServer.regatherGame());
+    },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {
       return post(toServer.say(said));

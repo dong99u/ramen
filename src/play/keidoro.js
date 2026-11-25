@@ -7,7 +7,7 @@
 import { itsOf, keepIn, running } from "../../shared/game.js";
 import { KEIDORO, freeOf, fromJail, keidoroOf, roleIn, safeUntil, thievesOf } from "../../shared/keidoro.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, secondsTo, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, secondsTo, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { jail, gate, ground } = KEIDORO;
@@ -179,7 +179,6 @@ export function nextStep(game, id, { touch = false, now = 0 } = {}) {
   const role = roleIn(game, id);
   if (!role || game.phase === "over") return null;
   const lines = {
-    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       police: ["경찰이에요 · 눈을 감고 세는 중", "다 세면 도둑을 잡으러 가요."],
       thief: ["경찰이 세는 동안 멀리 가요.", "공원 밖으로는 나갈 수 없어요."],
@@ -220,8 +219,8 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
     const { winner, why } = game.result;
     return resultBanner(WORDS, where, { winner, title: SIDE_WON[winner], why: ENDED[why], roster });
   }
-  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, WORDS);
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, roster }, WORDS);
   const counting = game.phase === "counting";
   const clocked = counting ? countClock(game.until, now) : roundClock(game.endsAt, now);
   const { time } = clocked;
@@ -290,6 +289,7 @@ function sentenceOf(event, how) {
  * `left` is how many thieves are still free; `seeker` whether the reader is police.
  */
 const MOMENTS = {
+  ...SESSION_MOMENTS,
   start: {
     doer: ["start", "내가 경찰!", "눈을 감고 열을 세요"],
     player: ({ police }) => ["start", "나는 도둑!", `경찰은 ${police} · 달아나요!`],
@@ -335,6 +335,7 @@ const JAIL = { x: (jail.minX + jail.maxX) / 2, z: (jail.minZ + jail.maxZ) / 2 };
  * a thief lets them out, and the result (`resultStage`).
  */
 const STAGES = {
+  regather: (event) => regatherStage(event, JAIL),
   caught: ({ id, to }) => [{ fx: "pulse", ids: [id] }, { fx: "bang", ids: [to] }, { fx: "whisk", ids: [to], side: "out" }],
   freed: ({ freed }) => [{ fx: "flash", mark: "jail", side: "run" }, { fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
   over: (event) => resultStage(event, winnersOf(event, SEEKERS), JAIL),

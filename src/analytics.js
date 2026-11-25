@@ -172,6 +172,8 @@ function fromGame(event, myId) {
   if (event.what === "over")
     return [["game_ended", { ...round, role, result: event.winner, why: event.why, won: (event.winner === it) === (role === it) }]];
   if (event.what === "off" && event.begun) return [["game_ended", { ...round, result: "off", why: event.why }]];
+  // A game its host called back to the gathering ended there; one gathered again from its result had ended already.
+  if (event.what === "regather" && !event.again) return [["game_ended", { ...round, result: "off", why: "regather" }]];
   return [];
 }
 

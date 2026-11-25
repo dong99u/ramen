@@ -1981,11 +1981,12 @@ const parkIn = (page) => until(page, () => window.__game.state.districts.park ==
  * start, of the hunt, of a find, of a catch and of a kick, and the frames of
  * a catch (the 술래's stamp and the body carried to the pen, as the 술래, as
  * another hider and as the caught guest see it) and of a kick that frees the
- * pen (`frames`). Last, on a server that gathers for nine seconds, the 3, 2,
- * 1 of a gathering and the start it runs into.
+ * pen (`frames`). Last, with the phone as the host: the gathering band with
+ * 시작 on it, the 3, 2, 1 after its press and the start it runs into, then
+ * 다시 모으기 asking once more and the gathering it calls the game back to.
  */
 async function kankeri() {
-  const rules = { gatherMs: 120000, kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
+  const rules = { kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -2045,10 +2046,11 @@ async function kankeri() {
     await press(joiner, "끼기");
     bot.play("kankeri");
     await until(opener, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-    await opener.locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+    await opener.locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
     await sleep(600);
     if (round < 2) await shot(opener, "02-gathering-start");
-    await press(opener, "지금 시작");
+    if (round < 2) await shot(joiner, "02-gathering-joined");
+    await press(opener, "시작");
     await phaseIs("counting");
     await sleep(450);
     if (round < 1) for (const page of pages) await shot(page, "02-start");
@@ -2200,8 +2202,8 @@ async function kankeri() {
   for (const page of pages) await page.context().close();
   field.child.kill();
 
-  // The last seconds of a gathering, on a server that gathers for nine: the 3, 2, 1 over the middle of both screens, and the card of the start it runs into.
-  const brief = serve({ ...rules, gatherMs: 9000 });
+  // The host's keys, with the phone as the host: 시작 on the band of a gathering, the 3, 2, 1 it sets off over the middle of both screens and the card of the start, then 다시 모으기 on the band of the game.
+  const brief = serve(rules);
   const briefBase = await brief.url;
   const briefRoom = roomCode();
   const pair = [];
@@ -2213,14 +2215,31 @@ async function kankeri() {
     await until(page, () => window.__game.state.districts.park === "in" && window.__game.state.litter.some((can) => can.id === "kick_can"), null, { what: "공원과 깡통" });
     pair.push(page);
   }
-  await press(pair[0], "깡통차기");
-  await press(pair[1], "끼기");
-  await Promise.all(pair.map((page) => until(page, () => document.getElementById("count").textContent === "3", null, { what: "모으기의 마지막 3초" })));
+  const host = pair[1];
+  const hostKey = host.locator("#playground-host");
+  await press(host, "깡통차기");
+  await press(pair[0], "끼기");
+  await hostKey.waitFor();
+  await sleep(600);
+  for (const page of pair) await shot(page, "11-gathered");
+  await hostKey.tap();
+  await Promise.all(pair.map((page) => until(page, () => document.getElementById("count").textContent === "3", null, { what: "시작을 세는 3초" })));
   await sleep(250);
   for (const page of pair) await shot(page, "11-count");
   await Promise.all(pair.map((page) => until(page, () => window.__game.state.game?.phase === "counting", null, { what: "세고 나서 시작" })));
   await sleep(450);
   for (const page of pair) await shot(page, "11-start");
+  // 다시 모으기: the first press asks once more, the second calls the game back to its gathering.
+  await sleep(2400);
+  await hostKey.tap();
+  await sleep(300);
+  for (const page of pair) await shot(page, "12-regather-ask");
+  await hostKey.tap();
+  await phaseOn(pair, "gathering");
+  await sleep(450);
+  for (const page of pair) await shot(page, "12-regathered");
+  await sleep(2600);
+  for (const page of pair) await shot(page, "12-gathering-again");
   for (const page of pair) await page.context().close();
   brief.child.kill();
 }
@@ -2258,9 +2277,9 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
     await pressKey(phone, "끼기");
     bot.play(kind);
     await until(desk, () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-    await desk.locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+    await desk.locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
     await sleep(600);
-    await pressKey(desk, "지금 시작");
+    await pressKey(desk, "시작");
     await phaseOn(pages, first);
     const game = (await state(desk)).game;
     const its = game.its ?? [game.it];
@@ -2283,7 +2302,7 @@ async function fieldRound(pages, base, room, { kind, label, spots, target, first
  * (`end`) with the result. Then two bots play and the two guests stand by.
  */
 async function daruma() {
-  const rules = { gatherMs: 120000, darumaReadyMs: 5000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
+  const rules = { darumaReadyMs: 5000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -2400,7 +2419,7 @@ async function daruma() {
  * its last ten seconds and the result of a round the thieves lasted out.
  */
 async function keidoro() {
-  const rules = { gatherMs: 120000, keidoroCountMs: 7000, keidoroSafeMs: 6000, keidoroRoundMs: 3600000, gameOverMs: 9000 };
+  const rules = { keidoroCountMs: 7000, keidoroSafeMs: 6000, keidoroRoundMs: 3600000, gameOverMs: 9000 };
   const field = serve(rules);
   const base = await field.url;
   const room = roomCode();
@@ -2535,7 +2554,7 @@ async function keidoro() {
   await pressKey(pair[1], "끼기");
   helper.play("keidoro");
   await until(pair[0], () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
-  await pair[0].locator("#prompt").getByRole("button", { name: "지금 시작" }).waitFor();
+  await pair[0].locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
   await sleep(600);
   await pressKey(pair[0], "지금 시작");
   await phaseOn(pair, "chase");

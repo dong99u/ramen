@@ -85,7 +85,8 @@ function readStored() {
  * told why), `onWheelOpened({ guest, via })` the wheel coming up,
  * `onAnswer(n, yes)` the answer to the request `n`, `onCalm(on)` the 장난 받지
  * 않기 switch on the guest's own wheel, `onUnfocus()` Escape letting go of a
- * guest picked by a tap, `onLeaveGame()` the 나가기 of the game's banner (X).
+ * guest picked by a tap, `onLeaveGame()` the 나가기 of the game's banner (X),
+ * `onHostGame(action)` its host's key (Z): "start" or "regather".
  */
 export function createHud({
   onStart,
@@ -105,6 +106,7 @@ export function createHud({
   onCalm,
   onUnfocus,
   onLeaveGame,
+  onHostGame,
 }) {
   const game = $("game");
   const focusWorld = () => $("world").focus({ preventScroll: true });
@@ -331,10 +333,11 @@ export function createHud({
       onAction(action.id);
       return;
     }
-    // 놀이터 놀이: X is the banner's 나가기, unless the help box has an X of its own (a place in the line).
-    if (event.code === "KeyX" && !$("playground").hidden && !$("playground-leave").hidden) {
+    // 놀이터 놀이: X is the banner's 나가기, unless the help box has an X of its own (a place in the line), and Z its host's key.
+    const key = { KeyX: leaveKey, KeyZ: hostKey }[event.code];
+    if (key && !$("playground").hidden && !key.button.hidden) {
       event.preventDefault();
-      leaveGame();
+      key.press();
       return;
     }
     if (!TALK_KEYS.includes(event.code) || (onButton && hint === "Enter")) return;
@@ -612,42 +615,67 @@ export function createHud({
     if ($("ask-count").textContent !== left) $("ask-count").textContent = left;
     float($("ask"), model, "head");
   }
-  // A game that runs cannot be come back to: its 나가기 wants a second press within three seconds.
-  const LEAVE_SURE_MS = 3000;
-  let leaveAsks = false;
-  let leaveSure = 0;
-  const leaveLabel = (text) => {
-    const label = $("playground-leave").querySelector("span");
-    if (label.textContent !== text) label.textContent = text;
-  };
-  function leaveGame() {
-    if (leaveAsks && performance.now() > leaveSure) {
-      leaveSure = performance.now() + LEAVE_SURE_MS;
-      leaveLabel("한 번 더");
-      setTimeout(() => performance.now() >= leaveSure && leaveLabel("나가기"), LEAVE_SURE_MS + 20);
-      return;
-    }
-    leaveSure = 0;
-    leaveLabel("나가기");
-    onLeaveGame();
+  // What a key of a running game does cannot be taken back (나가기, 다시 모으기): it wants a second press within three seconds.
+  const SURE_MS = 3000;
+  /** A key of the band, { button, press, set }: `set(label, asks)` is what it says and whether it wants the second press, `press` a press of it, which does `done` once it is sure. */
+  function sureKey(id, done) {
+    const button = $(id);
+    const span = button.querySelector("span");
+    let label = "";
+    let asks = false;
+    let sure = 0;
+    const say = (text) => {
+      if (span.textContent !== text) span.textContent = text;
+    };
+    const press = () => {
+      if (asks && performance.now() > sure) {
+        sure = performance.now() + SURE_MS;
+        say("한 번 더");
+        setTimeout(() => performance.now() >= sure && say(label), SURE_MS + 20);
+        return;
+      }
+      sure = 0;
+      say(label);
+      done();
+    };
+    button.onclick = () => {
+      press();
+      focusWorld();
+    };
+    return {
+      button,
+      press,
+      set(text, wants) {
+        asks = wants;
+        if (text === label) return;
+        label = text;
+        sure = 0;
+        say(label);
+      },
+    };
   }
-  $("playground-leave").onclick = () => {
-    leaveGame();
-    focusWorld();
-  };
-  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost. */
-  function rosterChip({ name, side, badge, me, dim = false }) {
+  const leaveKey = sureKey("playground-leave", () => onLeaveGame());
+  /** What the host's key says to the room when it is pressed: "start" or "regather". */
+  let hostAction = null;
+  const hostKey = sureKey("playground-host", () => onHostGame(hostAction));
+  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost, and `host` the guest whose game it is, who wears a crown. */
+  function rosterChip({ name, side, badge, me, dim = false, host = false }) {
     const { colour, ink, lead = false, struck = false } = SIDES[side];
     const chip = document.createElement("li");
     chip.className = ["chip", lead ? "lead" : "", struck ? "struck" : "", me ? "me" : "", dim ? "dim" : ""].filter(Boolean).join(" ");
     chip.style.setProperty("--side", colour);
     chip.style.setProperty("--side-ink", ink);
-    chip.title = badge ? `${name} · ${badge}` : name;
+    chip.title = [name, badge, host ? "연 손님" : null].filter(Boolean).join(" · ");
     const dot = document.createElement(lead ? "b" : "i");
     if (lead) dot.textContent = badge;
     const text = document.createElement("span");
     text.textContent = name;
     chip.append(dot, text);
+    if (host) {
+      const crown = document.createElement("em");
+      crown.textContent = "♛";
+      chip.append(crown);
+    }
     return chip;
   }
   let rosterKey = "";
@@ -996,11 +1024,12 @@ export function createHud({
     },
     /**
      * 놀이터 놀이: the band of the game that is on (play/session.js `band`), { size, title, detail, step, hint, time,
-     * last, dark, leave, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
+     * last, dark, leave, host, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
      * in the alarm colour. `size` is how much of it there is: "full" for a guest who
      * plays, "watch" for one who stands by, "chip" for one elsewhere in the room. `step` is the one thing to do
      * next and `hint` how; `roster` [{ name, side, badge, me, dim }] is a chip a player. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
+     * `host` { action, label, ask } is the key of the guest whose game it is (play/session.js `hostKey`), beside 나가기; in the roster that guest's chip has `host`.
      * `count` is a second of the last of a gathering, big over the middle of the scene (`setCount`).
      */
     setGame(model) {
@@ -1018,7 +1047,13 @@ export function createHud({
       // Words behind shut eyes (a chant) are set smaller than a count.
       $("dark").classList.toggle("words", Boolean(model.dark?.words));
       $("playground-leave").hidden = !model.leave;
-      leaveAsks = model.leave === "ask";
+      leaveKey.set("나가기", model.leave === "ask");
+      hostKey.button.hidden = !model.host;
+      hostAction = model.host?.action ?? null;
+      if (model.host) {
+        hostKey.set(model.host.label, model.host.ask);
+        hostKey.button.classList.toggle("ask", model.host.ask);
+      }
       $("playground").classList.toggle("result", Boolean(model.result));
       $("playground").classList.toggle("last", Boolean(model.last));
       const texts = {

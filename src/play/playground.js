@@ -6,7 +6,7 @@ import { KANKERI } from "../../shared/kankeri.js";
 import * as daruma from "./daruma.js";
 import * as kankeri from "./kankeri.js";
 import * as keidoro from "./keidoro.js";
-import { fencedBand } from "./session.js";
+import { fencedBand, hostBand } from "./session.js";
 
 const pages = {
   kankeri: { ...kankeri, postOf: () => KANKERI.post },
@@ -16,11 +16,12 @@ const pages = {
 const of = (game) => (game ? (pages[game.kind] ?? null) : null);
 
 /**
- * The band over the scene, { size, title, detail, step, hint, time, last, tick, dark, leave, roster, result }
+ * The band over the scene, { size, title, detail, step, hint, time, last, tick, dark, leave, host, roster, result }
  * (play/session.js `band`), or null. `how.where` is where the guest is (`whereOf`), and `how.fenced` whether
- * the edge of the game's ground has just stopped their feet: the hint of a player's band then says why.
+ * the edge of the game's ground has just stopped their feet: the hint of a player's band then says why. `host` is
+ * the key of the guest whose game it is (play/session.js `hostKey`), the same in every game.
  */
-export const banner = (game, id, how) => fencedBand(of(game)?.banner(game, id, how) ?? null, how.fenced);
+export const banner = (game, id, how) => fencedBand(hostBand(of(game)?.banner(game, id, how) ?? null, game, id, how.names), how.fenced);
 /** Where guest `id` is to the game: "play" (in it), "near" (`onGround`: on the game's ground, and not in it), "far" (anywhere else in the room). */
 export const whereOf = (game, id, onGround) => (game?.players.includes(id) ? "play" : onGround ? "near" : "far");
 /**

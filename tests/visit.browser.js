@@ -120,22 +120,22 @@ const LADLE_RULES = {
  * bowl, and a can stays warm for the whole of it.
  */
 /** 깡통차기: a gathering that does not run out under the test, short counts, and a hunt that only ends by catching. */
-const KANKERI_RULES = { ...NO_LADLE, gatherMs: 120000, kankeriCountMs: 7000, kankeriRecountMs: 5000, kankeriRoundMs: HOUR, gameOverMs: 9000 };
+const KANKERI_RULES = { ...NO_LADLE, kankeriCountMs: 7000, kankeriRecountMs: 5000, kankeriRoundMs: HOUR, gameOverMs: 9000 };
 const JOIN_RULES = { ...LADLE_RULES, slowMs: 9000, slowHurriedMs: 9000, canMs: HOUR, cat: 1 };
 /**
  * だるまさんが転んだ: the chant and the look last until the 술래 presses the key (their longest is far off), so
  * each can be looked at; the key comes a second and a half in.
  */
-const DARUMA_RULES = { ...NO_LADLE, gatherMs: 120000, darumaReadyMs: 6000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: HOUR, gameOverMs: 9000 };
+const DARUMA_RULES = { ...NO_LADLE, darumaReadyMs: 6000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: HOUR, gameOverMs: 9000 };
 /**
  * ケイドロ: a gathering that does not run out under the test, a short count, a chase that only ends by catching, and
  * an immunity long enough to be looked at from the police guest's screen before it is over.
  */
-const KEIDORO_RULES = { ...NO_LADLE, gatherMs: 120000, keidoroCountMs: 8000, keidoroSafeMs: 15000, keidoroRoundMs: HOUR, gameOverMs: 9000 };
+const KEIDORO_RULES = { ...NO_LADLE, keidoroCountMs: 8000, keidoroSafeMs: 15000, keidoroRoundMs: HOUR, gameOverMs: 9000 };
 /** 고슈인: a rally that three seals fill, so a full book can be seen without walking the whole map. */
 const GOSHUIN_RULES = { ...NO_LADLE, goshuinFull: 3 };
 /** 데마에: every delivery goes to the first address of the table (the 선술집, a short walk from the cart), with a short rest between two and a short limit. */
-const DEMAE_TEST_RULES = { ...NO_LADLE, demaeTo: 1, demaeRestMs: 1500, demaeLimitMs: 120000, gatherMs: 120000 };
+const DEMAE_TEST_RULES = { ...NO_LADLE, demaeTo: 1, demaeRestMs: 1500, demaeLimitMs: 120000 };
 const only = process.env.RAMEN_ONLY ?? null;
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
@@ -2422,7 +2422,7 @@ async function kankeriRound() {
   // 2. The gathering: A opens it, the others are told and join with the same key, and A starts it.
   await useFocus(a, "깡통차기");
   await phase("gathering", "모으는 중");
-  await toasted(a, "깡통차기를 열었어요. 20초 동안 친구를 기다려요.");
+  await toasted(a, "깡통차기를 열었어요. 친구가 모이면 시작을 누르세요.");
   await toasted(b, "동규 님이 공원에서 깡통차기를 열었어요. 운동장 원에서 E를 누르면 껴요.");
   await toasted(c, "동규 님이 공원에서 깡통차기를 열었어요. 운동장 원의 깡통을 누르면 껴요.");
   // The ground says a game is on, to the guest who opened it and to the two who have not joined: the circle and the pen are lit.
@@ -2467,23 +2467,68 @@ async function kankeriRound() {
   await b.keyboard.press("KeyX");
   await toasted(b, "깡통차기에서 빠졌어요.");
   await rosterIs(1, "데스크톱 B가 X로 나가 연 손님만 남음");
-  assert.equal(await act(a, "지금 시작").count(), 0, "혼자 남은 손님은 시작하지 못한다");
+  const hostKey = (page) => page.locator("#playground-host");
+  const hostSays = (page) => hostKey(page).locator("span").textContent();
+  /** The roster of a page's band: each chip's name and whether it wears the host's crown. */
+  const chips = (page) => page.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [chip.querySelector("span").textContent, Boolean(chip.querySelector("em"))]));
+  assert.equal(await act(a, "시작").count(), 0, "혼자 남은 손님은 시작하지 못한다");
+  assert.deepEqual([await hostKey(a).isVisible(), (await banner(a)).step], [false, "한 명 더 끼면 시작할 수 있어요"], "띠에도 시작이 없고, 까닭을 읽는다");
   await sleep(plays.kankeri.cooldownMs + 200);
   await useFocus(b, "끼기");
   await rosterIs(2, "B가 다시 낌");
-  await useFocus(c, "끼기");
-  await rosterIs(3, "C가 다시 낌");
   await shot(a, "41-kankeri-leave-desktop");
-  pass("깡통차기 나가기: 휴대폰은 띠의 나가기를 눌러, 데스크톱은 X로 빠지고, 남은 손님은 줄어든 명단을 보고, 둘 다 다시 낀다");
-  // The same key a moment after opening is not taken as a start (the kind's own pause): a guest takes longer than that.
+  pass("깡통차기 나가기: 휴대폰은 띠의 나가기를 눌러, 데스크톱은 X로 빠지고, 남은 손님은 줄어든 명단을 보고, 다시 낀다");
+
+  // 2c. Nothing starts by itself: the band counts down to no start and says who starts it. A, whose game it is, has 시작; B reads A's name; C, who has not joined again, reads how to join.
+  await hostKey(a).waitFor();
+  await until(b, () => document.getElementById("playground-step").textContent === "동규 님이 시작하면 벌어져요", null, { what: "B가 누가 시작하는지 읽는다" });
+  assert.deepEqual([(await banner(a)).step, (await banner(a)).time, await hostSays(a), await hostKey(b).isVisible(), (await banner(c)).detail], ["친구가 모이면 시작을 누르세요", "", "시작", false, "원에서 끼면 같이 해요"]);
+  for (const page of all) assert.deepEqual(await chips(page), [["동규", true], ["하루", false]], `${page.label}: 명단의 연 손님`);
+  await shot(a, "41-kankeri-host-desktop");
+  await shot(b, "41-kankeri-joined-desktop");
+  await shot(c, "41-kankeri-passer-phone");
+  // A starts it with the key over the can: three seconds on it begins, and both who are in it read the count. C is a second late.
+  // The same key a moment after joining is not taken as a start (the kind's own pause): a guest takes longer than that.
   await sleep(plays.kankeri.cooldownMs + 200);
-  await useFocus(a, "지금 시작");
+  await useFocus(a, "시작");
+  await until(b, () => document.getElementById("playground-detail").textContent === "곧 시작해요" && /^[123]$/.test(document.getElementById("count").textContent), null, { what: "B가 시작을 세는 숫자를 본다" });
+  await until(a, () => document.getElementById("playground-detail").textContent === "곧 시작해요" && document.getElementById("playground-host").hidden, null, { what: "세는 동안 A에게는 시작 키가 없다" });
+  await phase("counting", "C 없이 시작");
+  assert.deepEqual((await state(a)).game.players, [a.guestId, b.guestId]);
+  await until(c, () => document.getElementById("playground-title").textContent === "깡통차기 진행 중", null, { what: "못 낀 C는 구경하는 띠를 본다" });
+  assert.equal(await act(c, "끼기").count(), 0, "못 낀 손님에게는 끼는 키가 없다");
+  // 다시 모으기: only A has it, also behind shut eyes; one press asks, the second calls the game back to its gathering with the same two in it.
+  await hostKey(a).waitFor();
+  assert.deepEqual([await hostSays(a), await hostKey(b).isVisible(), await hostKey(c).isVisible()], ["다시 모으기", false, false]);
+  await a.locator("#world").focus();
+  await a.keyboard.press("KeyZ");
+  assert.equal(await hostSays(a), "한 번 더");
+  await shot(a, "41-kankeri-regather-ask-desktop");
+  assert.equal((await state(a)).game.phase, "counting", "한 번 누른 것으로는 접히지 않는다");
+  await a.keyboard.press("KeyZ");
+  await phase("gathering", "다시 모으는 중");
+  await carded(a, "다시 모아요 · 판을 접었어요 · 못 낀 친구를 기다려요");
+  await carded(b, "다시 모아요 · 동규 님이 판을 접었어요 · 못 낀 친구를 기다려요");
+  await toasted(c, "동규 님이 공원에서 깡통차기를 다시 모아요. 운동장 원의 깡통을 누르면 껴요.");
+  const regathered = (await state(b)).game;
+  assert.deepEqual([regathered.players, regathered.by, regathered.it ?? null, regathered.caught ?? null], [[a.guestId, b.guestId], a.guestId, null, null], "같은 손님, 같은 연 손님, 술래는 없다");
+  for (const page of [a, b]) {
+    await until(page, () => document.getElementById("dark").hidden, null, { what: `${page.label}: 감았던 눈이 떠짐` });
+    assert.equal(await badgeOf(page, page.guestId), "참가", `${page.label}: 다시 참가`);
+  }
+  await useFocus(c, "끼기");
+  await rosterIs(3, "못 꼈던 C가 낌");
+  await shot(c, "41-kankeri-regathered-phone");
+  // This time A starts it with 시작 on the band, and the phone reads the count too.
+  await hostKey(a).click();
+  await until(c, () => /^[123]$/.test(document.getElementById("count").textContent), null, { what: "휴대폰이 시작을 세는 숫자를 본다" });
+  pass("깡통차기 다시 모으기: 못 낀 C를 두고 시작한 판을 연 손님 A가 Z 두 번으로 접고, C가 낀 뒤 띠의 시작으로 다시 시작한다");
   await phase("counting", "술래가 세는 중");
   const begun = (await state(a)).game;
   assert.ok(all.some((page) => page.guestId === begun.it), "술래는 낀 손님 가운데 하나다");
   const seeker = all.find((page) => page.guestId === begun.it);
   const [first, second] = all.filter((page) => page !== seeker);
-  pass(`깡통차기 모으기: A가 열고 B와 C(휴대폰)가 끼고 A가 바로 시작, 술래는 ${seeker.guestName}`);
+  pass(`깡통차기 모으기: A가 열고 B와 C(휴대폰)가 끼고 A가 시작, 술래는 ${seeker.guestName}`);
 
   // 3. The count: the 술래's screen is dark and their feet stay at the can; the others see the count and run.
   // The start is a card over the middle of the screen, who is 술래 on it, and not a toast as well.
@@ -2521,7 +2566,7 @@ async function kankeriRound() {
     assert.deepEqual(await marked(page, seeker.guestId, "술래 발밑의 고리"), { side: "it", ring: true });
     assert.deepEqual([await marked(page, first.guestId, "숨는 손님 발밑의 고리"), await badgeOf(page, first.guestId)], [{ side: "run", ring: true }, "숨는 중"], `${page.label}: 숨는 손님도 표시를 단다`);
   }
-  const roster = await first.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [chip.textContent, chip.classList.contains("me")]));
+  const roster = await first.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [[...chip.childNodes].filter((node) => node.nodeName !== "EM").map((node) => node.textContent).join(""), chip.classList.contains("me")]));
   assert.deepEqual(roster, [[`술래${seeker.guestName}`, false], [first.guestName, true], [second.guestName, false]], "띠의 명단: 술래부터, 내 이름에는 테두리");
   await lit(first, ["circle", "pen"], "술래가 세는 동안 원이 술래의 색", ["circle", "#ff5340"]);
   const [hideX, , hideZ] = contract.world.park.hides.behindShrubsSouth;
@@ -2693,9 +2738,12 @@ async function kankeriRound() {
     assert.equal(await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.badge === "승리" && "승리", seeker.guestId, { what: `${page.label}: 이긴 술래의 표시` }), "승리");
     if (page !== seeker) assert.deepEqual(await marked(page, seeker.guestId, "이긴 술래 발밑의 금색 고리"), { side: "win", ring: true });
     assert.equal(await badgeOf(page, first.guestId), "잡힘", `${page.label}: 진 손님은 마지막 역할을 단다`);
-    const chips = await page.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [chip.textContent, chip.classList.contains("dim")]));
+    const chips = await page.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [[...chip.childNodes].filter((node) => node.nodeName !== "EM").map((node) => node.textContent).join(""), chip.classList.contains("dim")]));
     assert.deepEqual(chips.map(([text, dim]) => [text.replace(/^(승리|잡힘|술래)/, ""), dim]).sort(), [[seeker.guestName, false], [first.guestName, true], [second.guestName, true]].sort(), `${page.label}: 결과의 명단`);
     assert.equal(chips[0][0], `승리${seeker.guestName}`, `${page.label}: 명단은 이긴 손님부터`);
+    // 한 판 더 is A's, whose game it is; the others read who can press it.
+    if (page === a) assert.equal(await hostSays(a), "한 판 더", "연 손님의 결과 띠에는 한 판 더가 있다");
+    else assert.deepEqual([await hostKey(page).isVisible(), await page.locator("#playground-hint").textContent()], [false, "동규 님이 한 판 더 모을 수 있어요"], `${page.label}: 누가 한 판 더 모을 수 있는지 읽는다`);
     await until(page, () => ["cheer", "hop"].every((fx) => window.__game.state.stage.played.includes(fx)), null, { what: `${page.label}: 이긴 술래가 기뻐 뛰고 우리의 손님이 뛰어나옴` });
     await lit(page, ["circle", "pen"], "결과가 떠 있는 동안 땅의 표시는 금색", ["circle", "#ffb224"]);
   }
@@ -2820,7 +2868,7 @@ async function darumaRound() {
   assert.equal((await state(a)).game, null, "아직 놀이가 없다");
   await useFocus(a, "다루마상");
   await phase("gathering", "모으는 중");
-  await toasted(a, `${NAME}를 열었어요. 20초 동안 친구를 기다려요.`);
+  await toasted(a, `${NAME}를 열었어요. 친구가 모이면 시작을 누르세요.`);
   await toasted(b, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장 북쪽 가로등에서 E를 누르면 껴요.`);
   await toasted(c, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장 북쪽 가로등을 누르면 껴요.`);
   await put(b, [circle.x + 1.2, circle.z + 0.3], [circle.x, circle.z]);
@@ -2840,14 +2888,17 @@ async function darumaRound() {
   assert.deepEqual(gathered.out, [], "휴대폰: 모으는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
   await shot(b, "51-daruma-gathering-desktop");
   await shot(c, "51-daruma-gathering-phone");
-  await sleep(plays.daruma.cooldownMs + 200);
-  await useFocus(a, "지금 시작");
+  assert.equal((await banner(c)).step, "동규 님이 시작하면 벌어져요", "낀 손님은 누가 시작하는지 읽는다");
+  // Nothing starts by itself: A, whose game it is, presses 시작 on the band, and three seconds on it begins.
+  assert.equal(await a.locator("#playground-host span").textContent(), "시작");
+  await a.locator("#playground-host").click();
+  await until(c, () => /^[123]$/.test(document.getElementById("count").textContent), null, { what: "휴대폰이 시작을 세는 숫자를 본다" });
   await phase("ready", "술래가 뽑힘");
   const begun = (await state(a)).game;
   const seeker = all.find((page) => page.guestId === begun.it);
   assert.ok(seeker, "술래는 낀 손님 가운데 하나다");
   const [first, second] = all.filter((page) => page !== seeker);
-  pass(`다루마상 모으기: A가 기둥에서 열고 B와 C(휴대폰)가 끼고 A가 바로 시작, 그동안 깡통에는 키가 없고, 술래는 ${seeker.guestName}`);
+  pass(`다루마상 모으기: A가 기둥에서 열고 B와 C(휴대폰)가 끼고 A가 띠의 시작으로 시작, 그동안 깡통에는 키가 없고, 술래는 ${seeker.guestName}`);
 
   // 2. Ready: the 술래 is bound at the post, looking out over the field. One runner goes behind the line, the other is left where they are.
   await carded(seeker, "내가 술래! · 기둥 앞에서 기다려요");
@@ -3064,7 +3115,7 @@ async function keidoroRound() {
   assert.equal((await state(a)).game, null, "아직 놀이가 없다");
   await useFocus(a, NAME);
   await phase("gathering", "모으는 중");
-  await toasted(a, `${NAME}를 열었어요. 20초 동안 친구를 기다려요.`);
+  await toasted(a, `${NAME}를 열었어요. 친구가 모이면 시작을 누르세요.`);
   await toasted(b, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥에서 E를 누르면 껴요.`);
   await toasted(c, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥을 누르면 껴요.`);
   await sleep(800);
@@ -3082,15 +3133,18 @@ async function keidoroRound() {
   assert.deepEqual((await clashes(c)).out, [], "휴대폰: 모으는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
   await shot(b, "61-keidoro-gathering-desktop");
   await shot(c, "61-keidoro-gathering-phone");
+  assert.equal((await banner(c)).step, "동규 님이 시작하면 벌어져요", "낀 손님은 누가 시작하는지 읽는다");
+  // Nothing starts by itself: A, whose game it is, starts it with the key at the gate, and three seconds on it begins.
   await sleep(plays.keidoro.cooldownMs + 200);
-  await useFocus(a, "지금 시작");
+  await useFocus(a, "시작");
+  await until(c, () => /^[123]$/.test(document.getElementById("count").textContent), null, { what: "휴대폰이 시작을 세는 숫자를 본다" });
   await phase("counting", "경찰이 뽑힘");
   const begun = (await state(a)).game;
   assert.equal(begun.its.length, 1, "셋이면 경찰은 하나다");
   const cop = all.find((page) => page.guestId === begun.its[0]);
   assert.ok(cop, "경찰은 낀 손님 가운데 하나다");
   const [first, second] = all.filter((page) => page !== cop);
-  pass(`케이도로 모으기: A가 감옥의 문에서 열고 B와 C(휴대폰)가 끼고 A가 바로 시작, 그동안 깡통에는 키가 없고, 경찰은 ${cop.guestName}`);
+  pass(`케이도로 모으기: A가 감옥의 문에서 열고 B와 C(휴대폰)가 끼고 A가 시작, 그동안 깡통에는 키가 없고, 경찰은 ${cop.guestName}`);
 
   // 2. The count: the police guest's screen is dark and their feet are bound in the jail; the thieves scatter, and cannot leave the park.
   await carded(cop, "내가 경찰! · 눈을 감고 열을 세요");

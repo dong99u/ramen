@@ -1247,7 +1247,7 @@ button.said:hover,
   top: calc(112px + var(--safe-t));
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   column-gap: 14px;
   row-gap: 3px;
   align-items: center;
@@ -1293,8 +1293,15 @@ button.said:hover,
   font-variant-numeric: tabular-nums;
 }
 #playground-leave {
-  grid-column: 3;
+  grid-column: 4;
   pointer-events: auto;
+}
+/* the key of the guest whose game it is (시작, 다시 모으기, 한 판 더), beside 나가기 */
+#playground-host {
+  grid-column: 3;
+  grid-row: 1;
+  pointer-events: auto;
+  border-color: rgba(255, 178, 103, 0.75);
 }
 #playground-step {
   grid-column: 1 / -1;
@@ -1355,6 +1362,14 @@ button.said:hover,
   color: var(--side-ink);
   font-size: 12.5px;
 }
+/* the guest whose game it is: the one who starts it and calls it back */
+#playground-roster .chip em {
+  margin-left: -2px;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1;
+  color: #ffb224;
+}
 #playground-roster .chip.struck {
   opacity: 0.6;
 }
@@ -1388,16 +1403,15 @@ button.said:hover,
 #playground-hint:empty,
 #playground-roster:empty,
 #playground-leave[hidden],
-#playground.blind > :not(#playground-leave) {
+#playground-host[hidden],
+#playground.blind > :not(.key) {
   display: none;
 }
-/* behind the 술래's shut eyes the banner is its 나가기 alone */
+/* behind the 술래's shut eyes the banner is its keys alone */
 #playground.blind {
-  column-gap: 0;
+  display: flex;
+  gap: 8px;
   padding: 8px;
-}
-#playground.blind #playground-leave {
-  grid-column: 1;
 }
 /* a guest who stands by reads a smaller band, and one elsewhere in the room a chip of one line */
 #playground[data-size="watch"] #playground-title {
@@ -1442,6 +1456,13 @@ button.said:hover,
   }
   #playground-title {
     font-size: 20px;
+  }
+  /* beside a clock and 나가기 a phone has no room for 다시 모으기: it hangs under the roster */
+  #playground:not(.blind) #playground-host.ask {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: end;
+    margin-top: 6px;
   }
   #game[data-band]:not([data-band=""]) #help {
     top: calc(var(--band-b, 118px) + 8px);

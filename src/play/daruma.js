@@ -6,7 +6,7 @@
 import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { post, stand, line, box, ground, syllables } = DARUMA;
@@ -182,7 +182,6 @@ export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
   if (!role || game.phase === "over") return null;
   const press = (label) => (thumb ? `화면의 ${label}를 눌러요.` : `E · ${label}`);
   const lines = {
-    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, thumb, WORDS) : null },
     ready: {
       it: ["기둥 앞에서 기다려요.", "친구들이 출발선에 서면 등을 돌리고 외쳐요."],
       runner: ["출발선 뒤로 가세요!", "분필 선 뒤에서 시작해요. 늦으면 선에 세워 줘요."],
@@ -224,8 +223,8 @@ export function banner(game, id, { now, names, where = "far", touch: thumb = fal
     const how = winner === "it" ? ENDED[why] : by === id ? "기둥에 닿았어요" : `${named(names, by)}이 기둥에 닿았어요`;
     return resultBanner(WORDS, where, { winner, title, why: how, roster });
   }
-  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch: thumb, roster }, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, WORDS);
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, roster }, WORDS);
   const tally = `잡힘 ${game.caught.length}/${game.players.length - 1}`;
   const clocked = game.phase === "ready" ? countClock(game.until, now) : roundClock(game.endsAt, now);
   if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, ...clocked, roster });
@@ -294,6 +293,7 @@ const SIDE_WON = { it: "술래의 승리!", runners: "달린 쪽의 승리!" };
  * chant itself, which is on the band and over the 술래's head.
  */
 const MOMENTS = {
+  ...SESSION_MOMENTS,
   start: {
     doer: ["start", "내가 술래!", "기둥 앞에서 기다려요"],
     player: ({ who }) => ["start", `술래는 ${who}!`, "출발선 뒤로!"],
@@ -331,6 +331,7 @@ const BOX = { x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2 };
  * the result (`resultStage`).
  */
 const STAGES = {
+  regather: (event) => regatherStage(event, BOX),
   moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
   over: (event) => [...(event.winner === "runners" ? [{ fx: "flash", mark: "post", side: "run" }, { fx: "burst", at: POST, side: "run" }] : []), ...resultStage(event, winnersOf(event, SEEKERS), BOX)],
 };

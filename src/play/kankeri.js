@@ -7,7 +7,7 @@ import { keepIn, running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
 import { KICK_CAN, KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, gatheringStep, keptOn, markIn, marksIn, momentOf, news, opener, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
+import { SESSION_MOMENTS, SIZES, afoot, band, chipBanner, countClock, gatheringBanner, gatheringNews, keptOn, markIn, marksIn, momentOf, news, opener, regatherStage, resultBanner, resultStage, rosterOf, roundClock, stageOf, stoodOn, tellers, watchBanner, winnersOf, wonBy } from "./session.js";
 import { named } from "./words.js";
 
 const { circle, pen, ground } = KANKERI;
@@ -150,7 +150,6 @@ export function nextStep(game, id, { touch = false } = {}) {
   const role = roleIn(game, id);
   if (!role || game.phase === "over") return null;
   const lines = {
-    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       it: ["술래예요 · 눈을 감고 세는 중", "다 세면 숨은 친구를 찾으러 가요."],
       hider: ["숨으세요!", "술래가 세는 동안 보이지 않는 곳으로. 공원 밖으로는 나갈 수 없어요."],
@@ -205,8 +204,8 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "숨은 쪽의 승리!";
     return resultBanner(WORDS, where, { winner, title, why: ENDED[why], roster });
   }
-  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
-  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, WORDS);
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, roster }, WORDS);
   const hiders = game.players.length - 1;
   const tally = `잡힘 ${game.caught.length}/${hiders}`;
   const counting = game.phase === "counting" || game.phase === "recount";
@@ -292,6 +291,7 @@ const SIDE_WON = { it: "술래의 승리!", hiders: "숨은 쪽의 승리!" };
  * `them` those it was done to, by their names; `seeker` whether the reader is 술래.
  */
 const MOMENTS = {
+  ...SESSION_MOMENTS,
   start: {
     doer: ["start", "내가 술래!", "눈을 감고 열을 세요"],
     player: ({ who }) => ["start", `술래는 ${who}!`, "숨으세요!"],
@@ -341,6 +341,7 @@ const PEN = { x: (pen.minX + pen.maxX) / 2, z: (pen.minZ + pen.maxZ) / 2 };
  * the result (`resultStage`).
  */
 const STAGES = {
+  regather: (event) => regatherStage(event, PEN),
   found: ({ id, to }) => [{ fx: "bang", ids: [to] }, { fx: "pulse", ids: [id, to] }],
   caught: ({ id, caught }) => [{ fx: "stomp", id, at: CAN, thing: KICK_CAN }, { fx: "whisk", ids: caught, side: "out" }],
   kicked: ({ freed }) => [{ fx: "flash", mark: "circle", side: "alert" }, { fx: "burst", at: CAN, side: "alert" }, ...(freed.length ? [{ fx: "burst", at: PEN, side: "run" }, { fx: "hop", ids: freed }] : [])],

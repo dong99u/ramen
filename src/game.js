@@ -2434,6 +2434,10 @@ export function createGame({
     leaveGame() {
       if (!client?.leaveGame()) hud.toast(REFUSAL.connecting);
     },
+    /** 놀이터 놀이: the host's key on the game's banner, "start" or "regather". The room tells everyone what came of it. */
+    hostGame(action) {
+      if (!(action === "start" ? client?.startGame() : client?.regatherGame())) hud.toast(REFUSAL.connecting);
+    },
     /** E, or a press on the prompt: does what the prompt over the thing in focus offers. */
     use: useFocus,
     /** The wheel to open: of the guest in focus, or the guest's own with `self` (hud.js `openWheel`). */
