@@ -1865,7 +1865,10 @@ async function park(device, options, tier, sky) {
  * key over it, the gathering (끼기 for the one who has not joined, the banner
  * for the one who has), the count (dark for the 술래, the banner for a
  * hider), 찾았다 over a hider in the open and what that hider reads, the pen
- * from outside and from inside, and the result.
+ * from outside and from inside, and the result. Then two bots play and the
+ * two guests look on: the chip in the alley while it gathers and while it
+ * runs, the band of a guest who stands by on the field, and the help box at
+ * the can of a game that runs.
  */
 async function kankeri() {
   const rules = { gatherMs: 120000, kankeriCountMs: 8000, kankeriRecountMs: 5000, kankeriRoundMs: 3600000, gameOverMs: 9000 };
@@ -1876,9 +1879,13 @@ async function kankeri() {
   const { circle, pen } = contract.world.park.kankeri;
   const at = (dx, dz) => [circle.x + dx, circle.z + dz];
   const toward = ([x, z], [tx, tz]) => Math.atan2(tx - x, tz - z);
+  /** Where the desktop stands for the can's key: beside the circle and clear of the pen, which is ケイドロ's jail and has a key of its own. */
+  const CAN_SIDE = at(1.5, 1.6);
   const desk = await open("kankeri-desktop", DESKTOP, `room=${room}&quality=high`, base);
   await enter(desk, "동규", "a", 0);
   await start(desk);
+  /** Where a guest first stands, in the alley: where the desktop looks on from when it is not in the park. */
+  const home = (await state(desk)).pose;
   const phone = await open("kankeri-phone", PHONE, `room=${room}&quality=low`, base);
   await enter(phone, "민지", "d", 2);
   await start(phone);
@@ -1905,7 +1912,7 @@ async function kankeri() {
   };
   await comeIn();
   for (const page of pages) {
-    await stand(page, page === desk ? at(0.9, 2.3) : at(-2.2, 0.9));
+    await stand(page, page === desk ? CAN_SIDE : at(-2.2, 0.9));
     await until(page, () => window.__game.state.districts.park === "in" && window.__game.state.litter.some((can) => can.id === "kick_can"), null, { what: "공원과 깡통" });
   }
   await sleep(1500);
@@ -1920,7 +1927,7 @@ async function kankeri() {
   for (let round = 0; done.size < pages.length && round < 9; round++) {
     // The one who has not been 술래 yet joins, so theirs is the 끼기 prompt this round.
     const [opener, joiner] = done.has(phone) ? [phone, desk] : [desk, phone];
-    await stand(desk, at(0.9, 2.3));
+    await stand(desk, CAN_SIDE);
     await stand(phone, at(-2.2, 0.9));
     bot.stand(...at(1.9, -0.9));
     await press(opener, "깡통차기");
@@ -1987,6 +1994,38 @@ async function kankeri() {
     await sleep(600);
   }
   assert.equal(done.size, pages.length, "데스크톱과 휴대폰이 한 번씩 술래가 되어야 한다");
+
+  // The game from outside: two bots play a round and the two guests look on, from the alley and from the field.
+  const friend = await joinBot(base, room, "유나", 3);
+  bot.stand(...at(0.7, -0.6));
+  friend.stand(...at(-0.8, -0.5));
+  await place(desk, home.x, home.z, home.yaw);
+  await stand(phone, at(-2.4, 2.6));
+  await sleep(600);
+  bot.play("kankeri");
+  await phaseIs("gathering");
+  await settle(desk);
+  await sleep(600);
+  await shot(desk, "08-elsewhere-gathering");
+  friend.play("kankeri");
+  await until(desk, () => window.__game.state.game?.players.length === 2, null, { what: "봇 둘이 낌" });
+  await sleep(700);
+  bot.play("kankeri");
+  await phaseIs("hunting");
+  await sleep(600);
+  await shot(desk, "08-elsewhere-running");
+  await stand(desk, at(3.4, 3.6));
+  await stand(phone, at(-2.4, 2.6));
+  await sleep(600);
+  for (const page of pages) await shot(page, "09-watching");
+  // At the can of a game that runs there is no key: the help box says why.
+  for (const page of pages) {
+    await stand(page, page === desk ? at(1.2, 1.3) : at(-1.2, 1.3));
+    await until(page, () => document.getElementById("help-status").textContent.includes("벌어지는 중"), null, { what: "깡통 앞의 도움말" });
+    await sleep(400);
+    await shot(page, "10-watching-at-the-can");
+  }
+  friend.leave();
   bot.leave();
   for (const page of pages) await page.context().close();
   field.child.kill();
