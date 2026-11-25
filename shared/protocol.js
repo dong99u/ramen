@@ -485,6 +485,8 @@ export const publicRules = ({
   catMs,
   cat,
   goldfishRestMs,
+  keidoroReach,
+  keidoroFreeReach,
 }) => ({
   cookMs,
   serveMs,
@@ -503,6 +505,9 @@ export const publicRules = ({
   catMs,
   cat,
   goldfishRestMs,
+  // ケイドロ: a page offers 잡았다 and 풀어 주기 within the reaches its room judges by.
+  keidoroReach,
+  keidoroFreeReach,
 });
 
 export const toClient = {

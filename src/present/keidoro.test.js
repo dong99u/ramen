@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { KEIDORO } from "../../shared/keidoro.js";
+import { sendable } from "../../shared/protocol.js";
+import { plays } from "../../shared/play.js";
+import { eventsFor } from "../analytics.js";
+import { interactables } from "../play/focus.js";
+import { offers, places } from "../play/index.js";
+import { banner, gameBadge, heldBy, hidesFrom, inPen, newsOf, placedBy, postOf, turnOf } from "../play/playground.js";
+import { nextStep } from "../play/keidoro.js";
+import { playRefusal } from "../play/words.js";
+
+const { jail, gate, ground } = KEIDORO;
+const NOW = 1_000_000;
+const names = new Map([["p", "동규"], ["a", "하루"], ["b", "민지"], ["c", "유나"], ["w", "지호"]]);
+const guest = (id, x, z) => ({ id, name: names.get(id), x, z, stool: null, visit: { phase: "street" } });
+/** The police guest stands a metre from thief a; thief b is in the jail, thief c out on the field; w only watches. */
+const crowd = [guest("p", 14, 46), guest("a", 15, 46), guest("b", jail.minX + 0.3, jail.minZ + 0.4), guest("c", jail.maxX + 2, jail.minZ + 1), guest("w", gate.x + 0.4, gate.z + 0.6)];
+const round = { kind: "keidoro", players: ["p", "a", "b", "c"], by: "a", its: ["p"], jailed: [], safe: {} };
+const count = { ...round, phase: "counting", until: NOW + 6200 };
+const chase = (more) => ({ ...round, phase: "chase", endsAt: NOW + 95_000, ...more });
+const gathering = { kind: "keidoro", phase: "gathering", players: ["a"], by: "a", until: NOW + 12_000 };
+/** The play view of guest `id` (game.js `playView`) with `game` on. */
+const view = (id, game, { kinds = sendable(plays), touch = false, rules = null, at = null } = {}) => ({
+  now: NOW,
+  me: { ...crowd.find((one) => one.id === id), ...at },
+  cart: { guests: crowd, waiting: [], held: [], ...(game ? { game } : null) },
+  cooling: {},
+  rules,
+  kinds,
+  touch,
+});
+const spot = (id, game, how) => places(view(id, game, how)).find((place) => place.kind.startsWith("keidoro")) ?? null;
+const over = (id, target, game, how) => offers("guest", view(id, game, how), crowd.find((one) => one.id === target)).map((offer) => [offer.kind, offer.off?.reason ?? null]);
+
+test("감옥의 키: 놀이가 없으면 케이도로, 모으는 동안에는 끼기, 연 손님에게는 지금 시작이고, 판이 벌어지거나 다른 놀이를 하면 사라진다", () => {
+  assert.deepEqual([spot("w").kind, spot("w").label, spot("w").off, spot("w").status], ["keidoro", "케이도로", null, "케이도로 (ケイドロ, 경찰과 도둑) 자리예요."]);
+  assert.deepEqual(spot("c").off, { reason: "far" }, "몇 걸음 떨어져 있으면 E가 걸어가서 한다");
+  assert.ok(Math.hypot(spot("c").stand.x - gate.x, spot("c").stand.z - gate.z) < KEIDORO.joinReach, "문에서 방이 받아 주는 거리 안으로 걸어간다");
+  assert.ok(spot("w").at[0] > jail.minX && spot("w").at[0] < jail.maxX && spot("w").at[2] > jail.minZ && spot("w").at[2] < jail.maxZ, "키는 감옥 위에 뜬다");
+  assert.deepEqual([spot("w", gathering).label, spot("w", gathering).status], ["끼기", "케이도로를 모으는 중이에요 · 1명"]);
+  assert.equal(spot("a", gathering), null, "혼자 연 손님에게는 누를 것이 없다");
+  assert.equal(spot("a", { ...gathering, players: ["a", "w"] }).label, "지금 시작");
+  assert.equal(spot("w", count), null, "벌어진 판에는 끼는 키가 없다");
+  assert.equal(spot("w", { kind: "kankeri", phase: "gathering", players: ["c"], by: "c", until: NOW + 5000 }), null, "깡통차기를 모으는 동안에는 감옥에 키가 없다");
+  assert.deepEqual(places(view("w", gathering)).filter((place) => /^(kankeri|daruma)/.test(place.kind)), [], "케이도로를 모으는 동안에는 깡통과 기둥에 키가 없다");
+  assert.deepEqual(interactables({ view: view("w", null, { kinds: ["clap", "highfive"] }) }).filter((item) => item.id.startsWith("place:keidoro")), [], "케이도로를 모르는 지난 서버에서는 키가 뜨지 않는다");
+  assert.equal(playRefusal({ reason: "far", play: "keidoro" }), "운동장의 분필 감옥 앞으로 가 주세요.");
+});
+
+test("잡았다: 경찰에게만, 닿는 거리 안의 잡히지 않은 도둑 위에만 뜨고, 방금 풀려난 도둑 위에는 뜨지 않으며, 놀이 중에는 하이파이브가 그 곁에 없다", () => {
+  assert.deepEqual(over("p", "a", chase()), [["keidoro_catch", null]]);
+  assert.deepEqual(over("p", "c", chase()), [], "멀리 있는 도둑");
+  assert.deepEqual(over("p", "a", chase(), { at: { x: 15 - KEIDORO.reach - 0.05 } }), [], "닿는 거리를 조금 넘으면 없다");
+  assert.deepEqual(over("p", "a", chase(), { at: { x: 15 - 1.8 }, rules: { keidoroReach: 2 } }), [["keidoro_catch", null]], "방이 바꾼 거리를 따른다");
+  assert.deepEqual(over("p", "a", chase({ safe: { a: NOW + 1200 } })), [], "풀려난 지 얼마 안 된 도둑");
+  assert.deepEqual(over("p", "a", chase({ safe: { a: NOW - 1 } })), [["keidoro_catch", null]], "무적이 끝나면 다시 뜬다");
+  assert.deepEqual(over("p", "a", count), [], "세는 동안");
+  assert.deepEqual(over("a", "p", chase()), [], "도둑에게는 경찰을 잡는 키가 없다");
+  assert.deepEqual(over("p", "b", chase({ jailed: ["b"] }), { at: { x: jail.minX + 1, z: jail.minZ + 0.4 } }), [], "이미 갇힌 도둑");
+  assert.deepEqual(over("w", "a", chase(), { at: { x: 14.5, z: 46 } }).map(([kind]) => kind), ["highfive"], "구경하는 손님은 평소대로다");
+  const item = interactables({ view: view("p", chase()), guests: [{ guest: crowd[1], at: [15, 1.2, 46] }] }).at(-1);
+  assert.deepEqual([item.id, item.verbs[0].label, item.more], ["guest:a", "잡았다!", false]);
+  assert.equal(playRefusal({ reason: "safe", play: "keidoro_catch", wait: 900 }), "방금 풀려난 도둑이에요. 조금만 더 있다가요.");
+  assert.equal(playRefusal({ reason: "far", play: "keidoro_catch" }), "더 바짝 붙어야 잡을 수 있어요.");
+});
+
+test("풀어 주기: 잡히지 않은 도둑에게, 친구가 갇혀 있을 때 감옥 곁에서 뜨고, 한두 걸음 밖이면 E가 변까지 걸어가서 한다", () => {
+  const jailedB = chase({ jailed: ["b"] });
+  const far = spot("c", jailedB);
+  assert.deepEqual([far.kind, far.label, far.off, far.status], ["keidoro_free", "풀어 주기", { reason: "far" }, "감옥에 닿았어요!"]);
+  assert.ok(Math.abs(far.stand.x - (jail.maxX + KEIDORO.freeReach - 0.3)) < 1e-9 && far.stand.z === jail.minZ + 1, "닿는 거리 안쪽까지 걸어간다");
+  assert.deepEqual([far.at[0], far.at[2]], [jail.maxX, jail.minZ + 1], "키는 가장 가까운 변 위에 뜬다");
+  const near = spot("c", jailedB, { at: { x: jail.maxX + 0.8 } });
+  assert.deepEqual([near.off, near.stand.x, near.stand.z], [null, jail.maxX + 0.8, jail.minZ + 1], "닿아 있으면 선 자리에서 한다");
+  assert.equal(spot("c", jailedB, { at: { x: jail.maxX + 1.4 }, rules: { keidoroFreeReach: 1.5 } }).off, null, "방이 바꾼 거리를 따른다");
+  assert.equal(spot("c", chase()), null, "갇힌 친구가 없으면 없다");
+  assert.equal(spot("p", jailedB, { at: { x: jail.maxX + 0.5, z: jail.minZ + 1 } }), null, "경찰");
+  assert.equal(spot("b", jailedB), null, "갇힌 도둑");
+  assert.equal(spot("w", jailedB), null, "구경하는 손님");
+  assert.equal(playRefusal({ reason: "nobody", play: "keidoro_free" }), "잡힌 친구가 없어요.");
+});
+
+test("이름표와 발: 경찰, 도둑, 잡힘이 붙고 풀려난 도둑은 남은 무적 시간을 달며, 세는 경찰은 묶이고 갇힌 도둑은 감옥에, 나머지는 공원 안에 머문다", () => {
+  const game = chase({ jailed: ["b"], safe: { a: NOW + 2400 } });
+  assert.deepEqual(["p", "a", "b", "c", "w"].map((id) => gameBadge(game, id, NOW)), ["경찰", "무적 3", "잡힘", "도둑", null]);
+  assert.equal(gameBadge(game, "a", NOW + 2400), "도둑", "무적이 끝나면 도둑으로 돌아온다");
+  assert.deepEqual(["a", "w"].map((id) => gameBadge(gathering, id, NOW)), ["참가", null]);
+  assert.equal(gameBadge({ ...game, phase: "over", result: { winner: "police", why: "caught" } }, "p", NOW), null);
+  assert.deepEqual(["p", "a", "w"].map((id) => heldBy(count, id)), ["post", "ground", null]);
+  assert.deepEqual(["p", "a", "b", "c", "w"].map((id) => heldBy(game, id)), ["ground", "ground", "pen", "ground", null]);
+  assert.equal(heldBy(gathering, "a"), null);
+  assert.equal(postOf(count), null, "세는 경찰은 방이 세운 자리에 선다");
+  assert.equal(turnOf(game, "p"), null);
+  assert.deepEqual(inPen(game, { x: 30, z: 20 }, "b"), { x: jail.maxX - 0.15, z: jail.minZ + 0.15 });
+  assert.deepEqual(inPen(game, { x: 8.8, z: 30 }, "c"), { x: 8.8, z: ground.minZ }, "도둑은 공원 문턱에서 멈춘다");
+  assert.deepEqual(inPen(game, { x: 8.8, z: 30 }, "p"), { x: 8.8, z: ground.minZ }, "경찰도");
+  const inside = { x: 3, z: 60 };
+  assert.equal(inPen(game, inside, "c"), inside, "공원 안에서는 그대로다");
+  assert.deepEqual([hidesFrom(game, "p", "c"), hidesFrom(game, "p", "b"), hidesFrom(game, "c", "p"), hidesFrom(game, "c", "a"), hidesFrom(count, "p", "a")], [true, false, false, false, true], "경찰은 가려진 도둑의 이름표를 읽지 못한다");
+  const start = { game: "keidoro", what: "start", its: ["p"], players: round.players, stood: ["c"] };
+  assert.deepEqual(placedBy(start, "c", { x: 8.8, z: 30, yaw: 1 }), { x: 8.8, z: ground.minZ, yaw: 1 }, "밖에 있던 도둑은 제 화면에서도 공원 안에 선다");
+  assert.equal(placedBy(start, "a", { x: 8.8, z: 30, yaw: 1 }), null);
+  assert.equal(placedBy(start, "c", { x: 8.8, z: 40, yaw: 1 }), null, "그새 제 발로 들어온 손님은 옮기지 않는다");
+});
+
+test("띠와 도움말 상자: 제 편, 남은 도둑, 남은 시간, 그리고 지금 할 한 가지", () => {
+  const how = { now: NOW, names };
+  assert.deepEqual(banner(gathering, "a", how), { title: "케이도로 · 1명", detail: "친구를 모으는 중", time: "12", dark: null, leave: true });
+  assert.deepEqual([banner(gathering, "w", { ...how, near: true }).detail, banner(gathering, "w", how)], ["감옥에서 끼면 같이 해요", null]);
+  assert.deepEqual(banner(count, "p", how), { title: "눈을 감고 세는 중", detail: "도둑이 달아나고 있어요", time: "7", dark: { count: "7", line: "경찰이에요. 눈을 감고 열을 세요." }, leave: "ask" });
+  assert.deepEqual(banner(count, "a", how), { title: "도둑이에요 · 달아나요!", detail: "경찰 동규 · 세는 중", time: "7", dark: null, leave: "ask" });
+  assert.equal(banner({ ...count, its: ["p", "c"] }, "a", how).detail, "경찰 동규, 유나 · 세는 중");
+  const game = chase({ jailed: ["b"], safe: { a: NOW + 2400 } });
+  assert.deepEqual(banner(game, "p", how), { title: "경찰이에요", detail: "남은 도둑 2/3", time: "1:35", dark: null, leave: "ask" });
+  assert.deepEqual([banner(game, "c", how).title, banner(game, "b", how).title, banner(game, "a", how).detail], ["도둑이에요", "잡혔어요", "남은 도둑 2/3 · 무적 3초"]);
+  assert.equal(banner(game, "w", { ...how, near: true }), null, "구경하는 손님에게는 벌어진 판의 띠가 없다");
+  const won = { ...game, phase: "over", result: { winner: "police", why: "caught" } };
+  assert.deepEqual(banner(won, "w", how), { title: "경찰의 승리!", detail: "케이도로 · 도둑을 모두 잡았어요", time: null, dark: null, leave: false, result: "police" });
+  assert.deepEqual([banner({ ...won, result: { winner: "thieves", why: "time" } }, "a", how).title, banner({ ...won, result: { winner: "thieves", why: "time" } }, "a", how).detail], ["도둑의 승리!", "케이도로 · 끝까지 달아났어요"]);
+
+  const says = (g, id, more) => nextStep(g, id, { now: NOW, ...more })?.status ?? null;
+  assert.deepEqual([says(count, "p"), says(count, "a"), says(count, "w")], ["경찰이에요 · 눈을 감고 세는 중", "도둑이에요 · 달아나요!", null]);
+  assert.deepEqual(["p", "a", "b", "c"].map((id) => says(game, id)), ["도둑을 잡아요.", "풀려났어요 · 달아나요!", "잡혔어요 · 감옥에서 기다려요.", "친구가 잡혀 있어요."]);
+  assert.equal(says(chase(), "c"), "경찰을 피해 달아나요.");
+  assert.deepEqual([nextStep(game, "p").detail, nextStep(game, "p", { touch: true }).detail], ["도둑에게 바짝 붙어서 E · 잡았다!", "도둑에게 바짝 붙어 잡았다!를 눌러요."]);
+  assert.deepEqual(nextStep({ ...gathering, players: ["a", "w"] }, "a"), { status: "케이도로 · 친구를 모으는 중", detail: "감옥에서 E를 누르면 바로 시작해요." });
+  assert.equal(nextStep(won, "p"), null);
+});
+
+test("일어난 일: 같은 일이 한 손님, 당한 손님, 지켜본 손님에게 각자의 말로 읽히고, 구경하는 손님은 외침만 본다", () => {
+  const game = chase();
+  const says = (event, myId, how) => newsOf({ kind: "game", game: "keidoro", t: NOW, ...event }, { myId, names, game, ...how })?.line ?? null;
+  const gather = { what: "gather", id: "a", until: NOW + 20_000 };
+  assert.deepEqual([says(gather, "a"), says(gather, "w"), says(gather, "w", { touch: true })], ["케이도로를 열었어요. 20초 동안 친구를 기다려요.", "하루 님이 공원에서 케이도로를 열었어요. 운동장의 분필 감옥에서 E를 누르면 껴요.", "하루 님이 공원에서 케이도로를 열었어요. 운동장의 분필 감옥을 누르면 껴요."]);
+  const start = { what: "start", id: null, its: ["p"], players: round.players, until: NOW + 10_000, stood: [] };
+  assert.deepEqual([says(start, "p"), says(start, "a"), says(start, "w")], ["경찰이 됐어요! 눈을 감고 열을 세요.", "도둑이에요! 경찰은 동규 님. 달아나요!", "케이도로가 시작됐어요. 경찰은 동규 님."]);
+  const hunt = { what: "chase", id: null, endsAt: NOW + 180_000 };
+  assert.deepEqual([says(hunt, "p"), says(hunt, "a"), says(hunt, "w")], ["다 셌어요. 도둑을 잡으러 가요!", "경찰이 잡으러 와요!", null]);
+  const caught = { what: "caught", id: "p", to: "a", free: 2 };
+  assert.deepEqual([says(caught, "p"), says(caught, "a"), says(caught, "c")], ["하루 님을 잡았어요. 남은 도둑 2명", "잡혔어요! 친구가 감옥에 닿으면 풀려나요.", "하루 님이 잡혔어요. 남은 도둑 2명"]);
+  assert.deepEqual(newsOf({ kind: "game", game: "keidoro", ...caught }, { myId: "w", names, game }), { line: null, toast: false, shout: { id: "p", text: "하루 잡았다!" } });
+  assert.equal(says({ ...caught, free: 0 }, "p"), "하루 님을 잡았어요.");
+  const freed = { what: "freed", id: "c", freed: ["a", "b"], until: NOW + 3000 };
+  assert.deepEqual([says(freed, "c"), says(freed, "a"), says(freed, "p")], ["잡힌 친구 2명을 풀어 줬어요!", "유나 님이 풀어 줬어요. 잠깐은 잡히지 않아요. 달아나요!", "유나 님이 잡힌 도둑을 모두 풀어 줬어요!"]);
+  const off = (why) => ({ what: "off", id: null, why, players: ["a", "b"], begun: true });
+  assert.deepEqual([says(off("it"), "a"), says(off("few"), "a"), says(off("it"), "w"), says({ ...off("few"), begun: false }, "a")], ["경찰이 모두 떠나서 이번 판은 없던 일로 해요.", "도둑이 남지 않아 이번 판은 없던 일로 해요.", null, "친구가 모이지 않아 케이도로를 접었어요."]);
+  const over = (winner, why) => ({ what: "over", id: null, it: null, its: ["p"], winner, why, players: round.players });
+  assert.deepEqual([says(over("police", "caught"), "p"), says(over("police", "caught"), "a"), says(over("thieves", "time"), "w")], ["도둑을 모두 잡았어요. 경찰의 승리!", "케이도로 · 도둑이 모두 잡혔어요. 경찰의 승리!", "케이도로 · 끝까지 달아났어요. 도둑의 승리!"]);
+});
+
+test("분석: 한 판의 시작과 끝을 낀 손님이 경찰인지 도둑인지와 함께 세고, 술래가 하나인 놀이는 그대로 센다", () => {
+  const start = { kind: "game", game: "keidoro", what: "start", id: null, its: ["p"], players: round.players };
+  const over = { kind: "game", game: "keidoro", what: "over", id: null, it: null, its: ["p"], winner: "police", why: "caught", players: round.players };
+  assert.deepEqual(eventsFor(start, "p", {}), [["game_started", { game: "keidoro", players: 4, role: "police" }]]);
+  assert.deepEqual(eventsFor(start, "a", {}), [["game_started", { game: "keidoro", players: 4, role: "thief" }]]);
+  assert.deepEqual(eventsFor(start, "w", {}), []);
+  assert.deepEqual(eventsFor(over, "p", {}), [["game_ended", { game: "keidoro", players: 4, role: "police", result: "police", why: "caught", won: true }]]);
+  assert.deepEqual(eventsFor(over, "a", {}), [["game_ended", { game: "keidoro", players: 4, role: "thief", result: "police", why: "caught", won: false }]]);
+  assert.deepEqual(eventsFor({ ...over, winner: "thieves", why: "time" }, "a", {}), [["game_ended", { game: "keidoro", players: 4, role: "thief", result: "thieves", why: "time", won: true }]]);
+  const hide = { kind: "game", game: "kankeri", what: "over", id: "p", it: "p", winner: "hiders", why: "time", players: ["p", "a"] };
+  assert.deepEqual(eventsFor(hide, "a", {}), [["game_ended", { game: "kankeri", players: 2, role: "hider", result: "hiders", why: "time", won: true }]]);
+});

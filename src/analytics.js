@@ -137,14 +137,18 @@ const atMe = {
   declined: (event) => ended(event, "asked", event.why),
 };
 
+/** 놀이터 놀이: what a player is called in each game, the 술래's side first. That side's name is also what the result says when it wins. */
+const GAME_SIDES = { kankeri: ["it", "hider"], daruma: ["it", "runner"], keidoro: ["police", "thief"] };
+
 /** 놀이터 놀이: a round's start and its end, for a guest who is in it. The event is the room's, about nobody in particular. */
 function fromGame(event, myId) {
   if (!event.players?.includes(myId)) return [];
   const round = { game: event.game, players: event.players.length };
-  const role = event.it === myId ? "it" : event.game === "daruma" ? "runner" : "hider";
+  const [it, other] = GAME_SIDES[event.game] ?? GAME_SIDES.kankeri;
+  const role = (event.its ?? [event.it]).includes(myId) ? it : other;
   if (event.what === "start") return [["game_started", { ...round, role }]];
   if (event.what === "over")
-    return [["game_ended", { ...round, role, result: event.winner, why: event.why, won: (event.winner === "it") === (role === "it") }]];
+    return [["game_ended", { ...round, role, result: event.winner, why: event.why, won: (event.winner === it) === (role === it) }]];
   if (event.what === "off" && event.begun) return [["game_ended", { ...round, result: "off", why: event.why }]];
   return [];
 }

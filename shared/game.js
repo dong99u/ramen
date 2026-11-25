@@ -3,11 +3,13 @@
  * on the park's field. This is the part every such game shares: one session
  * in the room at a time (`room.game`, null between games), its gathering, its
  * roster, who is 술래, leaving, calling off and the result. The rules of a
- * game are its own file (shared/kankeri.js, shared/daruma.js) and come in as a `games` table
+ * game are its own file (shared/kankeri.js, shared/daruma.js, shared/keidoro.js) and come in as a `games` table
  * ({ [kind]: rules }, see `advance`), so nothing here knows a game by name.
  *
  * A session is { kind, phase, players, by, it, until, result } and whatever
- * its game keeps beside those. It moves through phases, never flags:
+ * its game keeps beside those. A game with several 술래 (the police of ケイドロ)
+ * has them in `its` and no `it`; `itsOf` reads either. It moves through
+ * phases, never flags:
  *
  *   gathering   one guest opened it and the others join; `until` is when the
  *               gathering ends. With fewer than `GAME.min` then, it is called off.
@@ -20,9 +22,10 @@
  * kind's `apply` can answer the same list. No clock but `room.now`.
  *
  * A game's rules: {
- *   begin(room, game)        the gathering is over and `game.it` is picked: its first phase, and the news
+ *   its(count)               absent in a game of one 술래; how many of `count` players are 술래 in a game of several
+ *   begin(room, game)        the gathering is over and `game.it` (or `game.its`) is picked: its first phase, and the news
  *   tick(room, game)         once a reduce while it runs: what time moved, as news
- *   left(room, game, id)     a player who is not the 술래 left; they are off the roster already: the news
+ *   left(room, game, id)     a player left and the game goes on (a 술래 and another are still in it); they are off the roster already: the news
  *   hold(game, guest, spot)  where the game lets that guest stand who asked for `spot` { x, z }: `spot`, or
  *                            where it keeps them
  *   moved(room, game, thing, guest)
@@ -32,8 +35,9 @@
  * }
  *
  * What the games do alike is here too: putting a guest somewhere (`put`),
- * keeping one inside a chalk box (`keepIn`), and the key that opens, joins
- * and starts a gathering (`opening`).
+ * keeping one inside a chalk box (`keepIn`), the places of a box the caught
+ * stand at (`spotIn`), a value the room's rules may change (`ruleOf`), and
+ * the key that opens, joins and starts a gathering (`opening`).
  */
 export const GAME = Object.freeze({
   /** How long others may join after one guest opens a game: the room's `gatherMs`, or this. */
@@ -57,6 +61,9 @@ export const running = (game) => Boolean(game) && game.phase !== "gathering" && 
 
 /** Whether guest `id` is in a game that is running: nobody asks them for a 하이파이브 meanwhile. */
 export const playing = (game, id) => running(game) && game.players.includes(id);
+
+/** The 술래 of a session: the one of most games, the several of a game that has `its`, nobody before they are picked. */
+export const itsOf = (game) => game.its ?? (game.it ? [game.it] : []);
 
 /** A guest opens a game of `kind` and is its first player. */
 export function gather(room, guest, kind) {
@@ -86,28 +93,43 @@ export function finish(room, result) {
   const game = room.game;
   Object.assign(game, { phase: "over", result, until: room.now + (room.rules.gameOverMs ?? GAME.overMs) });
   touch(room);
-  return [news(room, "over", game.it, { ...result, it: game.it, players: [...game.players] })];
+  return [news(room, "over", game.it, { ...result, it: game.it, ...(game.its ? { its: [...game.its] } : null), players: [...game.players] })];
+}
+
+/** `count` of the players, picked by `turn`; one player at least is left over. */
+function pick(players, turn, count) {
+  const left = [...players];
+  const picked = [];
+  while (picked.length < count && left.length > 1) {
+    picked.push(...left.splice(turn % left.length, 1));
+    turn = (Math.imul(turn, 1103515245) + 12345) >>> 0;
+  }
+  return picked;
 }
 
 /**
  * The gathering is over, by its time or by the guest who opened it: the room
  * picks the 술래 out of the players, by its own count so every run of the
- * reducer picks the same one, and the game begins. Too few, and it is called off.
+ * reducer picks the same ones, and the game begins. A game says how many it
+ * has (`its`); most have one. Too few players, and it is called off.
  */
 export function begin(room, games) {
   const game = room.game;
   if (game.players.length < GAME.min) return callOff(room, "few");
-  game.it = game.players[(Math.floor(room.now) + room.rev) % game.players.length];
+  const rules = games[game.kind];
+  const picked = pick(game.players, Math.floor(room.now) + room.rev, rules.its?.(game.players.length) ?? 1);
+  if (rules.its) game.its = picked;
+  else [game.it] = picked;
   touch(room);
-  return games[game.kind].begin(room, game);
+  return rules.begin(room, game);
 }
 
 /**
  * A guest is out of the game: they said so (the room's `game` input), left
  * the room or sat down at the cart. Out of a gathering they are just off the
- * roster, and the last one out ends it. Once it runs, the 술래 leaving calls
- * it off, and so does the last of the others; anyone else leaving is the
- * game's to judge (`left`). The leaving is told first whatever it does to the
+ * roster, and the last one out ends it. Once it runs, the last 술래 leaving
+ * calls it off, and so does the last of the others; anyone else leaving is
+ * the game's to judge (`left`). The leaving is told first whatever it does to the
  * game: a call-off lists who is still in it, so that alone would tell the
  * guest who left nothing.
  */
@@ -123,8 +145,10 @@ export function leave(room, id, games) {
     if (game.by === id) game.by = game.players[0];
     return told;
   }
-  if (game.it === id) return [...told, ...callOff(room, "it")];
-  if (game.players.length < GAME.min) return [...told, ...callOff(room, "few")];
+  const its = itsOf(game).filter((it) => it !== id);
+  if (its.length === 0) return [...told, ...callOff(room, "it")];
+  if (game.its) game.its = its;
+  if (game.players.length === its.length) return [...told, ...callOff(room, "few")];
   return [...told, ...games[game.kind].left(room, game, id)];
 }
 
@@ -152,6 +176,23 @@ export function keepIn(box, spot, margin = 0.15) {
   const kept = { x: inside(spot.x, box.minX + margin, box.maxX - margin), z: inside(spot.z, box.minZ + margin, box.maxZ - margin) };
   return kept.x === spot.x && kept.z === spot.z ? spot : kept;
 }
+
+/** Where the `n`th guest a game stands in `box` goes: rows of `columns` across it, the first `front` metres in, facing `yaw`. */
+export function spotIn(box, n, { columns, rows, front, yaw }) {
+  const place = n % (columns * rows);
+  const milli = (value) => Math.round(value * 1000) / 1000;
+  return {
+    x: milli(box.minX + 0.3 + (place % columns) * ((box.maxX - box.minX - 0.6) / (columns - 1))),
+    z: milli(box.minZ + front + Math.floor(place / columns) * 0.6),
+    yaw,
+  };
+}
+
+/**
+ * A game's values as a room has them: `own` is the game's table, and the room's
+ * rule `<prefix><Name>` (`darumaRoundMs` for `roundMs`) stands in for one when it is set.
+ */
+export const ruleOf = (prefix, own) => (room, name) => room.rules[`${prefix}${name[0].toUpperCase()}${name.slice(1)}`] ?? own[name];
 
 /**
  * The row of the play table that opens a game of `kind` at `place` (within

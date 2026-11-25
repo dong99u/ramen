@@ -1073,9 +1073,9 @@ export function createGame({
     const spotted = Boolean(mine && onSpot(mine));
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
-    // 놀이터 놀이: the game put this guest somewhere (the 술래 at the can or the post, a caught guest in the pen).
+    // 놀이터 놀이: the game put this guest somewhere (the 술래 at the can or the post, a caught guest in the pen). One it only keeps on its ground is put nowhere.
     const kept = mine ? heldBy(state.game ?? null, mine.id) : null;
-    if (kept && kept !== local.gameHold) loco.place(kept === "post" ? postOf(state.game) : mine);
+    if (kept && kept !== local.gameHold && kept !== "ground") loco.place((kept === "post" && postOf(state.game)) || mine);
     local.gameHold = kept;
     // A 술래 the game turns to the field looks out over it: the camera goes round with them, once.
     const watch = Boolean(mine && turnOf(state.game ?? null, mine.id)?.watch);
@@ -1552,7 +1552,7 @@ export function createGame({
    */
   function onGameEvent(event) {
     const news = newsOf(event, { myId: client.id, names, game: snapshot?.game ?? null, touch: matchMedia("(pointer: coarse)").matches });
-    // The room stood this guest somewhere (on the start line): their own page stands them there too.
+    // The room stood this guest somewhere (on the start line, back on the park's ground): their own page stands them there too.
     const stood = placedBy(event, client.id, loco.pose);
     if (stood) loco.place(stood);
     if (!news) return;
@@ -1910,7 +1910,7 @@ export function createGame({
       if (turned) loco.pose.yaw = turned.yaw;
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, counting ? NO_STEP : holdStill(intent), director.heading, { ...leap, may: mayJump() && !counting });
-      if (local.gameHold === "pen") Object.assign(loco.pose, inPen(snapshot?.game ?? null, loco.pose));
+      if (local.gameHold === "pen" || local.gameHold === "ground") Object.assign(loco.pose, inPen(snapshot?.game ?? null, loco.pose, mine.id));
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1976,7 +1976,7 @@ export function createGame({
           offMap.has(guest.id) ||
           Boolean(mine && !own && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest)),
         hideLift: own && mode !== "bowl",
-        badge: gameBadge(snapshot?.game, guest.id) ?? nameBadge(snapshot, guest),
+        badge: gameBadge(snapshot?.game, guest.id, drawnAt + defaultTuning.delayMs) ?? nameBadge(snapshot, guest),
       });
       // A guest in a district this page has not read is not drawn at all: there is no ground under them here.
       const unread = !own && districts.unread(position.x, position.z);

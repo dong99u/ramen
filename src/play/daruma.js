@@ -2,15 +2,23 @@
 // 술래's one key, the runner's 끊었다, and what a guest reads of a game that is
 // on: the mark on a name tag, the line of the help box, the banner with the
 // chant, and the sentence of each thing that happens. Nothing here keeps state.
-import { GAME, keepIn, running } from "../../shared/game.js";
+import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
+import { afoot, clock, gatheringBanner, gatheringNews, gatheringStep, opener, secondsTo, tellers } from "./session.js";
 import { named } from "./words.js";
 
 const { post, stand, box, syllables } = DARUMA;
 const NAME = "다루마상가 코론다";
-/** The name as a key has room for it. */
-const KEY = "다루마상";
+/** The game's words for its gathering (play/session.js): the key has room for a short name only. */
+const WORDS = {
+  name: NAME,
+  key: "다루마상",
+  native: "だるまさんが転んだ",
+  thing: "기둥",
+  place: "기둥",
+  join: { key: "운동장 북쪽 가로등에서 E를 누르면 껴요.", touch: "운동장 북쪽 가로등을 누르면 껴요." },
+};
 /** On the post, at the height of a hand: where the prompt of the place floats, and what a tap on it means. */
 const POST_AT = [post.x, 1.3, post.z];
 /** Metres from where the 술래 stands that a guest walks up to before the key is sent. */
@@ -28,47 +36,11 @@ function standBy(me) {
 }
 
 const gameOf = (view) => darumaOf(view.cart);
-const afoot = (view) => Boolean(view.me) && view.me.stool === null;
-const secondsTo = (until, now) => Math.max(0, Math.ceil((until - now) / 1000));
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 /** The chant as far as it has been said: "다루마상…", and "다루마상가코론다!" when it is out. */
 const said = (n) => (n >= syllables.length ? `${syllables.join("")}!` : `${syllables.slice(0, n).join("")}…`);
 
-/** What the key at the post says and what the help box reads there, by how far the gathering has come for this guest; null when they have nothing to press. */
-function gathering(view) {
-  const game = view.cart?.game ?? null;
-  if (!game)
-    return { label: KEY, status: `${NAME} (だるまさんが転んだ) 자리예요.`, detail: "열면 20초 동안 친구를 모아요. 둘부터 열 명까지." };
-  const count = game.players.length;
-  if (!game.players.includes(view.me.id)) return { label: "끼기", status: `${NAME}를 모으는 중이에요 · ${count}명`, detail: "지금 끼면 같이 해요." };
-  if (game.by !== view.me.id || count < GAME.min) return null;
-  return { label: "지금 시작", status: `${NAME} · ${count}명이 모였어요.`, detail: "기다리지 않고 바로 시작해요." };
-}
-
 /** だるまさんが転んだ: the key at the post (the park's north lamp). It opens a gathering, joins the one that is open, and starts it early for the guest who opened it. */
-const open = {
-  kind: "daruma",
-  label: KEY,
-  icon: "eye",
-  offer: "place",
-  clips: {},
-  available: (view) => allowed("daruma", view),
-  spots(view) {
-    if (!afoot(view)) return [];
-    const game = view.cart?.game ?? null;
-    if (game && (game.kind !== "daruma" || game.phase !== "gathering")) return [];
-    const key = gathering(view);
-    return key ? [{ at: POST_AT, reach: 0.5, stand: standBy(view.me), ...key, off: allowed("daruma", view) }] : [];
-  },
-  /** The line of the help box while this guest is in a game: what to do next. */
-  bar(view) {
-    const game = gameOf(view);
-    return afoot(view) ? nextStep(game, view.me.id, { touch: Boolean(view.touch), now: view.now }) : null;
-  },
-  // What happens in a game is told by the game's own events (`newsOf`), never by a `played`.
-  line: () => null,
-  stage() {},
-};
+const open = opener({ kind: "daruma", icon: "eye", words: WORDS, at: POST_AT, stand: standBy, step: (game, id, how) => nextStep(game, id, how) });
 
 /**
  * The 술래's one key, docked low on the screen since their feet are bound: 돌아보기
@@ -189,15 +161,9 @@ export function placedBy(event, myId, pose) {
 export function nextStep(game, id, { touch: thumb = false, now = 0 } = {}) {
   const role = roleIn(game, id);
   if (!role || game.phase === "over") return null;
-  const count = game.players.length;
   const press = (label) => (thumb ? `화면의 ${label}를 눌러요.` : `E · ${label}`);
   const lines = {
-    gathering: {
-      player:
-        game.by === id && count >= GAME.min
-          ? [`${NAME} · 친구를 모으는 중`, thumb ? "기둥 위의 지금 시작을 누르면 바로 해요." : "기둥에서 E를 누르면 바로 시작해요."]
-          : [`${NAME} · 친구를 모으는 중`, "기둥에 온 친구가 끼면 시작해요."],
-    },
+    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, thumb, WORDS) : null },
     ready: {
       it: ["술래예요 · 기둥 앞에 서 있어요.", "친구들이 출발선에 서면 등을 돌리고 외쳐요."],
       runner: ["출발선 뒤로 가세요!", "분필 선 뒤에서 시작해요. 늦으면 선에 세워 줘요."],
@@ -235,8 +201,7 @@ export function banner(game, id, { now, names, near = false }) {
     return { title, detail: `${NAME} · ${how}`, time: null, dark: null, leave: false, result: winner };
   }
   if (!role && !(near && game.phase === "gathering")) return null;
-  if (game.phase === "gathering")
-    return { title: `${NAME} · ${game.players.length}명`, detail: role ? "친구를 모으는 중" : "기둥에서 끼면 같이 해요", time: String(secondsTo(game.until, now)), dark: null, leave: Boolean(role) };
+  if (game.phase === "gathering") return gatheringBanner(game, role, now, WORDS);
   const tally = `잡힘 ${game.caught.length}/${game.players.length - 1}`;
   if (game.phase === "ready")
     return {
@@ -273,26 +238,18 @@ export function banner(game, id, { now, names, near = false }) {
  * `newsOf` gives it. The chant itself is not news: it is on the banner and
  * over the 술래's head as it is said.
  */
-export function newsOf(event, { myId, names, game = null, touch: thumb = false }) {
+export function newsOf(event, how) {
   if (event.game !== "daruma") return null;
+  const gathered = gatheringNews(event, how, WORDS);
+  if (gathered !== undefined) return gathered;
+  const { myId, names, game = null } = how;
   const who = event.id ? named(names, event.id) : null;
   const mine = event.id === myId;
-  const playing = (event.players ?? game?.players ?? []).includes(myId);
-  const told = (line, shout = null) => ({ line, toast: true, shout });
-  /** Between players only: a guest who does not play sees the shout and reads nothing. */
-  const among = (line, shout = null) => (playing ? told(line, shout) : shout ? { line: null, toast: false, shout } : null);
+  const { playing, told, among } = tellers(event, how);
   switch (event.what) {
-    case "gather":
-      return told(mine ? `${NAME}를 열었어요. 20초 동안 친구를 기다려요.` : `${who}이 공원에서 ${NAME}를 열었어요. ${thumb ? "운동장 북쪽 가로등을 누르면 껴요." : "운동장 북쪽 가로등에서 E를 누르면 껴요."}`);
-    case "join":
-      return mine ? told(`${NAME}에 꼈어요 · ${event.count}명`) : among(`${who}이 ${NAME}에 꼈어요 · ${event.count}명`);
-    case "leave":
-      return mine ? told(`${NAME}에서 빠졌어요.`) : among(`${who}이 ${NAME}에서 빠졌어요.`);
-    case "off": {
+    case "off":
       if (!playing) return null;
-      if (!event.begun) return told(`친구가 모이지 않아 ${NAME}를 접었어요.`);
       return told(event.why === "it" ? "술래가 떠나서 이번 판은 없던 일로 해요." : "달릴 친구가 남지 않아 이번 판은 없던 일로 해요.");
-    }
     case "start": {
       if (event.it === myId) return told("술래가 됐어요! 기둥 앞에서 친구들을 기다려요.");
       return told(playing ? `${who}이 술래예요. 출발선 뒤로 가세요!` : `${NAME}가 시작됐어요. 술래는 ${who}.`);

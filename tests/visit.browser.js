@@ -35,6 +35,9 @@
 // 깡통차기 runs last, on a server of its own with short counts: three guests gather at the can, the 술래
 // counts on a dark screen, finds one hider and beats them back to the can, the other kicks the can out and
 // frees them, and the 술래 catches both for a result on all three screens.
+// ケイドロ runs after that, on a server with a short count and a long immunity: three guests gather at the jail, the
+// one the room makes police counts on a dark screen, catches a thief who then cannot leave the jail, the other thief
+// lets them out, the freed thief's name tag counts down the time they cannot be caught, and both are caught for a result.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -48,6 +51,7 @@
 //   RAMEN_ONLY=park          only 공원: the walk from the spawn onto the field, and who sees whom there
 //   RAMEN_ONLY=kankeri       only 깡통차기: a round of kick the can on the park's field, three guests
 //   RAMEN_ONLY=daruma        only だるまさんが転んだ: a round at the park's north lamp, three guests
+//   RAMEN_ONLY=keidoro       only ケイドロ: a round of cops and robbers round the chalk jail, three guests
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -114,6 +118,11 @@ const JOIN_RULES = { ...LADLE_RULES, slowMs: 9000, slowHurriedMs: 9000, canMs: H
  * each can be looked at; the key comes a second and a half in.
  */
 const DARUMA_RULES = { ...NO_LADLE, gatherMs: 120000, darumaReadyMs: 6000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: HOUR, gameOverMs: 9000 };
+/**
+ * ケイドロ: a gathering that does not run out under the test, a short count, a chase that only ends by catching, and
+ * an immunity long enough to be looked at from the police guest's screen before it is over.
+ */
+const KEIDORO_RULES = { ...NO_LADLE, gatherMs: 120000, keidoroCountMs: 8000, keidoroSafeMs: 15000, keidoroRoundMs: HOUR, gameOverMs: 9000 };
 const only = process.env.RAMEN_ONLY ?? null;
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
@@ -2812,6 +2821,272 @@ async function darumaRound() {
   pass("다루마상 결과: 다시 외치는 동안 기둥에 닿은 손님이 끊었다를 누르면 세 화면에 달린 쪽의 승리가 뜨고, 잠시 뒤 놀이가 사라져 누구든 다시 열 수 있음");
 }
 
+/**
+ * ケイドロ (shared/keidoro.js) in a cart of its own: three guests at the chalk jail north of the can, so the room
+ * makes one of them police. Whoever that is, the round goes the same way: the count on a dark screen with the
+ * police guest's feet bound in the jail, a thief who cannot walk out of the park, a catch from within reach and the
+ * jail that keeps the caught, the other thief's 풀어 주기 at the jail's edge, the freed thief's name tag counting
+ * down while 잡았다 is not offered over them, and both caught for the result.
+ */
+async function keidoroRound() {
+  const base = await startServer(KEIDORO_RULES).address();
+  assert.ok(base, "케이도로 서버 주소를 읽지 못했다");
+  const address = `${base}/?room=keidoro-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (케이도로)", desktop, { address });
+  await enter(a, "동규", "a", 0);
+  const b = await openGuest("데스크톱 B (케이도로)", desktop, { address });
+  await enter(b, "하루", "b", 1);
+  const c = await openGuest("휴대폰 C (케이도로)", phone, { address });
+  await enter(c, "민지", "d", 2);
+  const all = [a, b, c];
+  await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
+
+  const { jail, gate, ground } = contract.world.park.keidoro;
+  const { circle } = contract.world.park.kankeri;
+  const NAME = "케이도로";
+  const middle = [(jail.minX + jail.maxX) / 2, (jail.minZ + jail.maxZ) / 2];
+  const by = (dx, dz) => [gate.x + dx, gate.z + dz];
+  const toward = ([x, z], [tx, tz]) => Math.atan2(tx - x, tz - z);
+  const kind = (page) => (isPhone(page) ? "phone" : "desktop");
+  const put = async (page, spot, target = middle) => {
+    const yaw = toward(spot, target);
+    await game(page, ([x, z, turn]) => window.__game.teleport(x, z, turn), [...spot, yaw]);
+    await game(page, (turn) => window.__game.game.director.faceAlong(turn), yaw);
+    await until(page, ([x, z]) => Math.hypot(window.__game.state.me.x - x, window.__game.state.me.z - z) < 0.4, spot, { what: `${page.label}: 방이 아는 자리` });
+  };
+  const watch = (page) =>
+    page.evaluate(() => {
+      const seen = (window.__keidoro = { toasts: [] });
+      const node = document.getElementById("toast");
+      new MutationObserver(() => {
+        if (node.classList.contains("show") && seen.toasts.at(-1) !== node.textContent) seen.toasts.push(node.textContent);
+      }).observe(node, { childList: true, characterData: true, subtree: true, attributes: true });
+    });
+  const toasted = (page, text) => until(page, (wanted) => window.__keidoro.toasts.includes(wanted), text, { what: `"${text}" (${page.label})` });
+  const phase = (name, what) => everyoneSees(what, (wanted) => window.__game.state.game?.phase === wanted, name);
+  const banner = (page) =>
+    page.evaluate(() => {
+      const node = document.getElementById("playground");
+      const dark = document.getElementById("dark");
+      return {
+        shown: !node.hidden,
+        result: node.classList.contains("result"),
+        title: document.getElementById("playground-title").textContent,
+        detail: document.getElementById("playground-detail").textContent,
+        time: document.getElementById("playground-time").textContent,
+        dark: !dark.hidden && getComputedStyle(dark).display !== "none",
+        count: document.getElementById("dark-count").textContent,
+        line: document.getElementById("dark-line").textContent,
+      };
+    });
+  const badgeOf = (page, id) => game(page, (guest) => window.__game.state.actors.find((actor) => actor.id === guest)?.badge ?? null, id);
+  const badgeIs = (page, id, badge, what) => until(page, ([guest, want]) => (window.__game.state.actors.find((actor) => actor.id === guest)?.badge ?? null) === want, [id, badge], { what: `${page.label}: ${what}` });
+  const inJail = ({ x, z }) => x >= jail.minX && x <= jail.maxX && z >= jail.minZ && z <= jail.maxZ;
+  /** The controls of a phone that lie over one another, as "a+b": the game's prompt and banner against what a thumb presses. */
+  const clashes = (page) =>
+    page.evaluate(() => {
+      const shown = (id) => {
+        const node = document.getElementById(id);
+        if (!node || !(node.checkVisibility?.() ?? !node.hidden)) return null;
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 ? box : null;
+      };
+      const over = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+      const out = [];
+      for (const mine of ["prompt", "playground"])
+        for (const other of ["stick", "jump", "help", "talk", "side", "top", "playground"]) {
+          const [p, q] = [shown(mine), shown(other)];
+          if (mine !== other && p && q && over(p, q)) out.push(`${mine}+${other}`);
+        }
+      const key = shown("prompt");
+      return { out, prompt: key ? { inside: key.left >= 0 && key.right <= innerWidth && key.top >= 0 && key.bottom <= innerHeight, height: Math.round(key.height) } : null };
+    });
+  for (const page of all) await watch(page);
+
+  // 1. The jail, and the key at its gate. The can a few metres south keeps its own key, and loses it while this game gathers.
+  await put(a, by(0.3, 0.8));
+  await put(b, [circle.x + 1.2, circle.z + 0.3], [circle.x, circle.z]);
+  await put(c, by(0.8, 0.5));
+  for (const page of all) await until(page, () => window.__game.state.districts.park === "in", null, { what: `${page.label}: 공원이 들어옴`, timeout: 60000 });
+  await act(a, NAME).waitFor();
+  await act(c, NAME).waitFor();
+  await act(b, "깡통차기").waitFor();
+  assert.equal(await act(b, NAME).count(), 0, "깡통 곁에서는 깡통의 키가 뜬다");
+  assert.equal(await act(a, "깡통차기").count(), 0, "감옥의 문에서는 감옥의 키가 뜬다");
+  await settle(a);
+  await settle(c);
+  await shot(a, "60-keidoro-jail-desktop");
+  await shot(c, "60-keidoro-jail-phone");
+  assert.equal((await state(a)).game, null, "아직 놀이가 없다");
+  await useFocus(a, NAME);
+  await phase("gathering", "모으는 중");
+  await toasted(a, `${NAME}를 열었어요. 20초 동안 친구를 기다려요.`);
+  await toasted(b, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥에서 E를 누르면 껴요.`);
+  await toasted(c, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장의 분필 감옥을 누르면 껴요.`);
+  await sleep(800);
+  assert.equal(await act(b, "깡통차기").count(), 0, "케이도로를 모으는 동안 깡통에는 키가 없다");
+  assert.equal(await act(b, "끼기").count(), 0, "깡통의 키로 케이도로에 끼지도 않는다");
+  await put(b, by(-0.8, 0.6));
+  await useFocus(b, "끼기");
+  await toasted(b, `${NAME}에 꼈어요 · 2명`);
+  await useFocus(c, "끼기");
+  await toasted(a, `민지 님이 ${NAME}에 꼈어요 · 3명`);
+  await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
+  await until(c, (title) => document.getElementById("playground-title").textContent === title, `${NAME} · 3명`, { what: "휴대폰의 띠에 세 명" });
+  assert.equal((await banner(c)).detail, "친구를 모으는 중");
+  for (const page of all) await badgeIs(page, b.guestId, "참가", "낀 손님의 표시");
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 모으는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
+  await shot(b, "61-keidoro-gathering-desktop");
+  await shot(c, "61-keidoro-gathering-phone");
+  await sleep(plays.keidoro.cooldownMs + 200);
+  await useFocus(a, "지금 시작");
+  await phase("counting", "경찰이 뽑힘");
+  const begun = (await state(a)).game;
+  assert.equal(begun.its.length, 1, "셋이면 경찰은 하나다");
+  const cop = all.find((page) => page.guestId === begun.its[0]);
+  assert.ok(cop, "경찰은 낀 손님 가운데 하나다");
+  const [first, second] = all.filter((page) => page !== cop);
+  pass(`케이도로 모으기: A가 감옥의 문에서 열고 B와 C(휴대폰)가 끼고 A가 바로 시작, 그동안 깡통에는 키가 없고, 경찰은 ${cop.guestName}`);
+
+  // 2. The count: the police guest's screen is dark and their feet are bound in the jail; the thieves scatter, and cannot leave the park.
+  await toasted(cop, "경찰이 됐어요! 눈을 감고 열을 세요.");
+  await toasted(first, `도둑이에요! 경찰은 ${cop.guestName} 님. 달아나요!`);
+  const counting = await until(cop, () => !document.getElementById("dark").hidden && /^\d+$/.test(document.getElementById("dark-count").textContent), null, { what: "경찰의 어두운 화면과 세는 숫자" }).then(() => banner(cop));
+  assert.deepEqual([counting.dark, counting.line], [true, "경찰이에요. 눈을 감고 열을 세요."]);
+  const posted = (await state(cop)).pose;
+  assert.ok(inJail(posted), `경찰은 감옥 안에 선다 (${posted.x}, ${posted.z})`);
+  await game(cop, ([x, z]) => window.__game.walkTo(x, z), [14, 47]);
+  await until(first, (title) => document.getElementById("playground-title").textContent === title, "도둑이에요 · 달아나요!", { what: "도둑의 띠가 제 편을 말함" });
+  const running = await banner(first);
+  assert.deepEqual([running.dark, running.title, running.detail, /^\d+$/.test(running.time)], [false, "도둑이에요 · 달아나요!", `경찰 ${cop.guestName} · 세는 중`, true], "도둑의 띠");
+  for (const page of all) {
+    await badgeIs(page, cop.guestId, "경찰", "경찰의 이름표");
+    if (page !== cop) await badgeIs(page, second.guestId, "도둑", "도둑의 이름표");
+  }
+  await put(second, [12.6, 49.2], [14, 47]);
+  // The first thief makes for the alley: the park's gate is as far as they get, on their own page and in the room.
+  await put(first, [8, ground.minZ + 1.2], [8, ground.minZ - 4]);
+  await game(first, ([x, z]) => window.__game.walkTo(x, z), [8, ground.minZ - 4]);
+  await sleep(1800);
+  const fenced = await state(first);
+  assert.ok(fenced.pose.z >= ground.minZ - 0.01 && fenced.me.z >= ground.minZ - 0.01, `도둑은 공원 밖으로 걸어 나가지 못한다 ${JSON.stringify([fenced.pose.z, fenced.me.z])}`);
+  await game(first, () => window.__game.game.loco.stop());
+  const bound = (await state(cop)).pose;
+  assert.ok(Math.hypot(bound.x - posted.x, bound.z - posted.z) < 0.05, "세는 동안 경찰의 발은 묶여 있다");
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 세는 동안 띠가 다른 버튼과 겹치지 않는다");
+  await shot(cop, `62-keidoro-count-police-${kind(cop)}`);
+  await shot(second, `62-keidoro-count-thief-${kind(second)}`);
+  await put(first, [5.2, 47.5], [8.9, 49.5]);
+  await phase("chase", "경찰이 잡으러 감");
+  await toasted(cop, "다 셌어요. 도둑을 잡으러 가요!");
+  await toasted(first, "경찰이 잡으러 와요!");
+  await until(cop, () => document.getElementById("dark").hidden, null, { what: "경찰의 화면이 밝아짐" });
+  pass("케이도로 세기: 경찰의 화면은 어둡고 발은 감옥에 묶여 있으며, 도둑은 달아나되 공원 문턱에서 멈춤");
+
+  // 3. The catch: nothing is offered from across the field, 잡았다 from within reach, and the caught thief is kept in the jail.
+  await until(cop, (title) => document.getElementById("playground-title").textContent === title, "경찰이에요", { what: "경찰의 띠가 제 편을 말함" });
+  await until(first, (title) => document.getElementById("playground-title").textContent === title, "도둑이에요", { what: "도둑의 띠" });
+  const chasing = await banner(cop);
+  assert.deepEqual([chasing.title, chasing.detail, /^\d+:\d\d$/.test(chasing.time)], ["경찰이에요", "남은 도둑 2/2", true], "경찰의 띠: 제 편, 남은 도둑, 남은 시간");
+  assert.equal((await banner(first)).title, "도둑이에요");
+  const lair = (await state(second)).pose;
+  await put(cop, [lair.x - 4, lair.z], [lair.x, lair.z]);
+  await sleep(700);
+  assert.equal(await act(cop, "잡았다!").count(), 0, "멀리서는 잡는 키가 없다");
+  assert.equal(await act(second, "잡았다!").count(), 0, "도둑에게는 잡는 키가 없다");
+  await put(cop, [lair.x - 1, lair.z], [lair.x, lair.z]);
+  await act(cop, "잡았다!").waitFor();
+  const reaching = await clashes(cop);
+  assert.deepEqual([reaching.out, reaching.prompt?.inside], [[], true], `${cop.label}: 잡았다 키는 화면 안에 있고 띠와 겹치지 않는다`);
+  await settle(cop);
+  await shot(cop, `63-keidoro-catch-${kind(cop)}`);
+  await useFocus(cop, "잡았다!");
+  await everyoneSees("도둑이 잡힘", (id) => window.__game.state.game?.jailed.includes(id), second.guestId);
+  await toasted(second, "잡혔어요! 친구가 감옥에 닿으면 풀려나요.");
+  await toasted(cop, `${second.guestName} 님을 잡았어요. 남은 도둑 1명`);
+  await toasted(first, `${second.guestName} 님이 잡혔어요. 남은 도둑 1명`);
+  await until(second, ([minX, maxX, minZ, maxZ]) => {
+    const { pose } = window.__game.state;
+    return pose.x >= minX && pose.x <= maxX && pose.z >= minZ && pose.z <= maxZ;
+  }, [jail.minX, jail.maxX, jail.minZ, jail.maxZ], { what: "잡힌 도둑이 제 화면에서도 감옥에 섬" });
+  await game(second, ([x, z]) => window.__game.walkTo(x, z), [14, 47]);
+  await sleep(1500);
+  const jailed = await state(second);
+  assert.ok(inJail(jailed.pose) && inJail(jailed.me), `잡힌 도둑은 감옥 밖으로 걸어 나가지 못한다 ${JSON.stringify([jailed.pose.x, jailed.pose.z])}`);
+  await game(second, () => window.__game.game.loco.stop());
+  for (const page of all) await badgeIs(page, second.guestId, "잡힘", "잡힌 도둑의 표시");
+  await until(second, (title) => document.getElementById("playground-title").textContent === title, "잡혔어요", { what: "잡힌 도둑의 띠" });
+  assert.deepEqual([(await banner(second)).title, (await banner(second)).detail], ["잡혔어요", "남은 도둑 1/2"]);
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 쫓는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
+  // The police guest looks at the jail from its west side; the free thief comes up on its east.
+  await put(cop, [jail.minX - 1.6, jail.minZ + 0.4], middle);
+  await settle(cop);
+  await shot(cop, `64-keidoro-jail-police-${kind(cop)}`);
+  await shot(second, `64-keidoro-jailed-${kind(second)}`);
+  pass("케이도로 잡기: 멀리서는 키가 없고, 닿는 거리에서 누른 잡았다가 모두에게 알려지며, 잡힌 도둑은 감옥에 서서 나가지 못함");
+
+  // 4. The break-out: the free thief's key at the jail's edge, everyone out, and a name tag that counts down what 잡았다 waits for.
+  assert.equal(await act(cop, "풀어 주기").count(), 0, "경찰에게는 풀어 주는 키가 없다");
+  assert.equal(await act(second, "풀어 주기").count(), 0, "갇힌 도둑에게도 없다");
+  await put(first, [jail.maxX + 2.1, jail.minZ + 1], middle);
+  await act(first, "풀어 주기").waitFor();
+  const freeing = await clashes(first);
+  assert.deepEqual([freeing.out, freeing.prompt?.inside], [[], true], `${first.label}: 풀어 주기 키는 화면 안에 있고 띠와 겹치지 않는다`);
+  await settle(first);
+  await shot(first, `65-keidoro-free-key-${kind(first)}`);
+  await useFocus(first, "풀어 주기");
+  await everyoneSees("모두 풀려남", (id) => window.__game.state.game?.jailed.length === 0 && window.__game.state.game.safe?.[id] > 0, second.guestId);
+  await toasted(first, "잡힌 친구 1명을 풀어 줬어요!");
+  await toasted(second, `${first.guestName} 님이 풀어 줬어요. 잠깐은 잡히지 않아요. 달아나요!`);
+  await toasted(cop, `${first.guestName} 님이 잡힌 도둑을 모두 풀어 줬어요!`);
+  const freedAt = await state(first);
+  assert.ok(Math.hypot(Math.max(jail.minX - freedAt.pose.x, 0, freedAt.pose.x - jail.maxX), Math.max(jail.minZ - freedAt.pose.z, 0, freedAt.pose.z - jail.maxZ)) <= 1.01, "키가 남은 걸음을 걸어 감옥의 변에 닿은 뒤에 풀었다");
+  for (const page of all) await until(page, (id) => /^무적 \d+$/.test(window.__game.state.actors.find((actor) => actor.id === id)?.badge ?? ""), second.guestId, { what: `${page.label}: 풀려난 도둑의 이름표가 남은 시간을 센다` });
+  await until(second, () => /무적/.test(document.getElementById("playground-detail").textContent), null, { what: "풀려난 도둑의 띠" });
+  assert.match((await banner(second)).detail, /^남은 도둑 2\/2 · 무적 \d+초$/, "풀려난 도둑의 띠");
+  // The police guest steps right up to the freed thief: nothing to press while the tag counts.
+  const loose = (await state(second)).pose;
+  await put(cop, [loose.x - 0.9, loose.z], [loose.x, loose.z]);
+  await sleep(900);
+  assert.match(await badgeOf(cop, second.guestId), /^무적 \d+$/, "경찰의 화면에서 읽는 무적");
+  assert.equal(await act(cop, "잡았다!").count(), 0, "방금 풀려난 도둑 위에는 잡는 키가 없다");
+  assert.deepEqual((await state(cop)).game.jailed, []);
+  await settle(cop);
+  await shot(cop, `66-keidoro-safe-police-${kind(cop)}`);
+  await shot(second, `66-keidoro-safe-thief-${kind(second)}`);
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 풀려난 뒤에도 띠와 키가 다른 버튼과 겹치지 않는다");
+  await badgeIs(cop, second.guestId, "도둑", "무적이 끝난 도둑의 이름표");
+  await act(cop, "잡았다!").waitFor();
+  pass("케이도로 풀어 주기: 도둑이 감옥의 변에서 누르면 모두 풀려나고, 풀려난 도둑의 이름표가 무적 시간을 세는 동안 곁에 선 경찰에게는 잡는 키가 없음");
+
+  // 5. Both caught: the police have won on all three screens.
+  await useFocus(cop, "잡았다!");
+  await everyoneSees("다시 잡힘", (id) => window.__game.state.game?.jailed.includes(id), second.guestId);
+  const last = (await state(first)).pose;
+  await put(cop, [last.x + 1, last.z], [last.x, last.z]);
+  await act(cop, "잡았다!").waitFor();
+  await sleep(plays.keidoro_catch.cooldownMs + 100);
+  await useFocus(cop, "잡았다!");
+  await phase("over", "끝");
+  for (const page of all) {
+    const result = await until(page, () => document.getElementById("playground").classList.contains("result"), null, { what: `${page.label}: 결과` }).then(() => banner(page));
+    assert.deepEqual([result.shown, result.title, result.detail, result.time, result.dark], [true, "경찰의 승리!", `${NAME} · 도둑을 모두 잡았어요`, "", false], `${page.label}: 결과`);
+    await toasted(page, page === cop ? "도둑을 모두 잡았어요. 경찰의 승리!" : `${NAME} · 도둑이 모두 잡혔어요. 경찰의 승리!`);
+    await shot(page, `67-keidoro-result-${page === cop ? "police" : "thief"}-${kind(page)}`);
+  }
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 결과의 띠가 다른 버튼과 겹치지 않는다");
+  await everyoneSees("놀이가 사라짐", () => window.__game.state.game === null);
+  for (const page of all) {
+    await until(page, () => document.getElementById("playground").hidden, null, { what: "결과가 내려감" });
+    assert.equal(await badgeOf(page, cop.guestId), null);
+  }
+  await put(a, by(0.3, 0.8));
+  await act(a, NAME).waitFor();
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "케이도로: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "케이도로: 콘솔 오류가 없어야 한다");
+  pass("케이도로 결과: 두 도둑이 한꺼번에 감옥에 있게 되자 세 화면에 경찰의 승리가 뜨고, 잠시 뒤 놀이가 사라져 누구든 다시 열 수 있음");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -2820,13 +3095,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound, keidoro: keidoroRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma, keidoro 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -5277,6 +5552,9 @@ try {
     // 18. だるまさんが転んだ, on a ninth server.
     for (const page of guests.splice(0)) await page.context().close();
     await darumaRound();
+    // 19. ケイドロ, on a tenth server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await keidoroRound();
   }
 } finally {
   await finish();
