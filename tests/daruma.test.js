@@ -12,7 +12,7 @@ import { onStreet } from "../shared/street.js";
 
 const { world } = JSON.parse(readFileSync(new URL("../shared/contract.json", import.meta.url), "utf8"));
 const look = { body: "a", scarf: "#c0563f" };
-const { stand, line, box, post } = DARUMA;
+const { stand, line, box, post, ground } = DARUMA;
 const R = defaultRules;
 /** A place on the field, (dx, dz) metres from where the 술래 stands: the field is to the south, at negative dz. */
 const by = (dx, dz) => [stand.x + dx, stand.z + dz];
@@ -187,7 +187,7 @@ test("준비: 방이 뽑은 술래는 기둥 앞에 묶여 운동장을 보고, 
   const begun = park.wait(R.gatherMs);
   const { it, until } = park.game;
   assert.ok(ids.includes(it), "술래는 낀 손님 가운데 하나다");
-  assert.deepEqual(begun, [{ kind: "game", id: it, t: park.now, game: "daruma", what: "start", it, players: ids, until }]);
+  assert.deepEqual(begun, [{ kind: "game", id: it, t: park.now, game: "daruma", what: "start", it, players: ids, until, stood: [] }]);
   assert.equal(until, park.now + R.darumaReadyMs);
   assert.deepEqual([park.game.phase, roleIn(park.game, it), running(park.game), playing(park.game, it), park.game.caught], ["ready", "it", true, true, []]);
   assert.deepEqual([park.at(it), park.guest(it).yaw, facingOf(park.game)], [[stand.x, stand.z], seenYaw(DARUMA.facing.field), DARUMA.facing.field]);
@@ -361,7 +361,7 @@ test("끊었다: 잡히지 않은 손님이 술래가 외치는 동안 기둥에
   assert.deepEqual(park.game.caught, [second], "가만히 서서 누른 것은 움직인 것이 아니다");
   park.play(it, "daruma_turn", { wait: 900 });
   const won = park.play(first, "daruma_touch", { wait: 300 });
-  assert.deepEqual(won, [{ kind: "game", id: it, t: park.now, game: "daruma", what: "over", winner: "runners", why: "touch", by: first, it, players: Object.keys(four) }]);
+  assert.deepEqual(won, [{ kind: "game", id: it, t: park.now, game: "daruma", what: "over", winner: "runners", why: "touch", by: first, it, players: Object.keys(four), out: [second] }], "칸에 있던 손님이 누구였는지도 간다: 화면이 그들을 풀어 준다");
   assert.deepEqual([park.game.phase, park.game.result, running(park.game)], ["over", { winner: "runners", why: "touch", by: first }, false]);
   park.walk(it, by(3, -3));
   park.walk(second, by(-3, -3));
@@ -390,7 +390,7 @@ test("끝: 첫 외침부터 2분이 지나도록 아무도 닿지 못하면 술�
   assert.ok(["chant", "look"].includes(park.game.phase), "그동안 외침과 돌아봄이 저절로 되풀이된다");
   assert.equal(park.game.endsAt, endsAt);
   const ended = park.wait(1000);
-  assert.deepEqual(ended.at(-1), { kind: "game", id: it, t: park.now, game: "daruma", what: "over", winner: "it", why: "time", it, players: Object.keys(three) });
+  assert.deepEqual(ended.at(-1), { kind: "game", id: it, t: park.now, game: "daruma", what: "over", winner: "it", why: "time", it, players: Object.keys(three), out: [] });
 });
 
 test("나가기: 준비하는 동안 달릴 손님이 빠지면 판은 이어지고, 술래가 빠지면 없던 일이 되어 묶였던 발이 풀린다", () => {
@@ -409,14 +409,15 @@ test("나가기: 준비하는 동안 달릴 손님이 빠지면 판은 이어지
   assert.deepEqual(park.at(it), by(4, -4), "나간 술래는 걸어 나간다");
 });
 
-test("나가기: 외치는 동안 달리던 손님이 방을 나가거나 포장마차에 앉으면 빠지고, 마지막 손님이 빠지면 없던 일이 된다", () => {
+test("나가기: 외치는 동안 달리던 손님이 방을 나가거나 띠의 나가기를 누르면 빠지고, 마지막 손님이 빠지면 없던 일이 된다", () => {
   const park = field(four);
   const { it, runners } = park.chant(Object.keys(four));
   assert.deepEqual(whats(park.leave(runners[0])), [["leave", runners[0], 3]]);
   assert.equal(park.game.phase, "chant");
+  // A runner cannot walk back to the cart while the game runs: they leave by the band's 나가기.
   park.walk(runners[1], [stoolSpots[0].x, 1.9]);
-  const sat = reduce(park.room, { type: "act", id: runners[1], action: "sit", stool: 0 }, park.now);
-  assert.deepEqual(whats(sat), [["leave", runners[1], 2]]);
+  assert.deepEqual([park.guest(runners[1]).z, park.guest(runners[1]).stool], [ground.minZ, null], "포장마차로는 걸어가지 못한다");
+  assert.deepEqual(whats(park.quit(runners[1])), [["leave", runners[1], 2]]);
   assert.deepEqual(park.game.players.slice().sort(), [it, runners[2]].sort());
   assert.deepEqual(whats(park.quit(runners[2])), [["leave", runners[2], 1], ["off", null, "few"]]);
   assert.equal(park.game, null);
@@ -460,4 +461,50 @@ test("스냅숏: 늦게 온 손님도 지금의 판을 읽고, 놀이 중인 손
   // A message of a page from before this game still parses as it did, and one it never sends is still refused.
   assert.equal(parseClientMessage(JSON.stringify({ type: "game", action: "leave" })).ok, true);
   assert.equal(parseClientMessage(JSON.stringify({ type: "game", action: "turn" })).ok, false, "돌아보기는 놀이 표의 종류로 간다");
+});
+
+test("울타리: 판이 벌어진 동안 달리는 손님은 공원 밖 골목으로 걸어 나가지 못하고, 구경하는 손님은 드나들며, 모으는 사이 밖으로 나가 있던 손님은 공원 안에 세워진다", () => {
+  const alley = [8.8, 30.8];
+  const onGround = ({ x, z }) => x >= ground.minX && x <= ground.maxX && z >= ground.minZ && z <= ground.maxZ;
+  assert.ok(onStreet(...alley) && !onGround({ x: alley[0], z: alley[1] }), "공원 문 밖 샛길은 걸을 수 있는 땅이다");
+  assert.deepEqual(ground, world.park.keidoro.ground, "놀이터는 케이도로와 같은, 울타리 안의 공원 전체다");
+  const park = field({ ...three, watcher1: by(5, -5) });
+  const { it, runners } = park.chant();
+  park.walk(runners[0], alley);
+  assert.deepEqual(park.at(runners[0]), [alley[0], ground.minZ], "외치는 동안 골목으로 가려던 손님은 공원 문턱에서 멈춘다");
+  park.walk("watcher1", alley);
+  assert.deepEqual(park.at("watcher1"), alley, "끼지 않은 손님은 나간다");
+  park.quit(runners[0]);
+  park.walk(runners[0], alley);
+  assert.deepEqual(park.at(runners[0]), alley, "빠진 손님은 공원 밖으로도 나간다");
+  park.walk(runners[1], by(0.4, -1));
+  assert.deepEqual(whats(park.play(runners[1], "daruma_touch")).map(([what]) => what), ["over"]);
+  for (const id of [it, runners[1]]) {
+    park.walk(id, alley);
+    assert.deepEqual(park.at(id), alley, "결과가 뜨면 다시 나갈 수 있다");
+  }
+
+  const walker = Object.keys(three)[1];
+  for (const want of ["runner", "it"]) {
+    let found = null;
+    for (let late = 0; late < 40 && !found; late += 1) {
+      const q = field(three);
+      q.wait(late);
+      for (const id of Object.keys(three)) q.play(id, "daruma");
+      q.walk(walker, alley);
+      assert.deepEqual(q.at(walker), alley, "모으는 동안에는 어디든 간다");
+      const start = q.wait(R.gatherMs).find((event) => event.what === "start");
+      if (roleIn(q.game, walker) === want) found = { q, start };
+    }
+    assert.ok(found, `밖에 나가 있던 손님이 ${want}이 되는 판`);
+    if (want === "runner") assert.deepEqual([found.start.stood, found.q.at(walker)], [[walker], [alley[0], ground.minZ]], "달릴 손님은 문 안쪽에 세워지고, 제 화면도 그렇게 듣는다");
+    else assert.deepEqual([found.start.stood, found.q.at(walker)], [[], [stand.x, stand.z]], "술래는 어차피 기둥 곁에 선다");
+  }
+
+  // During the gathering nothing holds a player: one who walks back to the cart and sits down is out of it.
+  const cart = field(three);
+  for (const id of Object.keys(three)) cart.play(id, "daruma");
+  cart.walk("minamina", [stoolSpots[0].x, 1.9]);
+  const sat = reduce(cart.room, { type: "act", id: "minamina", action: "sit", stool: 0 }, cart.now);
+  assert.deepEqual(whats(sat), [["leave", "minamina", 2]], "모으는 동안 의자에 앉은 손님은 빠진다");
 });

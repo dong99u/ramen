@@ -209,6 +209,7 @@ def check(street, nodes, tris):
     say(jail["minX"] < door["x"] < jail["maxX"] and abs(door["z"] - jail["maxZ"]) < 1e-6 and inside(field, door["x"], door["z"], 1.0), "the gate is on the jail's north side, on the field")
     say(math.hypot(door["x"] - cx, door["z"] - cz) >= 3.8, "the gate is %.1f m from the can, so the two games' keys keep apart" % math.hypot(door["x"] - cx, door["z"] - cz))
     say(ground == district["walk"][0], "the ground of ケイドロ is the park inside its fence, the district's walk")
+    say(park["kankeri"]["ground"] == ground and park["daruma"]["ground"] == ground, "깡통차기 and だるまさんが転んだ are played on the same ground")
 
     # だるまさんが転んだ: the post is the north lamp, the line is chalked across the field, the box is beside the post.
     post, start, box = park["daruma"]["post"], park["daruma"]["line"], park["daruma"]["box"]

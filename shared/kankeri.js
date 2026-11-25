@@ -17,22 +17,27 @@
  *   recount   the can was kicked out: the 술래 is back at the circle, eyes
  *             shut until `until`, and nobody is caught or found
  *
+ * Nobody who plays leaves the park's ground while it runs: a hider does not
+ * walk off down the alley and stand among the guests there.
+ *
  * `caught` are the guests in the pen. The room judges it all from what it
  * has: where the guests stand and where the can is (shared/loose.js). The
  * page offers 찾았다 only when nothing stands between the two; the room
  * checks how far apart they are.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
+import { finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 import { KICK_CAN, isHome, putBack } from "./loose.js";
 
-const { circle, pen } = contract.world.park.kankeri;
+const { circle, pen, ground } = contract.world.park.kankeri;
 
 export const KANKERI = Object.freeze({
   /** The chalk circle the can stands in: its middle and radius. A can further than the radius from the middle is out. */
   circle: Object.freeze({ ...circle }),
   /** Where the caught wait, beside the circle. */
   pen: Object.freeze({ ...pen }),
+  /** The ground the game is played on, which no player leaves while it runs: the whole park inside its fence. */
+  ground: Object.freeze({ ...ground }),
   /** Where the 술래 counts: at the can, on the side away from the pen, facing it. */
   post: Object.freeze({ x: circle.x, z: circle.z - 0.55, yaw: 0 }),
   /** Metres from the circle's middle within which a guest opens or joins a game. */
@@ -74,6 +79,8 @@ export const penSpot = (n) => spotIn(pen, n, { columns: 4, rows: 3, front: 0.4, 
 const hunting = (game) => game.phase === "hunting" || game.phase === "racing";
 const hiders = (game) => game.players.filter((id) => id !== game.it);
 const everyoneCaught = (game) => hiders(game).every((id) => game.caught.includes(id));
+/** The game ends, and whoever waits in the pen is let out of it. */
+const end = (room, game, result) => finish(room, result, game.caught);
 
 /** The 술래 goes to the can and shuts their eyes for `ms`; the can stands in its circle. */
 function count(room, game, phase, ms) {
@@ -86,14 +93,16 @@ function count(room, game, phase, ms) {
 
 /** The rules of the game, as shared/game.js asks for them. */
 export const kankeri = {
+  /** The 술래 goes to the can. A hider who had walked off the park's ground is stood back on it (`stood`). */
   begin(room, game) {
     Object.assign(game, { endsAt: null });
     count(room, game, "counting", ofRoom(room, "countMs"));
-    return [news(room, "start", game.it, { it: game.it, players: [...game.players], until: game.until })];
+    const stood = standOn(room, ground, hiders(game));
+    return [news(room, "start", game.it, { it: game.it, players: [...game.players], until: game.until, stood })];
   },
 
   tick(room, game) {
-    if (game.endsAt !== null && room.now >= game.endsAt) return finish(room, { winner: "hiders", why: "time" });
+    if (game.endsAt !== null && room.now >= game.endsAt) return end(room, game, { winner: "hiders", why: "time" });
     if ((game.phase !== "counting" && game.phase !== "recount") || room.now < game.until) return [];
     const first = game.phase === "counting";
     if (first) game.endsAt = room.now + ofRoom(room, "roundMs");
@@ -107,16 +116,17 @@ export const kankeri = {
   left(room, game, id) {
     game.found = game.found.filter((other) => other !== id);
     game.caught = game.caught.filter((other) => other !== id);
-    if (hunting(game) && everyoneCaught(game)) return finish(room, { winner: "it", why: "caught" });
+    if (hunting(game) && everyoneCaught(game)) return end(room, game, { winner: "it", why: "caught" });
     if (game.phase === "racing" && game.found.length === 0) game.phase = "hunting";
     return [];
   },
 
-  /** The 술래's feet stay at the can while they count, and the caught stay in the pen. */
+  /** The 술래's feet stay at the can while they count, the caught stay in the pen, and nobody who plays leaves the park's ground. */
   hold(game, guest, spot) {
     const role = roleIn(game, guest.id);
+    if (!role) return spot;
     if (role === "it" && (game.phase === "counting" || game.phase === "recount")) return { x: guest.x, z: guest.z };
-    return role === "caught" ? keepIn(pen, spot) : spot;
+    return role === "caught" ? keepIn(pen, spot) : keepIn(ground, spot, 0);
   },
 
   /**
@@ -200,7 +210,7 @@ export const kankeriKinds = {
       }
       Object.assign(game, { found: [], phase: "hunting" });
       const told = [news(room, "caught", actor.id, { caught })];
-      return everyoneCaught(game) ? [...told, ...finish(room, { winner: "it", why: "caught" })] : told;
+      return everyoneCaught(game) ? [...told, ...end(room, game, { winner: "it", why: "caught" })] : told;
     },
   },
 };

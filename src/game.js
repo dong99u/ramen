@@ -38,7 +38,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, chantOf, gameBadge, heldBy, hidesFrom, inPen, newsOf, placedBy, postOf, turnOf } from "./play/playground.js";
+import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, marksOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -76,6 +76,8 @@ import { createFootSplash } from "./vfx/footsplash.js";
 import { sceneLights } from "./vfx/lights.js";
 import { createDistricts } from "./world/districts.js";
 import { createLitter } from "./world/litter.js";
+import { createGameFx } from "./vfx/gamefx.js";
+import { createGameMarks } from "./vfx/gamemarks.js";
 import { assembleWorld } from "./world/world.js";
 
 const IDLE_OWNER = { mode: "idle", guestId: null, dish: null, until: 0 };
@@ -118,6 +120,8 @@ const STOOL_REACH = 0.34;
 const PICK_FAR = 16;
 /** Metres over a guest's head where a request bubble's point is, clear of the name tag. */
 const ASK_OVER = 0.42;
+/** 놀이터 놀이: how long the band of a player says why their feet stopped at the edge of the game's ground, in ms after they last walked into it. */
+const FENCED_MS = 2500;
 /** Seconds a mark of a clip may already be past and still be played, for an event that came a moment late. */
 const MARK_GRACE = 0.12;
 /** Metres as centimetres to a millimetre, for what the browser test reads. */
@@ -803,6 +807,34 @@ export function createGame({
     const length = sightAlong.length();
     return length < 0.05 || world.physics.castRay(sightFrom, sightAlong.normalize(), length) >= length - 0.01;
   }
+
+  /** 놀이터 놀이: whether this page's guest is not to read where `guest` is: the game hides them, and nothing of the world shows them. */
+  function unseen(guest) {
+    const mine = me();
+    return Boolean(mine && guest && guest.id !== mine.id && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest));
+  }
+  /** 놀이터 놀이: where this page's guest is to the game that is on (play/playground.js `whereOf`). */
+  function whereInGame() {
+    const mine = local.started ? me() : null;
+    return whereOf(snapshot?.game ?? null, mine?.id ?? null, Boolean(mine) && !SEATED(mine) && placeAt(loco.pose.x, loco.pose.z) === "park");
+  }
+  /** A stinger of a 놀이터 놀이 (audio/stingers.js): heard at [x, y, z] of the scene, or as the listener's own when it has no place or is `by` them. */
+  function sting(name, at = null, by = null) {
+    audio.sting(name, { at: at && by !== client?.id ? new THREE.Vector3().fromArray(at) : null });
+  }
+  /** 놀이터 놀이: the game's chalk lit on the ground while one is on (play/playground.js `marksOf`), where this page has the ground. */
+  const gamemarks = createGameMarks({ scene, shown: (x, z) => !districts.unread(x, z), still: reducedMotion });
+  /** 놀이터 놀이: what the world does about a game's event (play/session.js `EFFECTS`). */
+  const gamefx = createGameFx({
+    scene,
+    actors,
+    unseen: (id) => hidden.has(id) || unseen(snapshot?.guests.find((guest) => guest.id === id)),
+    bang: (id) => labels.bubble(actors.get(id).headTop, "!", { seconds: 1.3, tone: "bang" }),
+    press: (thing) => litter.press(thing),
+    flash: (mark, side) => gamemarks.flash(mark, side),
+    sound: sting,
+    still: reducedMotion,
+  });
 
   /**
    * The thing of the alley under the tap (`raycaster` is set), out of the
@@ -1570,10 +1602,12 @@ export function createGame({
 
   /**
    * 놀이터 놀이: something happened in the game on the field. Its sentence
-   * is read out and shown, and the guest it is about calls it out over their head.
+   * is read out, its moment is the card over the middle of the screen (or,
+   * with none, the sentence is shown), the guest it is about calls it out
+   * over their head, and the world plays its stage.
    */
   function onGameEvent(event) {
-    const news = newsOf(event, { myId: client.id, names, game: snapshot?.game ?? null, touch: matchMedia("(pointer: coarse)").matches });
+    const news = newsOf(event, { myId: client.id, names, game: snapshot?.game ?? null, touch: matchMedia("(pointer: coarse)").matches, where: whereInGame() });
     // The room stood this guest somewhere (on the start line, back on the park's ground): their own page stands them there too.
     const stood = placedBy(event, client.id, loco.pose);
     if (stood) loco.place(stood);
@@ -1582,8 +1616,13 @@ export function createGame({
     if (news.line) hud.announce(news.line);
     const caller = news.shout && !hidden.has(news.shout.id) && !document.hidden ? actors.get(news.shout.id) : null;
     if (caller) labels.bubble(caller.headTop, news.shout.text, { seconds: 2.6, tone: "shout" });
+    if (news.moment) {
+      hud.moment(news.moment);
+      if (news.moment.sound) sting(news.moment.sound);
+    }
+    // A page nobody looks at draws no frames: its stage would play late, when they come back.
+    if (!document.hidden) gamefx.play(news.stage);
     if (event.what === "kicked") soundAt("canClink", [KANKERI.circle.x, 0.2, KANKERI.circle.z], { by: event.id, volume: 0.9, rate: 0.7 });
-    if (event.what === "start" && event.players.includes(client.id)) audio.chime();
   }
 
   function onEvent(event) {
@@ -1939,15 +1978,20 @@ export function createGame({
     if (sitting.open && (Math.hypot(intent.x, intent.z) > 0.1 || loco.routing)) hud.showPicture(null);
     if (mine && !seated) {
       keepPlace(myLine());
-      // 놀이터 놀이: a 술래 who counts stands still, and a caught guest stays in the pen.
-      const counting = local.gameHold === "post";
+      // 놀이터 놀이: a 술래 who counts stands still, a caught guest stays in the pen, and one the game is carrying there waits to land.
+      const counting = local.gameHold === "post" || gamefx.carries(mine.id);
       if (counting) loco.stop();
       // The body of a 술래 the game turns faces where the game says, and so the room hears it.
       const turned = turnOf(snapshot?.game ?? null, mine.id);
       if (turned) loco.pose.yaw = turned.yaw;
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, counting ? NO_STEP : holdStill(intent), director.heading, { ...leap, may: mayJump() && !counting });
-      if (local.gameHold === "pen" || local.gameHold === "ground") Object.assign(loco.pose, inPen(snapshot?.game ?? null, loco.pose, mine.id));
+      if (local.gameHold === "pen" || local.gameHold === "ground") {
+        const kept = inPen(snapshot?.game ?? null, loco.pose, mine.id);
+        // The edge of the game's ground stopped this guest's feet: the band says why for a moment (`FENCED_MS`).
+        if (local.gameHold === "ground" && kept !== loco.pose) local.fencedUntil = performance.now() + FENCED_MS;
+        Object.assign(loco.pose, kept);
+      }
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1987,6 +2031,8 @@ export function createGame({
     const now = performance.now();
     // The room's clock as the other guests are drawn: their poses play this far behind it.
     const drawnAt = serverNow() - defaultTuning.delayMs;
+    gamefx.update(dt);
+    gamemarks.update(marksOf(snapshot?.game ?? null, serverNow()), dt, t);
     for (const guest of list) {
       const actor = actors.get(guest.id);
       if (!actor) continue;
@@ -1994,8 +2040,13 @@ export function createGame({
       const sampled = own ? loco.pose : (client?.sample?.(guest.id, now) ?? guest);
       // 놀이터 놀이: a 술래 the game turns is drawn turned by the game, the same moment on every page.
       const turnedBy = own ? null : turnOf(snapshot?.game ?? null, guest.id);
-      const pose = turnedBy ? { ...sampled, yaw: turnedBy.yaw } : sampled;
+      const turned = turnedBy ? { ...sampled, yaw: turnedBy.yaw } : sampled;
+      // 놀이터 놀이: a body an effect of the game has (a caught guest on the way to the pen) is drawn where the effect has it.
+      const staged = gamefx.bodyOf(guest.id, turned);
+      const pose = staged?.pose ? { ...turned, ...staged.pose } : turned;
       const position = actor.rig.object.position;
+      // 깡통차기: the 술래 reads no name over a hider they cannot see, and sees no ring under them.
+      const veiled = unseen(guest);
       let lookTarget = null;
       // A guest looks up at the owner who is with them, until a clip of his is on its way down at them.
       const attended = snapshot?.owner?.guestId === guest.id || owner.view.talkingTo === guest.id;
@@ -2008,15 +2059,16 @@ export function createGame({
         camera,
         lookTarget,
         // Over the shoulder at the shooting gallery the guest's own tag would hang beside the shelves.
-        // 깡통차기: the 술래 reads no name over a hider they cannot see.
-        hideTag:
-          Boolean(guest.preview) ||
-          Boolean(own && aim) ||
-          offMap.has(guest.id) ||
-          Boolean(mine && !own && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest)),
+        hideTag: Boolean(guest.preview) || Boolean(own && aim) || offMap.has(guest.id) || veiled,
         hideLift: own && mode !== "bowl",
-        badge: gameBadge(snapshot?.game, guest.id, drawnAt + defaultTuning.delayMs) ?? nameBadge(snapshot, guest),
+        badge: nameBadge(snapshot, guest),
+        // 놀이터 놀이: what a guest in the game wears, on the tag and as a ring under their feet.
+        mark: markOf(snapshot?.game ?? null, guest.id, drawnAt + defaultTuning.delayMs),
+        hideMark: veiled,
+        staged: staged?.body ?? null,
       });
+      // The camera of a guest the game is carrying goes up with them.
+      if (own) local.carriedUp = staged?.body.lift ?? 0;
       // A guest in a district this page has not read is not drawn at all: there is no ground under them here.
       const unread = !own && districts.unread(position.x, position.z);
       if (unread) offMap.add(guest.id);
@@ -2112,7 +2164,7 @@ export function createGame({
     }
     sceneView.moving = Boolean(mine && loco.pose.moving);
     // 점프: the camera rises onto what the guest stands on, and not with every jump.
-    if (mine && !seated && !loco.pose.airborne) sceneView.ground = loco.pose.floor;
+    if (mine && !seated && !loco.pose.airborne) sceneView.ground = loco.pose.floor + (local.carriedUp ?? 0);
     else if (!mine || seated) sceneView.ground = 0;
     sceneView.seated = Boolean(seated);
     sceneView.running = Boolean(mine && loco.pose.running);
@@ -2240,9 +2292,12 @@ export function createGame({
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
       hud.setTools([...offers("tool", view), ...(rally ? [rally.tool()] : [])]);
-      hud.setGame(
-        gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, near: !seated && placeAt(loco.pose.x, loco.pose.z) === "park" }),
-      );
+      const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch, fenced: performance.now() < (local.fencedUntil ?? 0) });
+      hud.setGame(band);
+      // 놀이터 놀이: each of the last seconds of a gathering, and of a round, is ticked off for those who read its band.
+      const tick = band?.tick ?? null;
+      if (tick && tick !== local.gameTick) sting("tick");
+      local.gameTick = tick;
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
       if (mine && snapshot) {
@@ -2255,7 +2310,8 @@ export function createGame({
       const line = myLine();
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       // A place in focus says what it is in the help box, as the box would have nothing better to say.
-      const placeText = focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
+      // 놀이터 놀이: a guest who plays reads the game on its band alone, so the box says nothing of a key of it.
+      const placeText = !band?.leave && focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
       const own = mine && !seated ? helpOffers(view) : null;
       hud.setHelp(
         helpWith(actionBar({
@@ -2439,6 +2495,8 @@ export function createGame({
     districts,
     litter,
     fx,
+    gamefx,
+    gamemarks,
     world,
     materials,
     owner,
@@ -2501,6 +2559,8 @@ export function createGame({
       board.dispose();
       labels.dispose();
       fx.dispose();
+      gamefx.dispose();
+      gamemarks.dispose();
       splashes.dispose();
       weather.dispose();
       steam.dispose();

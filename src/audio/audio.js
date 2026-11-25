@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createMusic } from "./music.js";
+import { STINGERS } from "./stingers.js";
 
 /**
  * Recorded sound. Every file loads on its own, so a stalled download only
@@ -190,6 +191,25 @@ export function createAudio({ base = "/", onState } = {}) {
     shots.clear();
   }
 
+  /** Where a sound is heard from: a point of the scene, or with none the listener's own ears, `pan` to one side. */
+  function placed(at, pan) {
+    if (!at) {
+      const own = context.createStereoPanner();
+      own.pan.value = pan;
+      return own;
+    }
+    const place = context.createPanner();
+    place.panningModel = "equalpower";
+    place.distanceModel = "inverse";
+    place.refDistance = 0.9;
+    place.rolloffFactor = 1.4;
+    place.maxDistance = 30;
+    place.positionX.value = at.x;
+    place.positionY.value = at.y;
+    place.positionZ.value = at.z;
+    return place;
+  }
+
   /**
    * Plays one recording. `at` is a THREE.Vector3 world position for sounds
    * that belong to someone else at the cart; without it the sound is the
@@ -212,21 +232,7 @@ export function createAudio({ base = "/", onState } = {}) {
     const gain = context.createGain();
     source.buffer = buffer;
     source.playbackRate.value = rate;
-    let place;
-    if (at) {
-      place = context.createPanner();
-      place.panningModel = "equalpower";
-      place.distanceModel = "inverse";
-      place.refDistance = 0.9;
-      place.rolloffFactor = 1.4;
-      place.maxDistance = 30;
-      place.positionX.value = at.x;
-      place.positionY.value = at.y;
-      place.positionZ.value = at.z;
-    } else {
-      place = context.createStereoPanner();
-      place.pan.value = pan;
-    }
+    const place = placed(at, pan);
     const start = context.currentTime + delay;
     const duration = Math.min((buffer.duration - from) / rate, seconds);
     const rise = Math.max(0.015, Math.min(fade, duration / 2));
@@ -259,6 +265,21 @@ export function createAudio({ base = "/", onState } = {}) {
   function voice(build, { delay = 0, ...options } = {}) {
     if (!unlocked || muted || disposed || context.state !== "running") return false;
     build(context, master, context.currentTime + Math.max(0, delay), options);
+    return true;
+  }
+
+  /**
+   * 놀이터 놀이: a stinger of audio/stingers.js by name, heard at `at` of the
+   * scene the way a recording is (`play`), or as the listener's own with
+   * none. Made on the spot, so it never waits for a download.
+   */
+  function sting(name, { at = null, volume = 1, delay = 0 } = {}) {
+    if (!unlocked || muted || disposed || context.state !== "running") return false;
+    const place = placed(at, 0);
+    place.connect(master);
+    STINGERS[name](context, place, context.currentTime + 0.02 + Math.max(0, delay), volume);
+    // The longest of them is over well within two seconds: its place in the scene goes with it.
+    setTimeout(() => place.disconnect(), 2400);
     return true;
   }
 
@@ -341,6 +362,7 @@ export function createAudio({ base = "/", onState } = {}) {
     play,
     step,
     chime,
+    sting,
     voice,
     duck,
     get muted() {

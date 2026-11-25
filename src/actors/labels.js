@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SIDES } from "../play/session.js";
 import { BUBBLE, bubbleLines, wrapText } from "../present/speech.js";
 import { TAG_GAP, layTags } from "../present/tags.js";
 
@@ -15,16 +16,26 @@ function roundRect(context, x, y, w, h, r) {
   context.closePath();
 }
 
+/** 놀이터 놀이: how much larger than a passer-by's the tag of a guest in a game is drawn, and how far off it is still read (metres). */
+const PLAYER_TAG = { grow: 1.3, far: 36 };
+/** How far off any other tag is read, in metres. */
+const TAG_FAR = 15;
+
 /**
  * `badge` is a short word in a lit plate at the head of the tag: a guest's
  * number in the line. `aff` is the guest's 소속 ("서울 3반") in a quiet plate
  * after the name, and `mark` a short word in an outlined plate after that:
- * 단골 for a guest the server seats itself. `seal` puts a small red seal (印)
- * after the name: the guest's 고슈인초 is full.
+ * 단골 for a guest the server seats itself. `side` (a row of play/session.js
+ * `SIDES`) is the side of a guest in a game: the plate takes its colour and
+ * the whole tag is drawn larger; `dim` fades the plate, for a guest whose
+ * game is over and who did not win it. `seal` puts a small red seal (印)
+ * after the name: the guest's 고슈인초 is full. `pixel` is how many canvas pixels a CSS pixel is.
  */
-function drawTag(text, dot, scale, badge = null, aff = null, mark = null, seal = false) {
+function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null, dim = false, seal = false) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
+  const plateOf = side ? SIDES[side] : null;
+  const scale = pixel * (plateOf ? PLAYER_TAG.grow : 1);
   const size = 15 * scale;
   const font = `600 ${size}px ${FONT}`;
   const badgeFont = `700 ${13 * scale}px ${FONT}`;
@@ -56,10 +67,12 @@ function drawTag(text, dot, scale, badge = null, aff = null, mark = null, seal =
   context.textBaseline = "middle";
   if (badge) {
     roundRect(context, 4 * scale, 4 * scale, plate, plateHeight, plateHeight / 2);
-    context.fillStyle = "#ffb267";
+    context.fillStyle = plateOf?.colour ?? "#ffb267";
+    context.globalAlpha = dim ? 0.5 : 1;
     context.fill();
+    context.globalAlpha = 1;
     context.font = badgeFont;
-    context.fillStyle = "#2a1206";
+    context.fillStyle = plateOf?.ink ?? "#2a1206";
     context.textAlign = "center";
     context.fillText(badge, 4 * scale + plate / 2, canvas.height / 2 + scale);
     context.textAlign = "left";
@@ -114,7 +127,7 @@ function drawTag(text, dot, scale, badge = null, aff = null, mark = null, seal =
     context.fillText(mark, x + markWidth / 2, canvas.height / 2 + scale);
     context.textAlign = "left";
   }
-  return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
+  return { canvas, cssHeight: canvas.height / pixel, cssWidth: canvas.width / pixel };
 }
 
 const BUBBLE_PAD_X = 14;
@@ -124,6 +137,8 @@ const TONES = {
   owner: { size: 17, weight: 600, paper: "#fff3dc", line: "rgba(150,70,30,0.55)", ink: "#4a2412", stroke: 1.5 },
   // A shout: heavy red letters in a bubble whose edge is all points, `spike` pixels long.
   shout: { size: 20, weight: 800, paper: "#fff1c9", line: "#c9301c", ink: "#a8200d", stroke: 2.5, spike: 8 },
+  // 놀이터 놀이: the "!" over a guest the game has just called out, in the colour of a guest who is found (play/session.js `SIDES.alert`).
+  bang: { size: 38, weight: 900, paper: "#ffd84d", line: "#2b2100", ink: "#2b2100", stroke: 3, spike: 9 },
 };
 
 /** A box whose edge runs in and out in points, `spike` deep, about `step` apart: the outline of a shout. */
@@ -281,14 +296,16 @@ export function createLabels({ overlay, camera, engine }) {
       const item = make(drawTag(text, dot, engine.settings.labelScale, null, aff, mark), anchor, {
         tag: true,
         near: 0.9,
-        far: 15,
+        far: TAG_FAR,
         minScale: 0.85,
         top: 64,
       });
       let badge = null;
+      let side = null;
+      let faded = false;
       let seal = false;
       const redraw = () => {
-        item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, seal);
+        item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side, faded, seal);
         item.texture.dispose();
         item.texture = spriteTexture(item.drawn.canvas);
         item.sprite.material.map = item.texture;
@@ -297,10 +314,17 @@ export function createLabels({ overlay, camera, engine }) {
         setVisible(value) {
           item.visible = value;
         },
-        /** Puts a short word at the head of the tag, or takes it off with null. */
-        setBadge(value) {
-          if (value === badge) return;
+        /**
+         * Puts a short word at the head of the tag, or takes it off with null. With `of`, the side of a guest in a
+         * game, the plate is that side's colour and the tag is drawn larger and read from across the field; `dim`
+         * fades that plate.
+         */
+        setBadge(value, of = null, dim = false) {
+          if (value === badge && of === side && dim === faded) return;
           badge = value;
+          side = of;
+          faded = dim;
+          item.far = side ? PLAYER_TAG.far : TAG_FAR;
           redraw();
         },
         /** 고슈인: puts the red seal of a full 고슈인초 after the name, or takes it off. */
@@ -314,6 +338,9 @@ export function createLabels({ overlay, camera, engine }) {
         },
         get badge() {
           return badge;
+        },
+        get side() {
+          return side;
         },
         /**
          * The tag as it is drawn now, in CSS pixels of the canvas:

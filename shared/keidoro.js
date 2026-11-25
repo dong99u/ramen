@@ -22,7 +22,7 @@
  * moment after their own page has them there.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, itsOf, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
+import { finish, itsOf, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 
 const { jail, gate, ground } = contract.world.park.keidoro;
 
@@ -98,6 +98,9 @@ function cell(room, game) {
   return jailSpot(game.jailed.length);
 }
 
+/** The game ends, and whoever is in the jail is let out of it. */
+const end = (room, game, result) => finish(room, result, game.jailed);
+
 /** The rules of the game, as shared/game.js asks for them. */
 export const keidoro = {
   its: policeOf,
@@ -109,20 +112,13 @@ export const keidoro = {
       const guest = room.guests.get(id);
       if (guest) put(room, guest, jailSpot(n));
     });
-    const stood = [];
-    for (const id of thievesOf(game)) {
-      const guest = room.guests.get(id);
-      const kept = guest ? keepIn(ground, guest, 0) : guest;
-      if (kept === guest) continue;
-      put(room, guest, { ...kept, yaw: guest.yaw });
-      stood.push(id);
-    }
+    const stood = standOn(room, ground, thievesOf(game));
     room.rev += 1;
     return [news(room, "start", null, { its: [...game.its], players: [...game.players], until: game.until, stood })];
   },
 
   tick(room, game) {
-    if (game.phase === "chase") return room.now >= game.endsAt ? finish(room, { winner: "thieves", why: "time" }) : [];
+    if (game.phase === "chase") return room.now >= game.endsAt ? end(room, game, { winner: "thieves", why: "time" }) : [];
     if (room.now < game.until) return [];
     Object.assign(game, { phase: "chase", until: null, endsAt: room.now + ofRoom(room, "roundMs") });
     room.rev += 1;
@@ -133,7 +129,7 @@ export const keidoro = {
   left(room, game, id) {
     game.jailed = game.jailed.filter((other) => other !== id);
     delete game.safe[id];
-    return game.phase === "chase" && freeOf(game).length === 0 ? finish(room, { winner: "police", why: "caught" }) : [];
+    return game.phase === "chase" && freeOf(game).length === 0 ? end(room, game, { winner: "police", why: "caught" }) : [];
   },
 
   /** The police stay where they count, the jailed stay in the jail, and nobody who plays leaves the park's ground. */
@@ -186,7 +182,7 @@ export const keidoroKinds = {
       delete game.safe[target.id];
       const free = freeOf(game).length;
       const told = [news(room, "caught", actor.id, { to: target.id, free })];
-      return free === 0 ? [...told, ...finish(room, { winner: "police", why: "caught" })] : told;
+      return free === 0 ? [...told, ...end(room, game, { winner: "police", why: "caught" })] : told;
     },
   },
   /**

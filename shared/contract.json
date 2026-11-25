@@ -930,7 +930,7 @@
       }
     },
     "park": {
-      "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park`s entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley`s height. `rect` is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge`s inner face, 0.8 m in, which is where the district`s `walk` ends. The way in is the gap in the south hedge between x `gate.minX` and `gate.maxX`, where the alley`s passage ends, with one car stop in its middle. `field` is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. `kankeri` is what 깡통차기 is played on (shared/kankeri.js), drawn in chalk on the field: `circle`, its middle and radius, where the can stands, and `pen`, where the caught wait. `daruma` is what だるまさんが転んだ is played on (shared/daruma.js): `post`, the north lamp, and `stand`, where the 술래 stands at it, `line`, the chalk start line across the field at `z` from `minX` to `maxX`, which the runners start behind (on the side away from the post), and `box`, the chalk box beside the post where the caught wait. `keidoro` is what ケイドロ is played on (shared/keidoro.js), with nothing drawn for it: `jail` is the pen of 깡통차기, `gate`, the middle of the jail`s north side, is where a game is opened, and `ground` is the district`s `walk`, which no player leaves while a game runs. `boxes` are the walk colliders, each an upright box from `minY` to `maxY`: a top at or under 0.53 m (the benches` seats, the mound`s first step, the row of tyres) can be stood on, anything taller is a wall. `large` names the things a guest can walk all the way round, by their colliders. Every spot of `spots` and `hides` clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of `hides` is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.",
+      "note": "The neighbourhood park of park.glb, in world coordinates (metres). tools/blender/park/build.py writes this section, the park`s entry of world.districts and nodes.park from the numbers it builds with, and tools/blender/park/verify.py checks them against the exported models. The ground is flat at the alley`s height. `rect` is the outer face of the hedge that closes it on all four sides; a low fence runs along the hedge`s inner face, 0.8 m in, which is where the district`s `walk` ends. The way in is the gap in the south hedge between x `gate.minX` and `gate.maxX`, where the alley`s passage ends, with one car stop in its middle. `field` is the packed earth kept clear for playground games: no collider reaches into it and nothing hangs over it below 2.5 m. `kankeri` is what 깡통차기 is played on (shared/kankeri.js), drawn in chalk on the field: `circle`, its middle and radius, where the can stands, `pen`, where the caught wait, and `ground`, the district`s `walk`, which no player leaves while a game runs. `daruma` is what だるまさんが転んだ is played on (shared/daruma.js): `post`, the north lamp, and `stand`, where the 술래 stands at it, `line`, the chalk start line across the field at `z` from `minX` to `maxX`, which the runners start behind (on the side away from the post), `box`, the chalk box beside the post where the caught wait, and `ground`, the same walk. `keidoro` is what ケイドロ is played on (shared/keidoro.js), with nothing drawn for it: `jail` is the pen of 깡통차기, `gate`, the middle of the jail`s north side, is where a game is opened, and `ground` is the district`s `walk`, which no player leaves while a game runs. `boxes` are the walk colliders, each an upright box from `minY` to `maxY`: a top at or under 0.53 m (the benches` seats, the mound`s first step, the row of tyres) can be stood on, anything taller is a wall. `large` names the things a guest can walk all the way round, by their colliders. Every spot of `spots` and `hides` clears every collider by the avatar radius (0.27 m) and can be walked to from the spawn; a guest standing at a spot of `hides` is out of sight from the middle of the field. The vending machines are models: nothing is bought from them. The town past the hedge (the houses, the flats, the poles) is drawn only: nobody walks there.",
       "name": "ばんび児童公園",
       "rect": {
         "minX": -6.6,
@@ -960,6 +960,12 @@
           "maxX": 10.1,
           "minZ": 51.4,
           "maxZ": 53.4
+        },
+        "ground": {
+          "minX": -5.8,
+          "maxX": 23.6,
+          "minZ": 35.8,
+          "maxZ": 65.2
         }
       },
       "keidoro": {
@@ -999,6 +1005,12 @@
           "maxX": 12.3,
           "minZ": 55.6,
           "maxZ": 56.9
+        },
+        "ground": {
+          "minX": -5.8,
+          "maxX": 23.6,
+          "minZ": 35.8,
+          "maxZ": 65.2
         }
       },
       "lights": [

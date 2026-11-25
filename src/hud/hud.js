@@ -3,6 +3,7 @@ import { CAMPUSES, CLASSES, readAffiliation } from "../../shared/festival.js";
 import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
+import { SIDES, TONES } from "../play/session.js";
 import { LOG } from "../present/speech.js";
 import { LAMPS, NEW_CART, PICK_CART, cartPill, confirmMove } from "../present/tables.js";
 import { createWheel } from "./wheel.js";
@@ -184,10 +185,14 @@ export function createHud({
 
   const narrow = matchMedia("(max-width: 720px)");
   let toastTimer;
-  /** On a phone the cart sheet lies where a toast would: while it is open the toast goes under it. */
+  /**
+   * On a phone the cart sheet lies where a toast would: while it is open the toast goes under it. So does the band
+   * of a 놀이터 놀이, with the help box under that: the toast goes under them both.
+   */
   function placeToast() {
-    const under = !$("carts").hidden && narrow.matches;
-    $("toast").style.top = under ? `${Math.round($("carts").getBoundingClientRect().bottom + 8)}px` : "";
+    const bottom = (id) => $(id).getBoundingClientRect().bottom;
+    const over = !narrow.matches ? 0 : !$("carts").hidden ? bottom("carts") : !$("playground").hidden ? Math.max(bottom("playground"), bottom("help")) : 0;
+    $("toast").style.top = over ? `${Math.round(over + 8)}px` : "";
   }
   /** `pick` keeps the message up longer and lets the guest select its text. */
   function toast(message, { pick = false } = {}) {
@@ -516,6 +521,8 @@ export function createHud({
     tools = list;
     if (key === toolKey) return;
     toolKey = key;
+    // A phone's game band hangs under this column (style.css), however many buttons it has.
+    game.style.setProperty("--side-n", String(Math.max(1, list.length)));
     $("side").innerHTML = list
       .map(
         (offer) =>
@@ -628,6 +635,32 @@ export function createHud({
     leaveGame();
     focusWorld();
   };
+  /** One chip of the band's roster: the side's dot (for the 술래 and for a winner, the side's word in its colour) and the name; `dim` is one who lost. */
+  function rosterChip({ name, side, badge, me, dim = false }) {
+    const { colour, ink, lead = false, struck = false } = SIDES[side];
+    const chip = document.createElement("li");
+    chip.className = ["chip", lead ? "lead" : "", struck ? "struck" : "", me ? "me" : "", dim ? "dim" : ""].filter(Boolean).join(" ");
+    chip.style.setProperty("--side", colour);
+    chip.style.setProperty("--side-ink", ink);
+    chip.title = badge ? `${name} · ${badge}` : name;
+    const dot = document.createElement(lead ? "b" : "i");
+    if (lead) dot.textContent = badge;
+    const text = document.createElement("span");
+    text.textContent = name;
+    chip.append(dot, text);
+    return chip;
+  }
+  let rosterKey = "";
+  let bandKey = "";
+  /** The band changed what it says: on a phone the help box and the toast make room under it. */
+  function settleBand(model) {
+    const key = model ? JSON.stringify(model, (name, value) => (name === "time" || name === "dark" ? undefined : value)) + narrow.matches : "";
+    if (key === bandKey) return;
+    bandKey = key;
+    if (model && narrow.matches) game.style.setProperty("--band-b", `${Math.round($("playground").getBoundingClientRect().bottom)}px`);
+    else game.style.removeProperty("--band-b");
+    if ($("toast").classList.contains("show")) placeToast();
+  }
   $("ask-yes").onclick = () => askN !== null && onAnswer(askN, true);
   $("ask-no").onclick = () => askN !== null && onAnswer(askN, false);
 
@@ -882,6 +915,20 @@ export function createHud({
   }
   $("sheet-close").onclick = () => closeSheet();
 
+  /** The seconds of a countdown over the middle of the scene, or null for none. */
+  function setCount(text) {
+    const count = $("count");
+    count.textContent = text ?? "";
+    count.classList.remove("tick");
+    if (text) {
+      void count.offsetWidth;
+      count.classList.add("tick");
+    }
+  }
+  /** 놀이터 놀이: the second of a gathering's countdown that is up, and the timer that takes a moment's card down. */
+  let bandCount = null;
+  let momentTimer;
+
   return {
     look,
     /** 소속 as the start card has it: { campus, cls } or null. */
@@ -920,25 +967,52 @@ export function createHud({
     setShooting(on) {
       game.classList.toggle("shooting", on);
     },
-    /** The seconds of a countdown over the middle of the scene, or null for none. */
-    setCount(text) {
-      const count = $("count");
-      count.textContent = text ?? "";
-      count.classList.remove("tick");
-      if (text) {
-        void count.offsetWidth;
-        count.classList.add("tick");
-      }
+    setCount,
+    /**
+     * 놀이터 놀이: the card of a moment (play/session.js `moment`), { tone, title, sub }: the big word of what just
+     * happened over the middle of the scene, in the colour and for the seconds of its tone (`TONES`); the card of
+     * a result is larger and stays longer. It takes no press and is read by nobody's screen reader: the sentence
+     * of the same event is announced.
+     */
+    moment({ tone, title, sub }) {
+      const { side, seconds, big = false, result = false } = TONES[tone];
+      const card = $("moment");
+      $("moment-title").textContent = title;
+      $("moment-sub").textContent = sub;
+      card.dataset.tone = tone;
+      card.classList.toggle("big", big);
+      card.classList.toggle("result", result);
+      card.style.setProperty("--moment-colour", SIDES[side].colour);
+      card.style.setProperty("--moment-ink", SIDES[side].ink);
+      card.style.setProperty("--moment-seconds", `${seconds}s`);
+      // What was being said over the scene makes way: the card is the news now.
+      if (!$("toast").classList.contains("pick")) $("toast").classList.remove("show");
+      card.hidden = false;
+      card.classList.remove("on");
+      void card.offsetWidth;
+      card.classList.add("on");
+      clearTimeout(momentTimer);
+      momentTimer = setTimeout(() => (card.hidden = true), seconds * 1000);
     },
     /**
-     * 놀이터 놀이: the banner of the game that is on, { title, detail, time,
-     * dark, leave, result }, or null for none. `dark` { count, line, words } shuts
+     * 놀이터 놀이: the band of the game that is on (play/session.js `band`), { size, title, detail, step, hint, time,
+     * last, dark, leave, roster, result }, or null for none. `last` is the last seconds of a round: the time beats
+     * in the alarm colour. `size` is how much of it there is: "full" for a guest who
+     * plays, "watch" for one who stands by, "chip" for one elsewhere in the room. `step` is the one thing to do
+     * next and `hint` how; `roster` [{ name, side, badge, me, dim }] is a chip a player. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
+     * `count` is a second of the last of a gathering, big over the middle of the scene (`setCount`).
      */
     setGame(model) {
+      const count = model?.count ?? null;
+      if (count !== bandCount) setCount((bandCount = count));
       $("playground").hidden = !model;
       $("dark").hidden = !model?.dark;
-      if (!model) return;
+      // What the rest of the screen does about it (style.css): the prompt's keys grow beside a band, and a phone's help box is put away while its guest plays and while a result is up.
+      if ((game.dataset.band ?? "") !== (model?.size ?? "")) game.dataset.band = model?.size ?? "";
+      game.classList.toggle("playing", Boolean(model?.leave || model?.result));
+      if (!model) return settleBand(null);
+      $("playground").dataset.size = model.size;
       // Behind shut eyes the count is the whole screen: the banner would say it twice, and keeps only its 나가기.
       $("playground").classList.toggle("blind", Boolean(model.dark));
       // Words behind shut eyes (a chant) are set smaller than a count.
@@ -946,8 +1020,23 @@ export function createHud({
       $("playground-leave").hidden = !model.leave;
       leaveAsks = model.leave === "ask";
       $("playground").classList.toggle("result", Boolean(model.result));
-      const texts = { "playground-title": model.title, "playground-detail": model.detail, "playground-time": model.time ?? "", "dark-count": model.dark?.count ?? "", "dark-line": model.dark?.line ?? "" };
+      $("playground").classList.toggle("last", Boolean(model.last));
+      const texts = {
+        "playground-title": model.title,
+        "playground-detail": model.detail,
+        "playground-step": model.step ?? "",
+        "playground-hint": model.hint ?? "",
+        "playground-time": model.time ?? "",
+        "dark-count": model.dark?.count ?? "",
+        "dark-line": model.dark?.line ?? "",
+      };
       for (const [id, text] of Object.entries(texts)) if ($(id).textContent !== text) $(id).textContent = text;
+      const roster = JSON.stringify(model.roster);
+      if (roster !== rosterKey) {
+        rosterKey = roster;
+        $("playground-roster").replaceChildren(...model.roster.map(rosterChip));
+      }
+      settleBand(model);
     },
     /** One white blink of the whole screen. A guest who asked for less motion gets none. */
     flash() {

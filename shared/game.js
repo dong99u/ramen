@@ -35,7 +35,8 @@
  * }
  *
  * What the games do alike is here too: putting a guest somewhere (`put`),
- * keeping one inside a chalk box (`keepIn`), the places of a box the caught
+ * keeping one inside a chalk box or on the game's ground (`keepIn`), standing
+ * the players on that ground as it begins (`standOn`), the places of a box the caught
  * stand at (`spotIn`), a value the room's rules may change (`ruleOf`), and
  * the key that opens, joins and starts a gathering (`opening`).
  */
@@ -88,12 +89,15 @@ export function callOff(room, why) {
   return told;
 }
 
-/** The game is over with `result` { winner, why }, and stays to be read for a while. */
-export function finish(room, result) {
+/**
+ * The game is over with `result` { winner, why }, and stays to be read for a while. `out` are the guests the game
+ * had in its box when it ended (the caught, the jailed): nothing holds them now, and every page is told who they were.
+ */
+export function finish(room, result, out = []) {
   const game = room.game;
   Object.assign(game, { phase: "over", result, until: room.now + (room.rules.gameOverMs ?? GAME.overMs) });
   touch(room);
-  return [news(room, "over", game.it, { ...result, it: game.it, ...(game.its ? { its: [...game.its] } : null), players: [...game.players] })];
+  return [news(room, "over", game.it, { ...result, it: game.it, ...(game.its ? { its: [...game.its] } : null), players: [...game.players], out: [...out] })];
 }
 
 /** `count` of the players, picked by `turn`; one player at least is left over. */
@@ -175,6 +179,23 @@ export function keepIn(box, spot, margin = 0.15) {
   const inside = (value, low, high) => Math.min(high, Math.max(low, value));
   const kept = { x: inside(spot.x, box.minX + margin, box.maxX - margin), z: inside(spot.z, box.minZ + margin, box.maxZ - margin) };
   return kept.x === spot.x && kept.z === spot.z ? spot : kept;
+}
+
+/**
+ * Whoever of the guests `ids` stands off `ground` { minX, maxX, minZ, maxZ } is stood back on it, at the nearest
+ * place of it and turned as they were: a game that keeps its players on its ground begins with all of them there.
+ * Answers the ids of those it moved (the `stood` of a game's `start`), so their own pages stand them there too.
+ */
+export function standOn(room, ground, ids) {
+  const stood = [];
+  for (const id of ids) {
+    const guest = room.guests.get(id);
+    const kept = guest ? keepIn(ground, guest, 0) : guest;
+    if (kept === guest) continue;
+    put(room, guest, { ...kept, yaw: guest.yaw });
+    stood.push(id);
+  }
+  return stood;
 }
 
 /** Where the `n`th guest a game stands in `box` goes: rows of `columns` across it, the first `front` metres in, facing `yaw`. */

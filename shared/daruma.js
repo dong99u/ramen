@@ -25,9 +25,9 @@
  * and when (`posedAt`), and the jumps of the play table.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
+import { finish, keepIn, news, opening, put, ruleOf, spotIn, standOn } from "./game.js";
 
-const { post, stand, line, box } = contract.world.park.daruma;
+const { post, stand, line, box, ground } = contract.world.park.daruma;
 /**
  * Which way the 술래 faces while they chant and while they look. The post is
  * north of the line (+z) and they stand beside it: chanting, their back is
@@ -40,6 +40,8 @@ export const DARUMA = Object.freeze({
   post: Object.freeze({ ...post }),
   line: Object.freeze({ ...line }),
   box: Object.freeze({ ...box }),
+  /** The ground the game is played on, which no player leaves while it runs: the whole park inside its fence. */
+  ground: Object.freeze({ ...ground }),
   /** Where the 술래 stands: beside the post, their back to the field. */
   stand: Object.freeze({ ...stand, yaw: FACING.post }),
   facing: FACING,
@@ -118,6 +120,8 @@ export const boxSpot = (n) => spotIn(box, n, { columns: 5, rows: 2, front: 0.35,
 
 const runners = (game) => game.players.filter((id) => id !== game.it);
 const free = (game) => runners(game).filter((id) => !game.caught.includes(id));
+/** The game ends, and whoever waits in the box is let out of it. */
+const end = (room, game, result) => finish(room, result, game.caught);
 
 /** The 술래 turns to the post and the chant begins; the first one starts the round's time. */
 function chant(room, game) {
@@ -167,7 +171,7 @@ function seen(room, game, id, how) {
   delete game.marks[id];
   room.rev += 1;
   const told = [news(room, "moved", id, { how })];
-  return free(game).length === 0 ? [...told, ...finish(room, { winner: "it", why: "caught" })] : told;
+  return free(game).length === 0 ? [...told, ...end(room, game, { winner: "it", why: "caught" })] : told;
 }
 
 /**
@@ -197,12 +201,14 @@ export const daruma = {
     Object.assign(game, { phase: "ready", until: room.now + ofRoom(room, "readyMs"), endsAt: null, caught: [] });
     const it = room.guests.get(game.it);
     if (it) put(room, it, { ...DARUMA.stand, yaw: FACING.field });
+    // A runner who had walked off the park's ground is stood back on it.
+    const stood = standOn(room, ground, runners(game));
     room.rev += 1;
-    return [news(room, "start", game.it, { it: game.it, players: [...game.players], until: game.until })];
+    return [news(room, "start", game.it, { it: game.it, players: [...game.players], until: game.until, stood })];
   },
 
   tick(room, game) {
-    if (game.endsAt !== null && room.now >= game.endsAt) return finish(room, { winner: "it", why: "time" });
+    if (game.endsAt !== null && room.now >= game.endsAt) return end(room, game, { winner: "it", why: "time" });
     if (game.phase === "ready") {
       if (room.now < game.until) return [];
       // Whoever is still in front of the line is stood on it.
@@ -224,14 +230,15 @@ export const daruma = {
   left(room, game, id) {
     game.caught = game.caught.filter((other) => other !== id);
     if (game.marks) delete game.marks[id];
-    return game.phase !== "ready" && free(game).length === 0 ? finish(room, { winner: "it", why: "caught" }) : [];
+    return game.phase !== "ready" && free(game).length === 0 ? end(room, game, { winner: "it", why: "caught" }) : [];
   },
 
-  /** The 술래's feet stay at the post from the start to the end, and the caught stay in the box. */
+  /** The 술래's feet stay at the post from the start to the end, the caught stay in the box, and no runner leaves the park's ground. */
   hold(game, guest, spot) {
     const role = roleIn(game, guest.id);
+    if (!role) return spot;
     if (role === "it") return { x: guest.x, z: guest.z };
-    return role === "caught" ? keepIn(box, spot) : spot;
+    return role === "caught" ? keepIn(box, spot) : keepIn(ground, spot, 0);
   },
 
   /** The can of 깡통차기 is not this game's: kicked about, it goes home as it always does. */
@@ -287,6 +294,6 @@ export const darumaKinds = {
       if (role !== "runner") return role === "caught" ? "caught" : "notRunner";
       return game.phase === "chant" ? null : "looking";
     },
-    apply: (room, actor) => finish(room, { winner: "runners", why: "touch", by: actor.id }),
+    apply: (room, actor) => end(room, room.game, { winner: "runners", why: "touch", by: actor.id }),
   },
 };

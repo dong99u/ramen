@@ -339,6 +339,7 @@ test("끝: 도둑이 모두 한꺼번에 감옥에 있으면 경찰이 이기고
   const timeUp = q.wait(1);
   assert.deepEqual(whats(timeUp), [["over", null, "time"]]);
   assert.deepEqual([timeUp[0].winner, q.game.result], ["thieves", { winner: "thieves", why: "time" }], "한 명이라도 남아 있으면 도둑의 승리");
+  assert.deepEqual(timeUp[0].out, [round.thieves[0]], "감옥에 있던 도둑이 누구였는지도 간다: 화면이 그들을 풀어 준다");
 });
 
 test("울타리: 판이 벌어진 동안 낀 손님은 공원 밖 골목으로 걸어 나가지 못하고, 구경하는 손님은 드나들며, 모으는 사이 밖으로 나가 있던 도둑은 공원 안에 세워진다", () => {
