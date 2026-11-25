@@ -8,6 +8,7 @@ import { interactables } from "../play/focus.js";
 import { helpOffers, places } from "../play/index.js";
 import { banner, chantOf, heldBy, hidesFrom, inPen, markOf, newsOf, placedBy, postOf, turnOf } from "../play/playground.js";
 import { nextStep } from "../play/daruma.js";
+import { EFFECTS, TONES } from "../play/session.js";
 import { playRefusal } from "../play/words.js";
 
 const { stand, line, box } = DARUMA;
@@ -174,16 +175,52 @@ test("일어난 일: 움직인 손님은 낀 모두가 읽고, 선에 세워진 
   assert.equal(placedBy({ game: "daruma", ...first }, "a", { x: stand.x, z: line.z + 3 }), null);
   assert.equal(placedBy({ game: "kankeri", what: "start", id: "it" }, "a", { x: 0, z: 0 }), null);
   const moved = { what: "moved", id: "a", how: "step" };
-  assert.deepEqual(newsOf({ kind: "game", game: "daruma", ...moved }, { myId: "b", names, game: look() }), { line: "하루 님이 움직였어요!", toast: true, shout: { id: "it", text: "하루 움직였다!" } });
+  const seen = (event, myId) => {
+    const { line, shout } = newsOf({ kind: "game", game: "daruma", ...event }, { myId, names, game: look() });
+    return { line, shout };
+  };
+  assert.deepEqual(seen(moved, "b"), { line: "하루 님이 움직였어요!", shout: { id: "it", text: "하루 움직였다!" } });
   assert.deepEqual([says(moved, "a"), says({ ...moved, how: "jump" }, "a"), says(moved, "it")], ["움직였어요! 기둥 옆에서 기다려요.", "뛰었어요! 기둥 옆에서 기다려요.", "하루 님이 움직였어요!"]);
-  assert.deepEqual(newsOf({ kind: "game", game: "daruma", ...moved }, { myId: "w", names, game: look() }), { line: null, toast: false, shout: { id: "it", text: "하루 움직였다!" } }, "구경하는 손님은 술래가 외치는 것만 본다");
+  assert.deepEqual(seen(moved, "w"), { line: null, shout: { id: "it", text: "하루 움직였다!" } }, "구경하는 손님은 술래가 외치는 것만 본다");
   const cut = { what: "over", id: "it", it: "it", winner: "runners", why: "touch", by: "a", players: ["it", "a", "b"] };
-  assert.deepEqual(newsOf({ kind: "game", game: "daruma", ...cut }, { myId: "a", names }), { line: "끊었다! 달린 쪽의 승리!", toast: true, shout: { id: "a", text: "끊었다!" } });
+  assert.deepEqual(seen(cut, "a"), { line: "끊었다! 달린 쪽의 승리!", shout: { id: "a", text: "끊었다!" } });
   assert.equal(says(cut, "w"), "다루마상가 코론다 · 하루 님이 끊었어요. 달린 쪽의 승리!");
   assert.deepEqual([says({ ...cut, winner: "it", why: "caught", by: undefined }, "it"), says({ ...cut, winner: "it", why: "time", by: undefined }, "a")], ["모두 잡았어요. 술래의 승리!", "다루마상가 코론다 · 시간이 다 됐어요. 술래 동규 님의 승리!"]);
   assert.equal(says({ what: "off", id: null, why: "it", players: ["a", "b"], begun: true }, "a"), "술래가 떠나서 이번 판은 없던 일로 해요.");
   assert.equal(says({ what: "rush", id: "it" }, "a"), null);
   assert.equal(says({ what: "look", id: "it" }, "a"), null);
+});
+
+test("일어난 일의 카드와 무대: 시작, 첫 외침, 움직였다, 끊었다가 화면 한가운데의 큰 말로 읽히고, 움직인 손님은 칸으로 들려 간다", () => {
+  const told = (event, myId, how) => newsOf({ kind: "game", game: "daruma", t: NOW, ...event }, { myId, names, game: look(), where: myId === "w" ? "near" : "play", ...how });
+  const card = (event, myId, how) => {
+    const moment = told(event, myId, how)?.moment ?? null;
+    return moment && [moment.tone, moment.title, moment.sub];
+  };
+  const start = { what: "start", id: "it", it: "it", players: ["it", "a", "b"] };
+  assert.deepEqual(["it", "a", "w"].map((id) => card(start, id)), [["start", "내가 술래!", "기둥 앞에서 기다려요"], ["start", "술래는 동규!", "출발선 뒤로!"], ["start", "다루마상 시작!", "술래는 동규"]]);
+  assert.equal(card(start, "w", { where: "far" }), null);
+  const first = { what: "chant", id: "it", again: false, lined: ["b"] };
+  assert.deepEqual(["it", "a", "b"].map((id) => card(first, id)), [["go", "외친다!", "다 외치면 돌아봐요"], ["go", "출발!", "술래가 외치는 동안만 움직여요"], ["go", "출발!", "출발선에 섰어요 · 외치는 동안만 움직여요"]]);
+  const moved = { what: "moved", id: "a", how: "step" };
+  assert.deepEqual(["a", "b", "it", "w"].map((id) => card(moved, id)), [["caught", "움직였다!", "기둥 옆에서 기다려요"], ["caught", "하루 움직였다!", "술래가 볼 때는 멈춰요"], ["got", "하루 움직였다!", "기둥 옆에 세웠어요"], null]);
+  const cut = { what: "over", id: "it", it: "it", winner: "runners", why: "touch", by: "a", players: ["it", "a", "b"] };
+  assert.deepEqual(["a", "b", "it", "w"].map((id) => card(cut, id)), [["win", "끊었다!", "달린 쪽의 승리"], ["win", "하루 끊었다!", "달린 쪽의 승리"], ["lose", "끊겼다…", "하루 님이 기둥에 닿았어요"], ["win", "달린 쪽의 승리!", "다루마상가 코론다"]]);
+  const won = { ...cut, winner: "it", why: "time", by: undefined };
+  assert.deepEqual([card(won, "it"), card(won, "a"), card({ ...won, why: "caught" }, "a"), card(won, "w")], [["win", "이겼다!", "시간이 다 됐어요"], ["lose", "졌다…", "시간이 다 됐어요"], ["lose", "졌다…", "모두 잡혔어요"], ["win", "술래의 승리!", "다루마상가 코론다"]]);
+  // Every one of these gives every player a card in a known tone, and takes its sentence off the toast.
+  for (const event of [start, first, moved, cut, won])
+    for (const id of ["it", "a", "b"]) {
+      const news = told(event, id);
+      assert.deepEqual([news.moment.sound, news.toast], [TONES[news.moment.tone].sound, false], `${event.what} ${id}`);
+    }
+  // The chant itself (said again, the look, the rush) is on the band and over the 술래's head: no card.
+  for (const event of [{ ...first, again: true }, { what: "look", id: "it" }, { what: "rush", id: "it" }]) assert.deepEqual(["it", "a"].map((id) => told(event, id)?.moment ?? null), [null, null], event.what);
+  const stage = (event) => told(event, "w")?.stage ?? [];
+  assert.deepEqual(stage(moved), [{ fx: "bang", ids: ["a"] }, { fx: "whisk", ids: ["a"], side: "out" }], "움직인 손님 위의 느낌표, 그리고 칸으로");
+  assert.deepEqual(stage(cut), [{ fx: "burst", at: { x: stand.x, z: stand.z }, side: "run" }, { fx: "hop", ids: ["a"] }], "기둥에서 터지고, 끊은 손님이 뛴다");
+  assert.deepEqual([stage(won), stage(start), stage(first)], [[], [], []]);
+  for (const effect of [...stage(moved), ...stage(cut)]) assert.ok(EFFECTS.includes(effect.fx), effect.fx);
 });
 
 test("분석: 한 판의 시작과 끝을 낀 손님이 달린 쪽인지 술래인지와 함께 센다", () => {

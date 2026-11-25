@@ -1,13 +1,13 @@
 // 깡통차기 (shared/kankeri.js) on the page: the key over the can, 찾았다 over a
 // hider the 술래 can see, and what a guest reads of a game that is on: the mark
 // they wear (on the name tag and round their feet), the band with the next
-// thing to do, its count and its roster, and the sentence of each thing that
-// happens. Nothing here keeps state.
+// thing to do, its count and its roster, and of each thing that happens the
+// sentence, the moment and the stage. Nothing here keeps state.
 import { running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
-import { KINDS } from "../../shared/loose.js";
+import { KICK_CAN, KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, opener, rosterOf, secondsTo, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
 import { named } from "./words.js";
 
 const { circle, pen } = KANKERI;
@@ -222,16 +222,12 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
 }
 
 /**
- * What a guest reads and sees of one thing that happened in a game (a
- * `game` event of the room): { line, toast, shout } or null. `line` goes to
- * the live region, and over the scene as well when `toast`; `shout`
- * { id, text } is a bubble over that guest's head, there for anyone who
- * looks. `game` is the session as the snapshot has it. The gathering, the
- * start and the result are told to every guest of the room; what happens in
- * between is told to those who play, and a guest who does not reads nothing.
+ * The sentence of one thing that happened in a game, { line, toast, shout }
+ * or null (play/session.js `tellers`). The gathering, the start and the
+ * result are told to every guest of the room; what happens in between is
+ * told to those who play, and a guest who does not reads nothing.
  */
-export function newsOf(event, how) {
-  if (event.game !== "kankeri") return null;
+function sentenceOf(event, how) {
   const gathered = gatheringNews(event, how, WORDS);
   if (gathered !== undefined) return gathered;
   const { myId, names } = how;
@@ -277,3 +273,73 @@ export function newsOf(event, how) {
       return null;
   }
 }
+
+/**
+ * The moments of the game (play/session.js `momentOf`): a row an event, a
+ * cell the reader's part in it. `who` is the guest the event is about and
+ * `them` those it was done to, by their names; `seeker` whether the reader is 술래.
+ */
+const MOMENTS = {
+  start: {
+    doer: ["start", "내가 술래!", "눈을 감고 열을 세요"],
+    player: ({ who }) => ["start", `술래는 ${who}!`, "숨으세요!"],
+    watcher: ({ who }) => ["start", "깡통차기 시작!", `술래는 ${who}`],
+  },
+  hunt: {
+    doer: ({ event }) => ["go", event.again ? "다시 간다!" : "찾으러 간다!", "숨은 친구를 찾아요"],
+    player: ["go", "술래가 온다!", "들키지 않게 숨어요"],
+  },
+  found: {
+    doer: ({ them }) => ["alarm", `${them} 찾았다!`, "먼저 깡통을 밟으세요"],
+    target: ["alarm", "들켰다! 깡통으로!", "술래보다 먼저 차면 살아요"],
+    player: ({ them }) => ["alarm", `${them} 들켰다!`, "지금 깡통을 차면 살릴 수 있어요"],
+  },
+  caught: {
+    doer: ({ them }) => ["got", "잡았다!", `${them} · 깡통 밟았다`],
+    target: ["caught", "잡혔다!", "친구가 깡통을 차 주면 풀려나요"],
+    player: ({ them }) => ["caught", `${them} 잡혔다!`, "깡통을 차면 풀려나요"],
+  },
+  kicked: {
+    doer: ({ event }) => ["freed", "깡!", event.freed.length ? "모두 풀려났어요" : "술래가 다시 세요"],
+    target: ({ who }) => ["freed", "풀려났다!", `${who} 님이 깡통을 찼어요 · 달아나요!`],
+    player: ({ seeker, who }) => (seeker ? ["alarm", "깡통이 차였다!", "원에서 다섯을 다시 세요"] : ["freed", "깡!", `${who} 님이 깡통을 찼어요`]),
+  },
+  over: {
+    player: ({ seeker, event }) =>
+      (event.winner === "it") === seeker ? ["win", "이겼다!", seeker ? "모두 잡았어요" : "끝까지 버텼어요"] : ["lose", "졌다…", seeker ? "끝까지 다 잡지 못했어요" : "모두 잡혔어요"],
+    watcher: ({ event }) => ["win", event.winner === "it" ? "술래의 승리!" : "숨은 쪽의 승리!", "깡통차기"],
+  },
+};
+
+/** Who did an event and to whom, with their names (play/session.js `momentOf`): nobody does a result. */
+function castOf(event, { names }) {
+  const name = (id) => names.get(id) ?? "손님";
+  const targets = event.to ? [event.to] : (event.caught ?? event.freed ?? []);
+  return { ...(event.what === "over" ? { doers: [] } : null), targets, words: { event, who: event.id ? name(event.id) : null, them: targets.map(name).join(", ") } };
+}
+
+const CAN = { x: circle.x, z: circle.z };
+const PEN = { x: (pen.minX + pen.maxX) / 2, z: (pen.minZ + pen.maxZ) / 2 };
+/**
+ * The stages of the game (play/session.js `stageOf`): a "!" over the guest
+ * the 술래 calls out, the stamp on the can that whisks the caught into the
+ * pen, and the kick that bursts the can out of its circle and the pen open.
+ */
+const STAGES = {
+  found: ({ id, to }) => [{ fx: "bang", ids: [to] }, { fx: "pulse", ids: [id, to] }],
+  caught: ({ id, caught }) => [{ fx: "stomp", id, at: CAN, thing: KICK_CAN }, { fx: "whisk", ids: caught, side: "out" }],
+  kicked: ({ freed }) => [{ fx: "burst", at: CAN, side: "alert" }, ...(freed.length ? [{ fx: "burst", at: PEN, side: "run" }, { fx: "hop", ids: freed }] : [])],
+};
+
+/**
+ * What a guest reads and sees of one thing that happened in a game (a
+ * `game` event of the room), as play/session.js `news` lays it out:
+ * { line, toast, shout, moment, stage } or null. `line` goes to the live
+ * region, and over the scene as well when `toast`; `shout` { id, text } is a
+ * bubble over that guest's head, there for anyone who looks; `moment`
+ * { tone, title, sub, sound } is the card over the middle of the screen, for
+ * a guest who plays and, of the start and the result, one who stands by
+ * (`how.where`); `stage` is what the world does, the same on every page.
+ * `how.game` is the session as the snapshot has it.
+ */
+export const newsOf = (event, how) => (event.game === "kankeri" ? news(sentenceOf(event, how), momentOf(MOMENTS, event, how, castOf(event, how)), stageOf(STAGES, event)) : null);

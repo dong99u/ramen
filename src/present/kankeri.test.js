@@ -8,7 +8,7 @@ import { interactables } from "../play/focus.js";
 import { helpOffers, offers, places } from "../play/index.js";
 import { banner, gameBadge, heldBy, hidesFrom, inPen, markOf, newsOf, nextStep } from "../play/kankeri.js";
 import { whereOf } from "../play/playground.js";
-import { SIDES } from "../play/session.js";
+import { EFFECTS, SIDES, TONES } from "../play/session.js";
 import { playRefusal } from "../play/words.js";
 import { announce } from "./tables.js";
 
@@ -171,7 +171,8 @@ test("일어난 일의 문장: 같은 일이 한 손님, 당한 손님, 지켜�
   assert.deepEqual(["it", "a", "w"].map((id) => says(start, id)), ["술래가 됐어요! 눈을 감고 열을 세요.", "동규 님이 술래예요. 숨으세요!", "깡통차기가 시작됐어요. 술래는 동규 님."]);
   const found = { what: "found", id: "it", to: "a" };
   assert.deepEqual(["it", "a", "b"].map((id) => says(found, id)), ["하루 님 찾았다! 먼저 깡통을 밟으세요.", "들켰어요! 술래보다 먼저 깡통을 차면 살아요.", "술래가 하루 님을 찾았어요."]);
-  assert.deepEqual(newsOf({ kind: "game", game: "kankeri", ...found }, { myId: "w", names, game: hunt() }), { line: null, toast: false, shout: { id: "it", text: "하루 찾았다!" } }, "구경하는 손님은 술래가 외치는 것만 본다");
+  const watched = newsOf({ kind: "game", game: "kankeri", ...found }, { myId: "w", names, game: hunt(), where: "near" });
+  assert.deepEqual([watched.line, watched.toast, watched.shout, watched.moment], [null, false, { id: "it", text: "하루 찾았다!" }, null], "구경하는 손님은 술래가 외치는 것만 본다");
   assert.equal(says({ what: "join", id: "b", count: 3 }, "w"), null, "누가 꼈는지는 낀 손님끼리만 읽는다");
   const caught = { what: "caught", id: "it", caught: ["a"] };
   assert.deepEqual(["it", "a", "b"].map((id) => says(caught, id)), ["하루 님을 잡았어요.", "잡혔어요. 친구가 깡통을 차 주면 풀려나요.", "하루 님이 잡혔어요."]);
@@ -186,6 +187,65 @@ test("일어난 일의 문장: 같은 일이 한 손님, 당한 손님, 지켜�
   assert.equal(newsOf({ kind: "game", game: "daruma", what: "start" }, { myId: "a", names }), null, "모르는 놀이의 일은 말하지 않는다");
   // The page's general reader of room events has nothing to say of a game event, as a page of the build before has not.
   assert.equal(announce({ kind: "game", game: "kankeri", ...start }, { myId: "a", names }), null);
+});
+
+test("일어난 일의 카드: 낀 손님이 받는 일마다 화면 한가운데의 큰 말이 있고, 한 손님과 당한 손님과 지켜본 손님이 다르게 읽는다", () => {
+  const told = (event, myId, how) => newsOf({ kind: "game", game: "kankeri", t: NOW, ...event }, { myId, names, game: hunt(), where: myId === "w" ? "near" : "play", ...how });
+  const card = (event, myId, how) => {
+    const moment = told(event, myId, how)?.moment ?? null;
+    return moment && [moment.tone, moment.title, moment.sub];
+  };
+  const start = { what: "start", id: "it", it: "it", players: ["it", "a", "b"] };
+  assert.deepEqual(["it", "a", "w"].map((id) => card(start, id)), [["start", "내가 술래!", "눈을 감고 열을 세요"], ["start", "술래는 동규!", "숨으세요!"], ["start", "깡통차기 시작!", "술래는 동규"]]);
+  assert.equal(card(start, "w", { where: "far" }), null, "공원 밖의 손님에게는 카드가 없다");
+  assert.equal(told(start, "w", { where: "far" }).toast, true, "카드가 없는 손님은 알림으로 읽는다");
+  const go = { what: "hunt", id: "it", again: false };
+  assert.deepEqual([card(go, "it"), card({ ...go, again: true }, "it"), card(go, "a")], [["go", "찾으러 간다!", "숨은 친구를 찾아요"], ["go", "다시 간다!", "숨은 친구를 찾아요"], ["go", "술래가 온다!", "들키지 않게 숨어요"]]);
+  const found = { what: "found", id: "it", to: "a" };
+  assert.deepEqual(["it", "a", "b"].map((id) => card(found, id)), [["alarm", "하루 찾았다!", "먼저 깡통을 밟으세요"], ["alarm", "들켰다! 깡통으로!", "술래보다 먼저 차면 살아요"], ["alarm", "하루 들켰다!", "지금 깡통을 차면 살릴 수 있어요"]]);
+  const caught = { what: "caught", id: "it", caught: ["a"] };
+  assert.deepEqual(["it", "a", "b"].map((id) => card(caught, id)), [["got", "잡았다!", "하루 · 깡통 밟았다"], ["caught", "잡혔다!", "친구가 깡통을 차 주면 풀려나요"], ["caught", "하루 잡혔다!", "깡통을 차면 풀려나요"]]);
+  const kicked = { what: "kicked", id: "b", freed: ["a"] };
+  assert.deepEqual(["b", "a", "it"].map((id) => card(kicked, id)), [["freed", "깡!", "모두 풀려났어요"], ["freed", "풀려났다!", "민지 님이 깡통을 찼어요 · 달아나요!"], ["alarm", "깡통이 차였다!", "원에서 다섯을 다시 세요"]]);
+  assert.deepEqual([card({ ...kicked, freed: [] }, "b"), card({ ...kicked, freed: [] }, "a")], [["freed", "깡!", "술래가 다시 세요"], ["freed", "깡!", "민지 님이 깡통을 찼어요"]]);
+  const over = { what: "over", id: "it", it: "it", winner: "it", why: "caught", players: ["it", "a", "b"] };
+  const held = { ...over, winner: "hiders", why: "time" };
+  assert.deepEqual([card(over, "it"), card(over, "a"), card(over, "w")], [["win", "이겼다!", "모두 잡았어요"], ["lose", "졌다…", "모두 잡혔어요"], ["win", "술래의 승리!", "깡통차기"]]);
+  assert.deepEqual([card(held, "it"), card(held, "a"), card(held, "w")], [["lose", "졌다…", "끝까지 다 잡지 못했어요"], ["win", "이겼다!", "끝까지 버텼어요"], ["win", "숨은 쪽의 승리!", "깡통차기"]]);
+  // Every event of a game that runs gives every player a card in a known tone with that tone's sound, and its sentence is read out and not shown as well.
+  for (const event of [start, go, { ...go, again: true }, found, caught, kicked, { ...kicked, freed: [] }, over, held])
+    for (const id of ["it", "a", "b"]) {
+      const news = told(event, id);
+      assert.deepEqual([news.moment.sound, news.toast, typeof news.line], [TONES[news.moment.tone].sound, false, "string"], `${event.what} ${id}`);
+    }
+  // Between the start and the result a guest who stands by has no card, and the gathering has none for anybody: it is still a toast.
+  for (const event of [go, found, caught, kicked]) assert.equal(card(event, "w"), null, event.what);
+  const join = told({ what: "join", id: "a", count: 2 }, "a");
+  assert.deepEqual([join.moment, join.toast, join.stage], [null, true, []]);
+});
+
+test("일어난 일의 무대: 들킨 손님 위의 느낌표, 깡통을 밟는 술래와 우리로 들려 가는 손님, 차인 깡통과 터지는 우리가 모든 화면에서 같다", () => {
+  const stage = (event, myId = "w") => newsOf({ kind: "game", game: "kankeri", t: NOW, ...event }, { myId, names, game: hunt() })?.stage ?? [];
+  assert.deepEqual(stage({ what: "found", id: "it", to: "a" }), [{ fx: "bang", ids: ["a"] }, { fx: "pulse", ids: ["it", "a"] }]);
+  const caught = { what: "caught", id: "it", caught: ["a", "b"] };
+  assert.deepEqual(stage(caught), [{ fx: "stomp", id: "it", at: { x: circle.x, z: circle.z }, thing: "kick_can" }, { fx: "whisk", ids: ["a", "b"], side: "out" }], "밟은 술래와 잡힌 손님 모두");
+  assert.deepEqual(stage(caught, "a"), stage(caught), "낀 손님의 화면도 구경하는 손님의 화면도 같은 무대를 본다");
+  const freed = stage({ what: "kicked", id: "b", freed: ["a"] });
+  assert.deepEqual(freed.map((effect) => effect.fx), ["burst", "burst", "hop"]);
+  assert.deepEqual([freed[0].at, freed[2].ids], [{ x: circle.x, z: circle.z }, ["a"]], "깡통이 있던 원에서 터지고, 풀려난 손님이 뛴다");
+  assert.ok(freed[1].at.x > pen.minX && freed[1].at.x < pen.maxX && freed[1].at.z > pen.minZ && freed[1].at.z < pen.maxZ, "우리 안에서 터진다");
+  assert.deepEqual(stage({ what: "kicked", id: "b", freed: [] }), [{ fx: "burst", at: { x: circle.x, z: circle.z }, side: "alert" }], "잡힌 손님이 없으면 깡통만 터진다");
+  for (const what of ["gather", "join", "start", "hunt", "over"]) assert.deepEqual(stage({ what, id: "it", it: "it", players: ["it", "a", "b"], winner: "it", why: "caught" }), [], what);
+  for (const effect of [...stage(caught), ...freed]) assert.ok(EFFECTS.includes(effect.fx) && (!effect.side || SIDES[effect.side]), effect.fx);
+});
+
+test("모으기의 마지막 3초: 시작할 수 있는 판에 낀 손님은 화면 한가운데에서 3, 2, 1을 읽는다", () => {
+  const gathering = (ms, players = ["a", "it"]) => ({ kind: "kankeri", phase: "gathering", players, by: "a", until: NOW + ms });
+  const count = (game, id, where) => banner(game, id, { now: NOW, names, where }).count;
+  assert.deepEqual([3900, 3000, 2100, 1000, 300, 0].map((ms) => count(gathering(ms), "a", "play")), [null, "3", "3", "1", "1", null]);
+  assert.equal(count(gathering(2500), "w", "near"), null, "구경하는 손님에게는 세지 않는다");
+  assert.equal(count(gathering(2500, ["a"]), "a", "play"), null, "혼자라 접힐 판은 세지 않는다");
+  assert.equal(count(hunt({ phase: "counting", until: NOW + 2500 }), "a", "play"), null, "벌어진 판의 숫자는 띠에 있다");
 });
 
 test("분석: 낀 손님에게 한 판의 시작과 끝이 하나씩, 구경한 손님에게는 없다", () => {

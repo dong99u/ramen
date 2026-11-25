@@ -15,8 +15,15 @@
 // word on the name tag, `side` a row of `SIDES`, the one palette the name
 // tag, the ring under a player's feet and the band's roster are coloured by.
 //
+// What happens in a game is told the same way by all of them too (`news`):
+// the sentence, the moment (a card over the middle of the screen, in one of
+// `TONES`) and the stage (what the world does about it, a list of effects
+// out of `EFFECTS`). A game gives its words for the moments as one table,
+// a row an event and a cell a reader's part in it (`momentOf`), and its
+// stages as another (`stageOf`).
+//
 // Nothing here keeps state.
-import { GAME, running } from "../../shared/game.js";
+import { GAME, itsOf, running } from "../../shared/game.js";
 import { allowed } from "./emote.js";
 import { named } from "./words.js";
 
@@ -45,7 +52,7 @@ export const markIn = (roles, game, role) => (game && game.phase !== "over" && r
 export const SIZES = Object.freeze({ play: "full", near: "watch", far: "chip" });
 
 /** A band as the HUD draws it (hud.js `setGame`): `parts` over a band that says nothing. */
-export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, dark: null, leave: false, roster: [], ...parts });
+export const band = (size, parts) => ({ size, title: "", detail: "", step: null, hint: null, time: null, count: null, dark: null, leave: false, roster: [], ...parts });
 
 /** The roster row of a band: every player with their side, the 술래 first; `mark(id)` is the game's `markOf` for them. */
 export function rosterOf(game, me, names, mark) {
@@ -120,14 +127,22 @@ export const gatheringStep = (game, id, touch, { name, thing, place }) =>
     ? [`${name} · 친구를 모으는 중`, touch ? `${thing} 위의 지금 시작을 누르면 바로 해요.` : `${thing}에서 E를 누르면 바로 시작해요.`]
     : [`${name} · 친구를 모으는 중`, `${place}에 온 친구가 끼면 시작해요.`];
 
-/** The banner while the game gathers: for a guest in it (`id` plays) what starts it, for one who stands near how to join. */
+/** The last seconds of a gathering that will begin, which its players read big over the middle of the screen. */
+const COUNT_FROM = 3;
+
+/**
+ * The banner while the game gathers: for a guest in it (`id` plays) what starts it, for one who stands near how to
+ * join. `count` is the last three seconds, for a player of a gathering with enough in it to begin.
+ */
 export const gatheringBanner = (game, id, { now, touch = false, roster }, words) => {
   const mine = game.players.includes(id);
+  const left = secondsTo(game.until, now);
   return band(mine ? "full" : "watch", {
+    count: mine && game.players.length >= GAME.min && left >= 1 && left <= COUNT_FROM ? String(left) : null,
     title: `${words.name} · ${game.players.length}명`,
     detail: mine ? "친구를 모으는 중" : `${words.place}에서 끼면 같이 해요`,
     step: mine ? gatheringStep(game, id, touch, words)[1] : null,
-    time: String(secondsTo(game.until, now)),
+    time: String(left),
     leave: mine,
     roster,
   });
@@ -144,6 +159,91 @@ export function tellers(event, { myId, game = null }) {
   const among = (line, shout = null) => (playing ? told(line, shout) : shout ? { line: null, toast: false, shout } : null);
   return { playing, told, among };
 }
+
+/**
+ * The tones of a moment, as every game's moments are shown and heard: `side`
+ * is the row of `SIDES` the card is coloured by, `seconds` how long it is
+ * up, `big` sets it a size larger (a start, a result), and `sound` is the
+ * stinger of audio/stingers.js the reader hears with it, or null when the
+ * world makes the sound (a stage).
+ */
+export const TONES = Object.freeze({
+  start: { side: "wait", seconds: 2.2, big: true, sound: "whistle" },
+  go: { side: "it", seconds: 1.6, sound: "whistle" },
+  alarm: { side: "alert", seconds: 1.6, sound: "alarm" },
+  got: { side: "it", seconds: 1.6, sound: null },
+  caught: { side: "out", seconds: 1.8, sound: null },
+  freed: { side: "run", seconds: 1.8, sound: "fanfare" },
+  win: { side: "alert", seconds: 2.2, big: true, sound: "win" },
+  lose: { side: "out", seconds: 2.2, big: true, sound: "lose" },
+});
+
+/** A moment as the HUD's card shows it (hud.js `moment`): the tone, the big word and the line under it. */
+export const moment = (tone, title, sub = "") => ({ tone, title, sub, sound: TONES[tone].sound });
+
+/**
+ * A reader's part in an event: "doer" (they did it), "target" (it was done
+ * to them), "player" (in the game), "watcher" (on the game's ground and not
+ * in it, `how.where` "near"), or null for a guest elsewhere in the room.
+ * `cast` { doers, targets } is who did it and to whom; absent, the guest the
+ * event is about did it to nobody.
+ */
+export function partIn(event, how, { doers = event.id ? [event.id] : [], targets = [] } = {}) {
+  const { myId, where = null } = how;
+  if (doers.includes(myId)) return "doer";
+  if (targets.includes(myId)) return "target";
+  if (tellers(event, how).playing) return "player";
+  return where === "near" ? "watcher" : null;
+}
+
+/**
+ * The moment of an event for its reader, out of a game's table: a row an
+ * event (`event.what`), a cell a part (`partIn`), each [tone, title, sub]
+ * or a function of the game's `words` for the event that answers one (or
+ * null). `words.seeker` is whether the reader is a 술래. A doer and a target
+ * with no cell of their own read the player's; a watcher reads only what is
+ * written for one.
+ */
+export function momentOf(table, event, how, { words = {}, ...cast } = {}) {
+  const row = table[event.what];
+  const part = row ? partIn(event, how, cast) : null;
+  const cell = part ? (row[part] ?? (part === "watcher" ? null : row.player)) : null;
+  if (!cell) return null;
+  const seeker = (event.its ?? (event.it ? [event.it] : how.game ? itsOf(how.game) : [])).includes(how.myId);
+  const said = typeof cell === "function" ? cell({ seeker, ...words }) : cell;
+  return said ? moment(...said) : null;
+}
+
+/**
+ * What the world does about an event, as game.js plays it through
+ * vfx/gamefx.js, the same on every page. Each effect is a plain object:
+ *
+ *   { fx: "whisk", ids, side }   each guest is lifted from where they stand and dropped where the room put them,
+ *                                with a ring of `side` where they land
+ *   { fx: "stomp", id, at, thing }
+ *                                guest `id` stamps a foot down at `at` { x, z }: a ring spreads from it, and the loose
+ *                                thing `thing` (shared/loose.js) that stands there is squashed
+ *   { fx: "hop", ids }           each guest hops where they stand
+ *   { fx: "burst", at, side }    stars fly up from `at` { x, z } and a ring of `side` spreads on the ground
+ *   { fx: "bang", ids }          a "!" over each guest's head
+ *   { fx: "pulse", ids }         the ring under each guest's feet beats once
+ *
+ * An effect on a guest the reader is not to see (`hidesFrom`) is not played for that guest.
+ */
+export const EFFECTS = Object.freeze(["whisk", "stomp", "hop", "burst", "bang", "pulse"]);
+
+/** The stage of an event out of a game's table, a row an event: a function of the event that answers its effects. */
+export const stageOf = (table, event) => table[event.what]?.(event) ?? [];
+
+/**
+ * What a guest reads and sees of an event, as a game's `newsOf` answers it:
+ * `said` { line, toast, shout } is its sentence (`tellers`), `moment` the
+ * card and `stage` the effects. The sentence of an event with a moment is
+ * not shown over the scene as well: the card says it. Null when there is
+ * nothing to read and nothing to see.
+ */
+export const news = (said, moment = null, stage = []) =>
+  said || moment || stage.length ? { line: said?.line ?? null, toast: Boolean(said?.toast) && !moment, shout: said?.shout ?? null, moment, stage } : null;
 
 /**
  * What a guest reads of the gathering's own events (`gather`, `join`,

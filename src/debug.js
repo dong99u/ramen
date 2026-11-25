@@ -74,6 +74,8 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         districts: game.districts.describe(),
         /** 놀이터 놀이: the game on the field as the room has it, or null. */
         game: snapshot?.game ?? null,
+        /** 놀이터 놀이: the stage as this page plays it: the bodies effects have, what is in the air, and every effect so far (vfx/gamefx.js). */
+        stage: game.gamefx.describe(),
         /** 빈 캔: the loose cans by the vending machine as this page has them, and whose each is (world/litter.js). */
         litter: game.litter.describe(),
         focus: game.focus,

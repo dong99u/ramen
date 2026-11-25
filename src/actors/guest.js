@@ -34,9 +34,10 @@ const SETTLE = { in: 0.45, out: 0.35 };
 /**
  * 놀이터 놀이: the ring on the ground under the feet of a guest in a game, in
  * the colour of their side (play/session.js `SIDES`). Metres; `seconds` is
- * how long it takes to open and to close.
+ * how long it takes to open and to close, and `beat` how long one beat of
+ * it lasts and how much wider it gets (`pulse`).
  */
-const RING = { inner: 0.4, outer: 0.54, lift: 0.03, seconds: 0.22 };
+const RING = { inner: 0.4, outer: 0.54, lift: 0.03, seconds: 0.22, beat: { seconds: 0.5, grow: 0.6 } };
 let ringShape = null;
 const ringPaints = new Map();
 /** One ring for every guest, and one paint a side: unlit, so it reads the same under a lamp and in the dark, and behind a wall it is not seen. */
@@ -77,11 +78,13 @@ function angleLerp(a, b, k) {
  *        prediction, which has the feet's height in `y` (player/locomotion.js),
  *        or a net sample, which has the `floor` they stand on and is lifted
  *        here along the jumps `leap` was told of
- *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge, mark, hideMark, now }
+ *   env  { cover, firstPerson, camera, lookTarget, hideTag, hideLift, badge, mark, hideMark, staged, now }
  *        badge is what the name tag carries about the line (present/tables.js lineBadge),
  *        mark { badge, side } what a guest in a 놀이터 놀이 wears (play/playground.js markOf): the
  *        word and its colour on the tag, and a ring of that colour under the feet, which
  *        hideMark takes away with the tag (a hider the 술래 does not see),
+ *        staged { lift, spin, wide, tall, fade } how an effect of the game has the body this frame
+ *        (play/staging.js bodyAt), drawn at `pose` to the frame, or null,
  *        now the room's clock as the net samples are drawn
  * leap(arc) a jump of a guest drawn from net samples: { at, held } (play/jump.js).
  *   A take-off plays `jump`, the air `jump_air` and a landing `jump_land`;
@@ -115,6 +118,11 @@ export function createGuestActor({ guest, model, ctx }) {
   let ringOpen = 0;
   let ringSide = null;
   let ringFloor = 0;
+  /** How much of a beat of the ring is left, 1 to 0. */
+  let ringBeat = 0;
+  const shadowLift = rig.shadow.position.y;
+  /** While the body is faded: each of its meshes with the paint its own see-through copy stands in for. */
+  let faded = null;
 
   const street = { x: guest.x, z: guest.z, yaw: guest.yaw };
   const look = { yaw: 0, pitch: 0 };
@@ -193,6 +201,29 @@ export function createGuestActor({ guest, model, ctx }) {
     }
     const y = floor > air.y ? Math.min(floor, air.y + (floor - air.y) * Math.min(1, dt * 12) + 0.01) : floor;
     return { y, airborne: false, took };
+  }
+
+  /** How much of the body is there, 0 to 1 (an effect of a game fades it from place to place): faded, it wears paints of its own. */
+  function fadeTo(amount) {
+    if (amount >= 1) {
+      if (!faded) return;
+      for (const [mesh, paint] of faded) {
+        mesh.material.dispose();
+        mesh.material = paint;
+      }
+      faded = null;
+      return;
+    }
+    if (!faded) {
+      faded = new Map();
+      rig.model.traverse((node) => {
+        if (!node.isMesh || Array.isArray(node.material)) return;
+        faded.set(node, node.material);
+        node.material = node.material.clone();
+        node.material.transparent = true;
+      });
+    }
+    for (const mesh of faded.keys()) mesh.material.opacity = amount;
   }
 
   /** Plays a clip unless `bodyGoal` gives the body to something else. True when it began. */
@@ -478,12 +509,13 @@ export function createGuestActor({ guest, model, ctx }) {
         // A guest the room put somewhere else is put down there, not dropped onto it.
         if (jumped) Object.assign(air, { y: pose.y ?? pose.floor ?? 0, arc: null });
         if (!seated) feet = feetOf(pose, env.now ?? 0, dt);
-        const snap = jumped ? 1 : Math.min(1, dt * 14);
+        // A body an effect of a game carries is drawn where the effect has it, to the frame, and is not walking there.
+        const snap = jumped || env.staged ? 1 : Math.min(1, dt * 14);
         const before = { x: street.x, z: street.z };
         street.x += (pose.x - street.x) * snap;
         street.z += (pose.z - street.z) * snap;
         street.yaw = angleLerp(street.yaw, pose.yaw, Math.min(1, dt * 10));
-        const travelled = Math.hypot(street.x - before.x, street.z - before.z);
+        const travelled = env.staged ? 0 : Math.hypot(street.x - before.x, street.z - before.z);
         const moved = travelled / Math.max(dt, 1e-4);
         speed += (moved - speed) * Math.min(1, dt * 8);
         walked = jumped || seated ? 0 : walked + travelled;
@@ -513,6 +545,13 @@ export function createGuestActor({ guest, model, ctx }) {
         rig.object.position.set(street.x, feet.y, street.z);
         rig.object.rotation.y = street.yaw;
       }
+      // 놀이터 놀이: an effect of the game has the body (vfx/gamefx.js): lifted, turned, squashed and faded as it says, its shadow left on the ground.
+      const { lift: lifted = 0, spin = 0, wide = 1, tall = 1, fade = 1 } = env.staged ?? {};
+      rig.object.position.y += lifted;
+      rig.object.rotation.y += spin;
+      rig.object.scale.set(wide, tall, wide);
+      rig.shadow.position.y = (shadowLift - lifted) / tall;
+      fadeTo(fade);
       const landed = air.airborne && !feet.airborne;
       Object.assign(air, { y: feet.y, airborne: feet.airborne });
       if (feet.took) {
@@ -701,10 +740,11 @@ export function createGuestActor({ guest, model, ctx }) {
       ringOpen = stillRing() ? (marked ? 1 : 0) : Math.min(1, Math.max(0, ringOpen + (marked ? dt : -dt) / RING.seconds));
       ring.visible = ringOpen > 0.01;
       // It lies on the ground the guest stands on, and stays there under a jump.
+      ringBeat = stillRing() ? 0 : Math.max(0, ringBeat - dt / RING.beat.seconds);
       if (ring.visible) {
-        ring.scale.setScalar(0.55 + 0.45 * ringOpen * (2 - ringOpen));
-        if (!air.airborne) ringFloor = rig.object.position.y;
-        ring.position.y = RING.lift + ringFloor - rig.object.position.y;
+        ring.scale.setScalar(((0.55 + 0.45 * ringOpen * (2 - ringOpen)) * (1 + RING.beat.grow * Math.sin(ringBeat * Math.PI))) / wide);
+        if (!air.airborne) ringFloor = rig.object.position.y - lifted;
+        ring.position.y = (RING.lift + ringFloor - rig.object.position.y) / tall;
       }
     },
     onEvent(event, env = {}) {
@@ -737,11 +777,16 @@ export function createGuestActor({ guest, model, ctx }) {
         });
       if (event.kind === "stood") bite = null;
     },
+    /** 놀이터 놀이: the ring under this guest's feet beats once. */
+    pulse() {
+      ringBeat = 1;
+    },
     /** Takes this guest's words off the screen at once. */
     hush() {
       ctx.labels.hush(rig.sockets.socket_head_top);
     },
     dispose() {
+      fadeTo(1);
       tag.dispose();
       breath.dispose();
       lift?.dispose();

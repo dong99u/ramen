@@ -2,11 +2,12 @@
 // over a thief a police guest has run down, 풀어 주기 at the jail's edge, and
 // what a guest reads of a game that is on: the mark they wear (on the name tag
 // and round their feet), the band with the next thing to do, its count and its
-// roster, and the sentence of each thing that happens. Nothing here keeps state.
+// roster, and of each thing that happens the sentence, the moment and the
+// stage. Nothing here keeps state.
 import { itsOf, keepIn, running } from "../../shared/game.js";
 import { KEIDORO, freeOf, fromJail, keidoroOf, roleIn, safeUntil, thievesOf } from "../../shared/keidoro.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, opener, rosterOf, secondsTo, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
 import { named } from "./words.js";
 
 const { jail, gate, ground } = KEIDORO;
@@ -241,13 +242,8 @@ export function banner(game, id, { now, names, where = "far", touch = false }) {
   return band("full", { ...mine, title: SIDE[role], detail: safe > 0 ? `${tally} · 무적 ${safe}초` : tally });
 }
 
-/**
- * What a guest reads and sees of one thing that happened in a game (a `game`
- * event of the room): { line, toast, shout } or null, as play/kankeri.js
- * `newsOf` gives it.
- */
-export function newsOf(event, how) {
-  if (event.game !== "keidoro") return null;
+/** The sentence of one thing that happened in a game, { line, toast, shout } or null (play/session.js `tellers`). */
+function sentenceOf(event, how) {
   const gathered = gatheringNews(event, how, WORDS);
   if (gathered !== undefined) return gathered;
   const { myId, names, game = null } = how;
@@ -286,3 +282,65 @@ export function newsOf(event, how) {
       return null;
   }
 }
+
+/** How a game ended, as the card of its result says it. */
+const ENDED = { caught: "도둑이 모두 잡혔어요", time: "끝까지 달아났어요" };
+/**
+ * The moments of the game (play/session.js `momentOf`): a row an event, a
+ * cell the reader's part in it. `who` is the guest the event is about,
+ * `them` those it was done to and `police` the police, by their names;
+ * `left` is how many thieves are still free; `seeker` whether the reader is police.
+ */
+const MOMENTS = {
+  start: {
+    doer: ["start", "내가 경찰!", "눈을 감고 열을 세요"],
+    player: ({ police }) => ["start", "나는 도둑!", `경찰은 ${police} · 달아나요!`],
+    watcher: ({ police }) => ["start", `${NAME} 시작!`, `경찰은 ${police}`],
+  },
+  chase: {
+    doer: ["go", "잡으러 간다!", "도둑에게 바짝 붙어요"],
+    player: ["go", "경찰이 온다!", "달아나요!"],
+  },
+  caught: {
+    doer: ({ them, left }) => ["got", "잡았다!", `${them} · ${left}`],
+    target: ["caught", "잡혔다!", "친구가 감옥에 닿으면 풀려나요"],
+    player: ({ seeker, them, left }) => (seeker ? ["got", `${them} 잡았다!`, left] : ["caught", `${them} 잡혔다!`, "감옥에 닿으면 풀어 줄 수 있어요"]),
+  },
+  freed: {
+    doer: ({ event }) => ["freed", "풀어 줬다!", `${event.freed.length}명이 풀려났어요`],
+    target: ({ who }) => ["freed", "풀려났다!", `${who} 님이 풀어 줬어요 · 달아나요!`],
+    player: ({ seeker, who }) => (seeker ? ["alarm", "도둑이 풀려났다!", `${who} 님이 감옥을 열었어요`] : ["freed", "풀어 줬다!", `${who} 님이 감옥을 열었어요`]),
+  },
+  over: {
+    player: ({ seeker, event }) => [(event.winner === "police") === seeker ? "win" : "lose", (event.winner === "police") === seeker ? "이겼다!" : "졌다…", ENDED[event.why]],
+    watcher: ({ event }) => ["win", event.winner === "police" ? "경찰의 승리!" : "도둑의 승리!", NAME],
+  },
+};
+
+/** Who did an event and to whom, with their names (play/session.js `momentOf`): the police do the start and the chase, and nobody a result. */
+function castOf(event, { names, game = null }) {
+  const name = (id) => names.get(id) ?? "손님";
+  const its = event.its ?? (game ? itsOf(game) : []);
+  const doers = { start: its, chase: its, over: [] }[event.what];
+  const targets = event.to ? [event.to] : (event.freed ?? []);
+  const words = { event, who: event.id ? name(event.id) : null, them: targets.map(name).join(", "), police: its.map(name).join(", "), left: event.free > 0 ? `남은 도둑 ${event.free}명` : "모두 잡았어요" };
+  return { ...(doers ? { doers } : null), targets, words };
+}
+
+const JAIL = { x: (jail.minX + jail.maxX) / 2, z: (jail.minZ + jail.maxZ) / 2 };
+/**
+ * The stages of the game (play/session.js `stageOf`): the thief a police
+ * guest lays a hand on is whisked into the jail, and the jail bursts open
+ * when a thief lets them out.
+ */
+const STAGES = {
+  caught: ({ id, to }) => [{ fx: "pulse", ids: [id] }, { fx: "bang", ids: [to] }, { fx: "whisk", ids: [to], side: "out" }],
+  freed: ({ freed }) => [{ fx: "burst", at: JAIL, side: "run" }, { fx: "hop", ids: freed }],
+};
+
+/**
+ * What a guest reads and sees of one thing that happened in a game (a `game`
+ * event of the room): { line, toast, shout, moment, stage } or null, as
+ * play/kankeri.js `newsOf` gives it.
+ */
+export const newsOf = (event, how) => (event.game === "keidoro" ? news(sentenceOf(event, how), momentOf(MOMENTS, event, how, castOf(event, how)), stageOf(STAGES, event)) : null);

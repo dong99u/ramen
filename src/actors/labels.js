@@ -113,6 +113,8 @@ const TONES = {
   owner: { size: 17, weight: 600, paper: "#fff3dc", line: "rgba(150,70,30,0.55)", ink: "#4a2412", stroke: 1.5 },
   // A shout: heavy red letters in a bubble whose edge is all points, `spike` pixels long.
   shout: { size: 20, weight: 800, paper: "#fff1c9", line: "#c9301c", ink: "#a8200d", stroke: 2.5, spike: 8 },
+  // 놀이터 놀이: the "!" over a guest the game has just called out, in the colour of a guest who is found (play/session.js `SIDES.alert`).
+  bang: { size: 38, weight: 900, paper: "#ffd84d", line: "#2b2100", ink: "#2b2100", stroke: 3, spike: 9 },
 };
 
 /** A box whose edge runs in and out in points, `spike` deep, about `step` apart: the outline of a shout. */

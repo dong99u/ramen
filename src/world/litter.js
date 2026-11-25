@@ -9,6 +9,8 @@ const NEAR = 8;
 const NEAR_KICK = 26;
 /** Two places this near, in metres, are one: the room keeps a place to the millimetre. */
 const SAME = 0.002;
+/** A can under a foot (`press`): how much of its height it loses, and for how long it is out of shape. */
+const PRESS = { by: 0.55, ms: 420 };
 
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -47,7 +49,7 @@ export function nextState(state, { theirs, awake, settled }) {
  * or a server of the build before this) is this page's own.
  */
 export function createLitter({ scene, physics, props, clock = () => performance.now() }) {
-  /** { id, object, body, state, lies, sentAt, restAt }: the drawn can, what physics.js answers for it, and where it was last laid. */
+  /** { id, object, body, state, lies, sentAt, restAt, pressed }: the drawn can, what physics.js answers for it, where it was last laid, and since when a foot is on it. */
   const cans = [];
   /** The kinds whose things were asked for: the cans come when the guest nears the machine, the can of 깡통차기 when they near the field. */
   const asked = new Set();
@@ -69,7 +71,7 @@ export function createLitter({ scene, physics, props, clock = () => performance.
           object.quaternion.set(...rot);
           scene.add(object);
           const body = physics.addProp(object, { shape: { capsule: [radius, half] }, mass, inside: onStreet });
-          const can = { id, object, body, state: "free", lies: null, sentAt: -Infinity, restAt: null, back: 0 };
+          const can = { id, object, body, state: "free", lies: null, sentAt: -Infinity, restAt: null, back: 0, pressed: null };
           lay(can, { at, rot });
           cans.push(can);
         }
@@ -165,8 +167,21 @@ export function createLitter({ scene, physics, props, clock = () => performance.
           enter[next](can, said);
         }
         during[next](can, said, room);
+        // A can a foot came down on is flat for a moment and springs back.
+        if (can.pressed) {
+          const { at, size } = can.pressed;
+          const k = Math.min(1, (now - at) / PRESS.ms);
+          const by = PRESS.by * Math.cos(k * Math.PI * 1.5) * (1 - k);
+          can.object.scale.set(size.x * (1 + by * 0.5), size.y * (1 - by), size.z * (1 + by * 0.5));
+          if (k >= 1) can.pressed = null;
+        }
       }
       if (room) report(room, now);
+    },
+    /** A foot comes down on the thing `id` (the 술래's on the can of 깡통차기): it is squashed where it stands, and springs back. */
+    press(id) {
+      const can = cans.find((one) => one.id === id);
+      if (can) can.pressed = { at: clock(), size: can.pressed?.size ?? can.object.scale.clone() };
     },
     /** Each can for the tests: { id, at: [x, y, z], state, resting }. A can is resting when it lies still and is nobody's. */
     describe() {

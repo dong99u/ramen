@@ -43,5 +43,8 @@ export const turnOf = (game, id) => of(game)?.turnOf?.(game, id) ?? null;
 export const chantOf = (game, now) => of(game)?.chantOf?.(game, now) ?? null;
 /** Where this guest's own page stands them because the room put them there with `event`, or null. */
 export const placedBy = (event, myId, pose) => pages[event.game]?.placedBy?.(event, myId, pose) ?? null;
-/** What a guest reads and sees of a `game` event, { line, toast, shout }, or null. */
+/**
+ * What a guest reads and sees of a `game` event, { line, toast, shout, moment, stage } (play/session.js `news`), or
+ * null. `how.where` is where the guest is (`whereOf`): a moment is for one who plays or stands by.
+ */
 export const newsOf = (event, how) => pages[event.game]?.newsOf(event, how) ?? null;

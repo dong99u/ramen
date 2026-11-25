@@ -3,7 +3,7 @@ import { CAMPUSES, CLASSES, readAffiliation } from "../../shared/festival.js";
 import { cleanName, limits } from "../../shared/protocol.js";
 import { bodies, fullBowl, scarfColors } from "../config.js";
 import { icon } from "../icons.js";
-import { SIDES } from "../play/session.js";
+import { SIDES, TONES } from "../play/session.js";
 import { LOG } from "../present/speech.js";
 import { LAMPS, NEW_CART, PICK_CART, cartPill, confirmMove } from "../present/tables.js";
 import { createWheel } from "./wheel.js";
@@ -913,6 +913,20 @@ export function createHud({
   }
   $("sheet-close").onclick = () => closeSheet();
 
+  /** The seconds of a countdown over the middle of the scene, or null for none. */
+  function setCount(text) {
+    const count = $("count");
+    count.textContent = text ?? "";
+    count.classList.remove("tick");
+    if (text) {
+      void count.offsetWidth;
+      count.classList.add("tick");
+    }
+  }
+  /** 놀이터 놀이: the second of a gathering's countdown that is up, and the timer that takes a moment's card down. */
+  let bandCount = null;
+  let momentTimer;
+
   return {
     look,
     /** 소속 as the start card has it: { campus, cls } or null. */
@@ -951,15 +965,30 @@ export function createHud({
     setShooting(on) {
       game.classList.toggle("shooting", on);
     },
-    /** The seconds of a countdown over the middle of the scene, or null for none. */
-    setCount(text) {
-      const count = $("count");
-      count.textContent = text ?? "";
-      count.classList.remove("tick");
-      if (text) {
-        void count.offsetWidth;
-        count.classList.add("tick");
-      }
+    setCount,
+    /**
+     * 놀이터 놀이: the card of a moment (play/session.js `moment`), { tone, title, sub }: the big word of what just
+     * happened over the middle of the scene, in the colour and for the seconds of its tone (`TONES`). It takes no
+     * press and is read by nobody's screen reader: the sentence of the same event is announced.
+     */
+    moment({ tone, title, sub }) {
+      const { side, seconds, big = false } = TONES[tone];
+      const card = $("moment");
+      $("moment-title").textContent = title;
+      $("moment-sub").textContent = sub;
+      card.dataset.tone = tone;
+      card.classList.toggle("big", big);
+      card.style.setProperty("--moment-colour", SIDES[side].colour);
+      card.style.setProperty("--moment-ink", SIDES[side].ink);
+      card.style.setProperty("--moment-seconds", `${seconds}s`);
+      // What was being said over the scene makes way: the card is the news now.
+      if (!$("toast").classList.contains("pick")) $("toast").classList.remove("show");
+      card.hidden = false;
+      card.classList.remove("on");
+      void card.offsetWidth;
+      card.classList.add("on");
+      clearTimeout(momentTimer);
+      momentTimer = setTimeout(() => (card.hidden = true), seconds * 1000);
     },
     /**
      * 놀이터 놀이: the band of the game that is on (play/session.js `band`), { size, title, detail, step, hint, time,
@@ -967,8 +996,11 @@ export function createHud({
      * plays, "watch" for one who stands by, "chip" for one elsewhere in the room. `step` is the one thing to do
      * next and `hint` how; `roster` [{ name, side, badge, me }] is a chip a player. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
+     * `count` is a second of the last of a gathering, big over the middle of the scene (`setCount`).
      */
     setGame(model) {
+      const count = model?.count ?? null;
+      if (count !== bandCount) setCount((bandCount = count));
       $("playground").hidden = !model;
       $("dark").hidden = !model?.dark;
       // What the rest of the screen does about it (style.css): the prompt's keys grow beside a band, and a phone's help box is put away while its guest plays.

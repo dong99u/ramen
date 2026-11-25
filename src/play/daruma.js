@@ -1,12 +1,12 @@
 // だるまさんが転んだ (shared/daruma.js) on the page: the key at the post, the
 // 술래's one key, the runner's 끊었다, and what a guest reads of a game that is
 // on: the mark they wear (on the name tag and round their feet), the band with
-// the chant, the next thing to do and the roster, and the sentence of each
-// thing that happens. Nothing here keeps state.
+// the chant, the next thing to do and the roster, and of each thing that
+// happens the sentence, the moment and the stage. Nothing here keeps state.
 import { keepIn, running } from "../../shared/game.js";
 import { DARUMA, behindLine, chanted, darumaOf, facingOf, lineSpot, roleIn } from "../../shared/daruma.js";
 import { allowed } from "./emote.js";
-import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, opener, rosterOf, secondsTo, tellers, watchBanner } from "./session.js";
+import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, momentOf, news, opener, rosterOf, secondsTo, stageOf, tellers, watchBanner } from "./session.js";
 import { named } from "./words.js";
 
 const { post, stand, box, syllables } = DARUMA;
@@ -226,13 +226,11 @@ export function banner(game, id, { now, names, where = "far", touch: thumb = fal
 }
 
 /**
- * What a guest reads and sees of one thing that happened in a game (a `game`
- * event of the room): { line, toast, shout } or null, as play/kankeri.js
- * `newsOf` gives it. The chant itself is not news: it is on the banner and
- * over the 술래's head as it is said.
+ * The sentence of one thing that happened in a game, { line, toast, shout }
+ * or null (play/session.js `tellers`). The chant itself is not news: it is
+ * on the banner and over the 술래's head as it is said.
  */
-export function newsOf(event, how) {
-  if (event.game !== "daruma") return null;
+function sentenceOf(event, how) {
   const gathered = gatheringNews(event, how, WORDS);
   if (gathered !== undefined) return gathered;
   const { myId, names, game = null } = how;
@@ -270,3 +268,58 @@ export function newsOf(event, how) {
       return null;
   }
 }
+
+/** How a game the 술래 won ended, as the card of its result says it. */
+const WON = { time: "시간이 다 됐어요", caught: "모두 잡혔어요" };
+/**
+ * The moments of the game (play/session.js `momentOf`): a row an event, a
+ * cell the reader's part in it. `who` is the guest the event is about and
+ * `by` the runner who reached the post, by their names; `lined` whether the
+ * room stood the reader on the start line; `seeker` whether the reader is 술래. A chant after the first, the look and the rush are the
+ * chant itself, which is on the band and over the 술래's head.
+ */
+const MOMENTS = {
+  start: {
+    doer: ["start", "내가 술래!", "기둥 앞에서 기다려요"],
+    player: ({ who }) => ["start", `술래는 ${who}!`, "출발선 뒤로!"],
+    watcher: ({ who }) => ["start", "다루마상 시작!", `술래는 ${who}`],
+  },
+  chant: {
+    doer: ({ event }) => (event.again ? null : ["go", "외친다!", "다 외치면 돌아봐요"]),
+    player: ({ event, lined }) => (event.again ? null : ["go", "출발!", lined ? "출발선에 섰어요 · 외치는 동안만 움직여요" : "술래가 외치는 동안만 움직여요"]),
+  },
+  moved: {
+    doer: ["caught", "움직였다!", "기둥 옆에서 기다려요"],
+    player: ({ seeker, who }) => [seeker ? "got" : "caught", `${who} 움직였다!`, seeker ? "기둥 옆에 세웠어요" : "술래가 볼 때는 멈춰요"],
+  },
+  over: {
+    doer: ({ event }) => (event.winner === "runners" ? ["win", "끊었다!", "달린 쪽의 승리"] : null),
+    player: ({ seeker, event, by }) => {
+      if (event.winner === "runners") return seeker ? ["lose", "끊겼다…", `${by} 님이 기둥에 닿았어요`] : ["win", `${by} 끊었다!`, "달린 쪽의 승리"];
+      return seeker ? ["win", "이겼다!", WON[event.why]] : ["lose", "졌다…", WON[event.why]];
+    },
+    watcher: ({ event }) => ["win", event.winner === "it" ? "술래의 승리!" : "달린 쪽의 승리!", NAME],
+  },
+};
+
+/** Who did an event, with their names (play/session.js `momentOf`): a result is the doing of the runner who reached the post, or nobody's. */
+function castOf(event, { names, myId }) {
+  const name = (id) => (id ? (names.get(id) ?? "손님") : null);
+  return { ...(event.what === "over" ? { doers: event.by ? [event.by] : [] } : null), words: { event, who: name(event.id), by: name(event.by), lined: Boolean(event.lined?.includes(myId)) } };
+}
+
+/**
+ * The stages of the game (play/session.js `stageOf`): a "!" over the runner
+ * who moved, whisked into the box, and a burst at the post a runner reached.
+ */
+const STAGES = {
+  moved: ({ id }) => [{ fx: "bang", ids: [id] }, { fx: "whisk", ids: [id], side: "out" }],
+  over: ({ winner, by }) => (winner === "runners" ? [{ fx: "burst", at: { x: stand.x, z: stand.z }, side: "run" }, { fx: "hop", ids: [by] }] : []),
+};
+
+/**
+ * What a guest reads and sees of one thing that happened in a game (a `game`
+ * event of the room): { line, toast, shout, moment, stage } or null, as
+ * play/kankeri.js `newsOf` gives it.
+ */
+export const newsOf = (event, how) => (event.game === "daruma" ? news(sentenceOf(event, how), momentOf(MOMENTS, event, how, castOf(event, how)), stageOf(STAGES, event)) : null);
