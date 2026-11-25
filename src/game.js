@@ -1723,6 +1723,8 @@ export function createGame({
     if (stood) loco.place(stood);
     // 놀이 방법: the first time this guest opens or joins a game its card comes up by itself: the gathering waits for its host, so there is time to read.
     if ((event.what === "gather" || event.what === "join") && event.id === client.id && !known().cards.includes(event.game)) openGuide(event.game);
+    // The round begins: the card is put away, so nothing but the game is on the screen. The band's key opens it again.
+    if (event.what === "start") hud.showGuide(null);
     // Let out of the game's box: the band says so for a moment (and, the first time, what to do about it).
     if (event.freed?.includes(client.id)) teaching.freedUntil = performance.now() + FREED_MS;
     if (!news) return;

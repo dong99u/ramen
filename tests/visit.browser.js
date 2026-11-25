@@ -3298,9 +3298,13 @@ async function keidoroRound() {
   assert.equal((await banner(c)).step, "동규 님이 시작하면 벌어져요", "낀 손님은 누가 시작하는지 읽는다");
   // Nothing starts by itself: A, whose game it is, starts it with the key at the gate, and three seconds on it begins.
   await sleep(plays.keidoro.cooldownMs + 200);
+  // A card left open while the game gathers does not stay over the round: it is put away when the round begins.
+  await c.locator("#band-guide").tap();
+  assert.equal((await guide(c)).kind, "keidoro");
   await useFocus(a, "시작");
   await until(c, () => /^[123]$/.test(document.getElementById("count").textContent), null, { what: "휴대폰이 시작을 세는 숫자를 본다" });
   await phase("counting", "경찰이 뽑힘");
+  await until(c, () => document.getElementById("guide").hidden, null, { what: "판이 시작되면 열어 둔 놀이 방법이 닫힌다" });
   const begun = (await state(a)).game;
   assert.equal(begun.its.length, 1, "셋이면 경찰은 하나다");
   const cop = all.find((page) => page.guestId === begun.its[0]);
