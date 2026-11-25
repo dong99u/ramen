@@ -9,6 +9,7 @@ import { keidoroKinds } from "./keidoro.js";
 import { CORK, SHOOTING, readCorkPick } from "./shooting.js";
 import { JUMP } from "./jump.js";
 import { takoyakiKinds } from "./takoyaki.js";
+import { STANDS, goshuinKinds, useSpot } from "./rally.js";
 
 const { world, clips } = contract;
 const ground = ([x, , z]) => Object.freeze({ x, z });
@@ -23,6 +24,8 @@ export const places = Object.freeze({
   snowman: [ground(world.play.snowman.build.at)],
   goldfish: [ground(world.festival.goldfish.use.at)],
   shooting: [ground(world.festival.shooting.use.at)],
+  // 고슈인: a spot in front of each stamp stand (shared/rally.js), told apart by `pick`.
+  goshuin: STANDS.map((stand) => Object.freeze({ x: useSpot(stand).x, z: useSpot(stand).z })),
 });
 
 const clipMs = (name) => Math.round(clips.guest[name].duration * 1000);
@@ -555,8 +558,8 @@ const bodyKinds = {
   },
 };
 
-/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field. */
-export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds });
+/** One table: the first round, then the ladle and the pranks, then the alley, then the festival's games and stalls, then the body, then the games of the park's field, then the stamp rally. */
+export const plays = frozen({ ...guestKinds, ...ladleKinds, ...alleyKinds, ...festivalKinds, ...shootingKinds, ...takoyakiKinds, ...bodyKinds, ...kankeriKinds, ...darumaKinds, ...keidoroKinds, ...goshuinKinds });
 
 /** A guest who sits on the bench has to get up first. */
 function afoot({ actor }) {

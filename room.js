@@ -21,6 +21,7 @@ import { readShows, showAround, takesLaunch } from "./shared/fireworks.js";
 import { judge } from "./shared/goldfish.js";
 import { judge as judgeShooting } from "./shared/shooting.js";
 import { LINE } from "./shared/line.js";
+import { sealIds } from "./shared/rally.js";
 import {
   closeCodes,
   createClockGap,
@@ -613,14 +614,14 @@ export function attachRoom(server, options = {}) {
     if (!there) return refuse("gone", { cart: msg.cart });
     if (there === here) return refuse("here", { cart: msg.cart });
     if (!hasRoom(there)) return refuse("full", { cart: msg.cart });
-    const { name, look, calm, aff } = here.core.guests.get(seat.id);
+    const { name, look, calm, aff, seals } = here.core.guests.get(seat.id);
     here.seats.delete(seat.id);
     feed(here, { type: "leave", id: seat.id });
     closeIfEmpty(here);
     Object.assign(seat, { hall: there, missed: [], wentAt: now });
     settleIn(
       seat,
-      { type: "join", id: seat.id, name, look, mouth: true, calm, ...(aff ? { aff } : null) },
+      { type: "join", id: seat.id, name, look, mouth: true, calm, ...(aff ? { aff } : null), ...(seals ? { seals: sealIds(seals) } : null) },
       { resumed: false, moved: false, went: true },
     );
   }

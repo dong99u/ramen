@@ -28,7 +28,7 @@ test("단골 도장: 깨진 기록은 처음으로 돌아가고, 읽을 수 있�
   const kept = readRegular(
     JSON.stringify({ visits: 3, bowls: { miso: 2, pizza: 9, shoyu: -1 }, lastDish: "pizza", firstAt: "x", lastAt: 5, stamps: ["miso", "miso", "x", "tantan"] }),
   );
-  assert.deepEqual(kept, { visits: 3, bowls: { miso: 2 }, lastDish: null, firstAt: null, lastAt: 5, stamps: ["miso", "tantan"] });
+  assert.deepEqual(kept, { visits: 3, bowls: { miso: 2 }, lastDish: null, firstAt: null, lastAt: 5, stamps: ["miso", "tantan"], goshuin: { seals: {}, doneAt: null } });
   assert.deepEqual(readRegular({ visits: 1.5 }).visits, 0);
   const throwing = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("full"); } };
   assert.deepEqual(loadRegular(throwing), freshRegular());
