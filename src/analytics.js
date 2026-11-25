@@ -35,6 +35,11 @@
  *   game_ended     { game, players, role?, result, why, won? }  that round ended: `result`
  *                  it | hiders | runners (who won) | off (called off: `why` it, the 술래 left, or few),
  *                  `won` whether this guest's side did
+ *   goshuin_stamped   { stand, full }  the room took this guest's press at a stand of the stamp
+ *                  rally (shared/rally.js): which stand, and whether that seal filled the book
+ *   goshuin_completed { stand }  the press that filled the 고슈인초, with the stand it ended at
+ *   goshuin_opened { seals, of, via }  the 고슈인초 was opened: how many seals of how many, `via`
+ *                  button (its button or key) | full (it opened itself when it filled)
  *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
  *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
  *                  key (Tab held) | button (인사) | prompt (더 보기 on a prompt) | press (a long press on a guest)
@@ -120,6 +125,11 @@ const fromPlay = {
   jump: (event, view) => (JUMPS_TOLD.includes(view.jumps) ? ["jumped", { count: view.jumps, up: event.from > 0 }] : null),
   // 사격: a cork is a beat of a round, which `shooting_scored` counts whole.
   cork: () => null,
+  // 고슈인: which stand, and once more when that seal filled the book.
+  goshuin: (event) => [
+    ["goshuin_stamped", { stand: event.stand, full: Boolean(event.full) }],
+    ...(event.full ? [["goshuin_completed", { stand: event.stand }]] : []),
+  ],
 };
 
 /**

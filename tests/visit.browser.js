@@ -38,6 +38,8 @@
 // ケイドロ runs after that, on a server with a short count and a long immunity: three guests gather at the jail, the
 // one the room makes police counts on a dark screen, catches a thief who then cannot leave the jail, the other thief
 // lets them out, the freed thief's name tag counts down the time they cannot be caught, and both are caught for a result.
+// 고슈인 runs last, on a server of its own whose rally is full at three seals: a press at a stand in the alley and at one in the park, what the guest beside sees, the book on a desktop
+// and on a phone, the book after a reload, and the seal on the name tag of a guest whose book is full.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
 //   RAMEN_GL=swiftshader     software rendering (default off macOS)
@@ -52,6 +54,7 @@
 //   RAMEN_ONLY=kankeri       only 깡통차기: a round of kick the can on the park's field, three guests
 //   RAMEN_ONLY=daruma        only だるまさんが転んだ: a round at the park's north lamp, three guests
 //   RAMEN_ONLY=keidoro       only ケイドロ: a round of cops and robbers round the chalk jail, three guests
+//   RAMEN_ONLY=goshuin       only 고슈인: the stamp rally's stands, a press, the book on a desktop and a phone, a full book
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -63,6 +66,7 @@ import { dishById, fullBowl } from "../shared/dishes.js";
 import { joinBot, joinBots } from "../scripts/bots.mjs";
 import { calledSpot, lineSlot } from "../shared/line.js";
 import { heckleLines, plays } from "../shared/play.js";
+import { RALLY, STANDS, standById, standIndex, useSpot } from "../shared/rally.js";
 import { firstModels } from "../src/assets/lazy.js";
 import { kinds } from "../src/play/index.js";
 import { onStreet } from "../src/world/colliders.js";
@@ -123,6 +127,8 @@ const DARUMA_RULES = { ...NO_LADLE, gatherMs: 120000, darumaReadyMs: 6000, darum
  * an immunity long enough to be looked at from the police guest's screen before it is over.
  */
 const KEIDORO_RULES = { ...NO_LADLE, gatherMs: 120000, keidoroCountMs: 8000, keidoroSafeMs: 15000, keidoroRoundMs: HOUR, gameOverMs: 9000 };
+/** 고슈인: a rally that three seals fill, so a full book can be seen without walking the whole map. */
+const GOSHUIN_RULES = { ...NO_LADLE, goshuinFull: 3 };
 const only = process.env.RAMEN_ONLY ?? null;
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
@@ -2019,7 +2025,8 @@ async function goldfishRound() {
   const touch = await finger(c);
   let touched = false;
   for (let n = 0; n < 10 && !touched; n += 1) touched = await scoopOne(c, touch);
-  assert.ok(touched, "손가락으로도 금붕어 밑에서 기다렸다 들어 올리면 뜬다");
+  const stuck = touched ? null : await c.evaluate(() => { const g = window.__game.state.festival.goldfish; const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return JSON.stringify({ phase: g.phase, torn: g.game?.torn, paper: g.game?.paper, caught: g.game?.caught, left: g.game?.left, finger: g.game?.finger, top: top?.id || top?.className, fish: g.game?.fish?.length }); });
+  assert.ok(touched, `손가락으로도 금붕어 밑에서 기다렸다 들어 올리면 뜬다 ${stuck}`);
   await sleep(200);
   await c.screenshot({ path: `${out}53-goldfish-play-phone.jpg`, type: "jpeg", quality: 85 });
   await stir(c, touch);
@@ -3087,6 +3094,276 @@ async function keidoroRound() {
   pass("케이도로 결과: 두 도둑이 한꺼번에 감옥에 있게 되자 세 화면에 경찰의 승리가 뜨고, 잠시 뒤 놀이가 사라져 누구든 다시 열 수 있음");
 }
 
+/**
+ * 고슈인 스탬프 랠리 (shared/rally.js) in a cart of its own, on a server whose rally is full at three seals.
+ * A guest presses at a stand in the alley and at one in the park, the guest beside them sees it, the book
+ * opens on a desktop and on a phone, a reload finds the book as it was left, and the third seal fills it:
+ * everyone is told once, and the guest wears the red seal on their name tag from then on.
+ */
+async function goshuinRound() {
+  const base = await startServer(GOSHUIN_RULES).address();
+  assert.ok(base, "고슈인 서버 주소를 읽지 못했다");
+  const address = `${base}/?room=goshuin-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (고슈인)", desktop, { address });
+  await enter(a, "동규", "a", 0);
+  const b = await openGuest("데스크톱 B (고슈인)", desktop, { address });
+  await enter(b, "하루", "b", 1);
+  const c = await openGuest("휴대폰 C (고슈인)", phone, { address });
+  await enter(c, "민지", "d", 2);
+  const all = [a, b, c];
+  await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
+
+  const alleyIds = STANDS.filter((stand) => stand.district === "alley").map((stand) => stand.id);
+  const parkIds = STANDS.filter((stand) => stand.district === "park").map((stand) => stand.id);
+  const kind = (page) => (isPhone(page) ? "phone" : "desktop");
+  /** Puts a guest somewhere, turned (and their camera with them) the way `yaw` looks. */
+  const put = async (page, { x, z, yaw }) => {
+    await game(page, ([px, pz, turn]) => window.__game.teleport(px, pz, turn), [x, z, yaw]);
+    await game(page, (turn) => window.__game.game.director.faceAlong(turn), yaw);
+    await until(page, ([px, pz]) => Math.hypot(window.__game.state.me.x - px, window.__game.state.me.z - pz) < 0.4, [x, z], { what: `${page.label}: 방이 아는 자리` });
+  };
+  /** In front of a stand, where a guest presses; `back` metres short of it and `side` metres to the guest's right. */
+  const before = (id, back = 0, side = 0) => {
+    const spot = useSpot(standById[id]);
+    return { x: spot.x - Math.sin(spot.yaw) * back + Math.cos(spot.yaw) * side, z: spot.z - Math.cos(spot.yaw) * back - Math.sin(spot.yaw) * side, yaw: spot.yaw };
+  };
+  const watch = (page) =>
+    page.evaluate(() => {
+      const seen = (window.__goshuin = { toasts: [] });
+      const node = document.getElementById("toast");
+      new MutationObserver(() => {
+        if (node.classList.contains("show") && seen.toasts.at(-1) !== node.textContent) seen.toasts.push(node.textContent);
+      }).observe(node, { childList: true, characterData: true, subtree: true, attributes: true });
+    });
+  const toasted = (page, text) => until(page, (wanted) => window.__goshuin.toasts.includes(wanted), text, { what: `"${text}" (${page.label})` });
+  const toasts = (page) => page.evaluate(() => window.__goshuin.toasts);
+  const rally = (page) => game(page, () => window.__game.state.rally);
+  const stands = (page) => game(page, () => window.__game.state.play.goshuin);
+  const pressed = (page, id) =>
+    until(page, ([me, stand]) => window.__game.events.some((event) => event.kind === "played" && event.play === "goshuin" && event.id === me && event.stand === stand), [page.guestId, id], { what: `${page.label}: ${id} 도장` });
+  /** What of the page lies over a box of it, by id: the things a thumb presses and the boxes a guest reads. */
+  const overlaps = (page, selector, others = "#stick, #jump, #help, #side, #top, #talk, #playground") =>
+    page.evaluate(
+      ([own, rest]) => {
+        const box = document.querySelector(own).getBoundingClientRect();
+        const shown = [...document.querySelectorAll(rest)].filter((node) => node.checkVisibility?.({ visibilityProperty: true }) ?? !node.hidden);
+        return {
+          inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+          over: shown.filter((node) => { const r = node.getBoundingClientRect(); return r.width > 0 && r.left < box.right && box.left < r.right && r.top < box.bottom && box.top < r.bottom; }).map((node) => node.id),
+        };
+      },
+      [selector, others],
+    );
+  const book = (page) =>
+    page.evaluate(() => {
+      const sheet = document.getElementById("sheet");
+      const box = sheet.getBoundingClientRect();
+      const pages = [...sheet.querySelectorAll(".gs-page")];
+      const widths = pages.map((node) => Math.round(node.getBoundingClientRect().width));
+      return {
+        open: !sheet.hidden,
+        kind: sheet.dataset.kind ?? null,
+        title: document.getElementById("sheet-title").textContent,
+        inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+        pages: pages.length,
+        sealed: pages.filter((node) => node.classList.contains("sealed")).map((node) => node.dataset.stand),
+        dates: pages.filter((node) => node.classList.contains("sealed")).map((node) => node.querySelector("figcaption small").textContent),
+        names: pages.map((node) => node.querySelector("figcaption b").textContent),
+        columns: new Set(pages.map((node) => Math.round(node.getBoundingClientRect().left))).size,
+        narrowest: Math.min(...widths),
+        cover: sheet.querySelector(".gs-count")?.textContent.replace(/\s+/g, "") ?? null,
+        worn: Boolean(sheet.querySelector(".gs-cover.worn .gs-done")),
+        lede: sheet.querySelector(".gs-lede")?.textContent ?? null,
+        seals: sheet.querySelectorAll(".gs-page.sealed .gs-seal").length,
+        helpHidden: getComputedStyle(document.getElementById("help")).visibility === "hidden",
+      };
+    });
+  const sealOf = (page, id) => game(page, (guest) => window.__game.state.actors.find((actor) => actor.id === guest)?.seal ?? null, id);
+  for (const page of all) await watch(page);
+
+  // 1. The stands of the alley are there for everyone from the start; the park's come with the park.
+  for (const page of all) {
+    const seen = await until(page, (count) => (window.__game.state.play.goshuin?.drawn.length >= count ? window.__game.state.play.goshuin : null), alleyIds.length, { what: `${page.label}: 골목의 스탬프대`, timeout: 60000 });
+    assert.deepEqual([seen.drawn, seen.read, seen.solid], [alleyIds, [], STANDS.length], `${page.label}: 골목의 스탬프대만 서 있고, 모두 막혀 있다`);
+    assert.deepEqual(await rally(page), { open: false, count: 0, total: STANDS.length, seals: [], worn: false, moment: null }, `${page.label}: 빈 고슈인초`);
+    assert.equal(await page.locator('#side button[aria-label="고슈인초"]').count(), 1, `${page.label}: 고슈인초 버튼`);
+  }
+  // A guest cannot walk through a stand: the walk toward it from the front ends at its desk.
+  await put(a, before("festival", 1.2));
+  await game(a, ([x, z]) => window.__game.walkTo(x, z), [standById.festival.at[0], standById.festival.at[2]]);
+  await sleep(2500);
+  const stopped = (await state(a)).pose;
+  assert.ok(Math.abs(stopped.x - standById.festival.at[0]) > RALLY.box.depth / 2 + 0.2, `스탬프대는 지나갈 수 없다: x ${stopped.x.toFixed(2)}`);
+  pass("고슈인: 세 화면에 골목의 스탬프대 넷이 서 있고, 걸어서 지나갈 수 없음");
+
+  // 2. The key over a stand, on the desktop and on the phone, and the stand close up in both tiers.
+  await put(a, before("festival"));
+  await put(b, before("festival", 0.9, 1.3));
+  await put(c, before("lane"));
+  await act(a, "도장 찍기").waitFor();
+  await barStatus(a, "축제 골목 스탬프대예요.");
+  await act(c, "도장 찍기").waitFor();
+  await settle(a);
+  await settle(b);
+  await settle(c);
+  await shot(a, "70-goshuin-stand-desktop");
+  await shot(b, "70-goshuin-stand-beside-desktop");
+  await shot(c, "70-goshuin-stand-phone");
+  const key = await overlaps(c, "#prompt");
+  assert.deepEqual(key, { inside: true, over: [] }, "휴대폰: 스탬프대 위의 키는 화면 안에 있고 다른 버튼과 겹치지 않는다");
+
+  // 3. A presses: the seal lands on its page for A, B beside them sees and hears it, and nobody is told across the room.
+  await useFocus(a, "도장 찍기");
+  await pressed(a, "festival");
+  const moment = await until(a, () => document.getElementById("goshuin-moment")?.dataset.stand ?? null, null, { what: "A의 화면에 도장이 찍히는 종이" });
+  assert.equal(moment, "festival");
+  assert.deepEqual(
+    await a.evaluate(() => {
+      const node = document.getElementById("goshuin-moment");
+      return [node.querySelectorAll(".gs-page.sealed.gs-fresh .gs-seal").length, node.querySelector(".gs-tally").textContent.replace(/\s+/g, " ").trim(), getComputedStyle(node).pointerEvents];
+    }),
+    [1, "祭 축제 골목 도장 1 / " + STANDS.length, "none"],
+    "붉은 도장이 찍힌 한 장과 몇 번째인지, 그리고 그 종이는 조작을 가로막지 않는다",
+  );
+  await sleep(700);
+  await shot(a, "71-goshuin-press-desktop");
+  await shot(b, "71-goshuin-press-seen-desktop");
+  const seen = await stagedPlay(b, "goshuin", a.guestId, 1);
+  assert.deepEqual([seen.notes.said, seen.marks.map((mark) => [mark.name, mark.sound?.key])], [{ text: "祭 도장 쾅!", tone: "guest" }, [["press", "bowlDown"]]], "B는 A의 머리 위에서 어느 도장인지 읽고, 도장 소리를 듣는다");
+  assert.deepEqual((await rally(a)).seals, ["festival"]);
+  assert.deepEqual([(await rally(b)).count, (await rally(c)).count], [0, 0], "다른 손님의 책은 그대로다");
+  assert.equal((await state(a)).me.look.seal, undefined, "한 장으로는 표가 붙지 않는다");
+  assert.deepEqual((await toasts(b)).concat(await toasts(c)).filter((line) => line.includes("도장")), [], "도장 하나는 방 전체에 알리지 않는다");
+  // The stand says quietly that it is in the book, and offers no key; pressing again is refused in so many words.
+  await until(a, () => window.__game.state.play.goshuin.read.includes("festival"), null, { what: "찍은 스탬프대의 조용한 한 줄" });
+  assert.equal(await act(a, "도장 찍기").count(), 0, "이미 찍은 스탬프대에는 키가 없다");
+  await until(a, () => !document.getElementById("goshuin-moment"), null, { what: "종이가 들어감" });
+  await game(a, (pick) => window.__game.game.play("goshuin", null, pick), standIndex("festival"));
+  await toasted(a, "이 스탬프대의 도장은 이미 받았어요.");
+  await shot(a, "71-goshuin-pressed-stand-desktop");
+  pass("고슈인: 스탬프대 위의 키, 도장이 찍히는 종이, 옆 손님이 보는 머리 위의 한 줄과 소리, 이미 찍은 스탬프대의 조용한 한 줄");
+
+  // 4. The book on the desktop: its key opens and shuts it, its button and Escape too.
+  await a.locator("#world").focus();
+  await a.keyboard.press("KeyJ");
+  await until(a, () => !document.getElementById("sheet").hidden, null, { what: "J로 고슈인초 열기" });
+  const first = await book(a);
+  assert.deepEqual(
+    [first.kind, first.title, first.inside, first.pages, first.sealed, first.cover, first.worn, first.seals, first.helpHidden],
+    ["goshuin", "고슈인초", true, STANDS.length, ["festival"], "1/" + STANDS.length, false, 1, true],
+    "고슈인초: 스탬프대마다 한 장, 찍은 장에 붉은 도장",
+  );
+  assert.match(first.dates[0], /^\d{4}\. \d{1,2}\. \d{1,2}\.$/, "찍은 날짜");
+  assert.deepEqual(first.names, STANDS.map((stand) => stand.seal.name), "장마다 그곳의 이름");
+  assert.equal(first.columns, 5, "넓은 화면에서는 한 줄에 다섯 장");
+  assert.equal(await a.locator("#stamps").isHidden(), true, "단골 도장 카드와는 다른 것이다");
+  await a.keyboard.press("KeyJ");
+  await until(a, () => document.getElementById("sheet").hidden, null, { what: "J로 고슈인초 닫기" });
+  await a.locator('#side button[aria-label="고슈인초"]').click();
+  await until(a, () => !document.getElementById("sheet").hidden, null, { what: "버튼으로 고슈인초 열기" });
+  await a.keyboard.press("Escape");
+  await until(a, () => document.getElementById("sheet").hidden, null, { what: "Esc로 고슈인초 닫기" });
+
+  // 5. The park's stands come with the park: A presses at the gate, the phone at the clock.
+  await put(a, before("park"));
+  await put(c, before("clock"));
+  for (const page of [a, c]) {
+    await until(page, () => window.__game.state.districts.park === "in", null, { what: `${page.label}: 공원이 들어옴`, timeout: 60000 });
+    await until(page, (ids) => ids.every((id) => window.__game.state.play.goshuin.drawn.includes(id)), parkIds, { what: `${page.label}: 공원의 스탬프대` });
+  }
+  assert.deepEqual((await stands(b)).drawn.filter((id) => parkIds.includes(id)), [], "공원을 읽지 않은 화면에는 공원의 스탬프대가 서 있지 않다");
+  await useFocus(a, "도장 찍기");
+  await pressed(a, "park");
+  assert.deepEqual((await rally(a)).seals, ["festival", "park"]);
+  await settle(c);
+  await shot(c, "72-goshuin-park-stand-phone");
+  await useFocus(c, "도장 찍기");
+  await pressed(c, "clock");
+  await until(c, () => document.getElementById("goshuin-moment")?.dataset.stand === "clock", null, { what: "휴대폰의 도장 종이" });
+  await sleep(900);
+  const card = await overlaps(c, "#goshuin-moment", "#stick, #jump, #help, #side, #top, #talk, #playground, #prompt");
+  assert.deepEqual(card, { inside: true, over: [] }, "휴대폰: 도장이 찍히는 종이는 조이스틱, 점프 버튼, 도움말 상자, 위쪽 버튼과 겹치지 않는다");
+  await shot(c, "72-goshuin-press-phone");
+  await until(c, () => !document.getElementById("goshuin-moment"), null, { what: "휴대폰의 종이가 들어감" });
+
+  // 6. The book on the phone: its button opens it over the lower part of the screen, two pages across.
+  await c.locator('#side button[aria-label="고슈인초"]').tap();
+  await until(c, () => !document.getElementById("sheet").hidden, null, { what: "휴대폰에서 고슈인초 열기" });
+  const small = await book(c);
+  assert.deepEqual([small.inside, small.pages, small.sealed, small.cover, small.columns, small.helpHidden], [true, STANDS.length, ["clock"], "1/" + STANDS.length, 2, true], "휴대폰의 고슈인초: 화면 안에 두 장씩");
+  assert.ok(small.narrowest >= 150, `휴대폰에서도 한 장이 읽을 만큼 크다: ${small.narrowest}px`);
+  // The page pressed last lands again as the book opens: the picture waits for the ink.
+  await sleep(1800);
+  await shot(c, "73-goshuin-book-phone");
+  await c.locator(".gs-page.sealed").scrollIntoViewIfNeeded();
+  await sleep(300);
+  await shot(c, "73-goshuin-book-page-phone");
+  await c.locator("#sheet-close").tap();
+  await until(c, () => document.getElementById("sheet").hidden, null, { what: "휴대폰에서 고슈인초 닫기" });
+  await a.keyboard.press("KeyJ");
+  await until(a, () => document.querySelectorAll("#sheet .gs-page.sealed").length === 2, null, { what: "A의 책에 두 장" });
+  await sleep(1800);
+  await shot(a, "73-goshuin-book-desktop");
+  await a.keyboard.press("KeyJ");
+  pass("고슈인: 공원의 스탬프대는 공원과 함께 서고, 데스크톱과 휴대폰에서 고슈인초가 열리며 휴대폰에서 다른 버튼과 겹치지 않음");
+
+  // 7. The book is the guest's across visits: a reload is a new guest to the room, and the room hears what the book has.
+  await a.reload();
+  await enter(a, "동규", "a", 0);
+  await watch(a);
+  assert.deepEqual((await rally(a)).seals, ["festival", "park"], "다시 온 손님의 책은 그대로다");
+  await until(a, () => window.__game.state.me.seals > 0, null, { what: "방이 지난 방문의 도장을 안다" });
+  await put(a, before("festival"));
+  await until(a, () => window.__game.state.play.goshuin.read.includes("festival"), null, { what: "지난 방문에 찍은 스탬프대의 한 줄" });
+  assert.equal(await act(a, "도장 찍기").count(), 0, "지난 방문에 찍은 스탬프대에는 키가 없다");
+
+  // 8. The third seal fills this server's short rally: everyone is told once, the book opens with 満願, and A wears the seal.
+  await put(a, before("lane"));
+  await put(b, before("lane", 1.4, 1.2));
+  await useFocus(a, "도장 찍기");
+  await pressed(a, "lane");
+  const FULL = "동규 님이 고슈인초를 다 채웠어요! 満願";
+  await toasted(b, FULL);
+  await toasted(c, FULL);
+  for (const page of all) assert.equal(await until(page, (id) => window.__game.state.guests.find((guest) => guest.id === id)?.look.seal === true, a.guestId, { what: `${page.label}: 다 채운 손님의 모습` }), true);
+  for (const page of [b, c]) assert.equal(await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.seal === true, a.guestId, { what: `${page.label}: 이름표의 붉은 도장` }), true);
+  assert.deepEqual([await sealOf(b, b.guestId), await sealOf(b, c.guestId)], [false, false], "다 채우지 않은 손님의 이름표에는 없다");
+  assert.equal((await stagedPlay(b, "goshuin", a.guestId, 1)).notes.said.text, "고슈인초 완성! 満願");
+  await settle(b);
+  await shot(b, "74-goshuin-full-seen-desktop");
+  await until(a, () => !document.getElementById("sheet").hidden && document.querySelector("#sheet .gs-cover.worn .gs-done"), null, { what: "다 채운 고슈인초가 열림" });
+  const done = await book(a);
+  assert.deepEqual([done.sealed, done.worn, (await rally(a)).worn], [["festival", "lane", "park"], true, true], "다 채운 책의 표지에 満願");
+  assert.equal(done.lede, "새 스탬프대가 생겼어요. " + (STANDS.length - 3) + "곳이 남았어요.", "다 채운 뒤에 장이 늘어난 책: 표는 그대로이고 남은 곳을 말한다");
+  await sleep(1500);
+  await shot(a, "74-goshuin-full-book-desktop");
+  await a.keyboard.press("Escape");
+  // Told once: a later seal is a seal like any other.
+  await put(a, before("cart"));
+  await useFocus(a, "도장 찍기");
+  await pressed(a, "cart");
+  await sleep(600);
+  for (const page of [b, c]) assert.equal((await toasts(page)).filter((line) => line === FULL).length, 1, `${page.label}: 다 채웠다는 말은 한 번만`);
+
+  // 9. The mark is the guest's on their next visit too.
+  await a.reload();
+  await enter(a, "동규", "a", 0);
+  assert.equal((await state(a)).me.look.seal, true, "다음 방문에도 표를 달고 온다");
+  for (const page of [b, c]) await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.seal === true, a.guestId, { what: `${page.label}: 다시 온 손님의 이름표` });
+  assert.deepEqual((await toasts(b)).filter((line) => line === FULL).length, 1, "다시 왔다고 또 알리지 않는다");
+  await put(a, before("festival", 0.3));
+  await put(c, before("festival", 2.1, -0.5));
+  await put(b, before("festival", 2.4, 0.7));
+  await settle(c);
+  await settle(b);
+  await shot(c, "75-goshuin-mark-phone");
+  await shot(b, "75-goshuin-mark-desktop");
+
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "고슈인: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "고슈인: 콘솔 오류가 없어야 한다");
+  pass("고슈인 완성: 다시 들어와도 책이 그대로이고, 세 번째 도장에 방의 모두가 한 번 듣고, 그 손님은 다음 방문에도 이름표에 붉은 도장을 달고 있음");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -3095,13 +3372,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound, keidoro: keidoroRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound, keidoro: keidoroRound, goshuin: goshuinRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma, keidoro 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma, keidoro, goshuin 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -5372,7 +5649,7 @@ try {
     // 사진 on the desktop: the others are told, the controls leave the screen for three seconds, the file is saved.
     await stand(a, 2.2, 4.2);
     const camera = a.locator("#side").getByRole("button", { name: "사진" });
-    const cameraBox = await c.locator("#side button").boundingBox();
+    const cameraBox = await c.locator("#side").getByRole("button", { name: "사진" }).boundingBox();
     assert.ok(cameraBox.width >= 44 && cameraBox.height >= 44, `휴대폰의 사진 단추는 엄지 크기다 (${cameraBox.width}×${cameraBox.height})`);
     const download = a.waitForEvent("download");
     await camera.click();
@@ -5555,6 +5832,9 @@ try {
     // 19. ケイドロ, on a tenth server.
     for (const page of guests.splice(0)) await page.context().close();
     await keidoroRound();
+    // 20. 고슈인, on an eleventh server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await goshuinRound();
   }
 } finally {
   await finish();

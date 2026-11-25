@@ -183,7 +183,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief stamped";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.

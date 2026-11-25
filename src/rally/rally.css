@@ -1,0 +1,350 @@
+/* 고슈인초: the book of the stamp rally, a page per stand, and the seal landing on its page */
+@media (min-width: 721px) {
+  #sheet[data-kind="goshuin"] {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    transform: translateX(-50%);
+    width: min(1040px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
+    max-height: calc(100% - 60px - 20px - var(--safe-t) - var(--safe-b));
+  }
+}
+/* the book is read by itself: the help box behind it would only show as a cut-off corner */
+#game:has(#sheet[data-kind="goshuin"]:not([hidden])) #help {
+  visibility: hidden;
+}
+#sheet[data-kind="goshuin"] {
+  background: rgba(22, 18, 17, 0.96);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gs-defs {
+  position: absolute;
+}
+.gs-lede,
+.gs-foot {
+  margin: 0 4px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  word-break: keep-all;
+}
+.gs-foot {
+  margin: 14px 4px 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.gs-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 721px) {
+  .gs-pages {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+}
+.gs-pages figure {
+  margin: 0;
+}
+.gs-paper,
+.gs-cloth {
+  position: relative;
+  aspect-ratio: 220 / 320;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
+}
+/* washi: warm paper with a few long fibres in it, and the shade of the fold at either edge */
+.gs-paper {
+  background:
+    linear-gradient(90deg, rgba(70, 40, 10, 0.13), rgba(70, 40, 10, 0) 9%, rgba(70, 40, 10, 0) 92%, rgba(70, 40, 10, 0.1)),
+    repeating-linear-gradient(63deg, rgba(120, 90, 50, 0.05) 0 1px, transparent 1px 23px),
+    repeating-linear-gradient(-28deg, rgba(120, 90, 50, 0.04) 0 1px, transparent 1px 37px),
+    radial-gradient(120% 90% at 30% 20%, #f6eedc, #ecdfc6);
+}
+.gs-paper::after {
+  content: "";
+  position: absolute;
+  inset: 5.5% 6%;
+  border: 1px solid rgba(110, 80, 50, 0.22);
+  pointer-events: none;
+}
+.gs-paper svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gs-red text {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", "Noto Serif KR", "AppleMyungjo", serif;
+  font-weight: 800;
+  fill: #c2261a;
+}
+.gs-red rect,
+.gs-red circle {
+  stroke: #c2261a;
+}
+.gs-seal {
+  mix-blend-mode: multiply;
+  opacity: 0.9;
+}
+.gs-ink text {
+  font-family: "Yuji Syuku", "Kaiti SC", "STKaiti", "KaiTi", "Klee One", "YuKyokasho", "Hiragino Mincho ProN", "Yu Mincho", "Songti SC", "Noto Serif KR", "AppleMyungjo", serif;
+  font-weight: 600;
+  fill: #17120f;
+}
+.gs-faint rect {
+  stroke: rgba(110, 80, 50, 0.34);
+  stroke-dasharray: 7 6;
+  stroke-width: 2;
+}
+.gs-faint rect + rect {
+  display: none;
+}
+.gs-faint text {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", "Noto Serif KR", "AppleMyungjo", serif;
+  font-weight: 800;
+  fill: rgba(110, 80, 50, 0.17);
+}
+.gs-page.blank .gs-paper {
+  filter: brightness(0.86) saturate(0.8);
+}
+.gs-pages figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 2px 0;
+  font-size: 12.5px;
+  line-height: 1.3;
+  word-break: keep-all;
+}
+.gs-pages figcaption b {
+  color: #ffe2bf;
+  font-weight: 600;
+}
+.gs-pages figcaption small {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.gs-page.blank figcaption b {
+  color: var(--ink-soft);
+}
+/* the cover: indigo cloth with a hemp-leaf weave, the title on its paper slip */
+.gs-cloth {
+  background:
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 13px),
+    repeating-linear-gradient(-60deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 13px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 11px),
+    linear-gradient(160deg, #26355a, #172038);
+  border-radius: 5px;
+}
+.gs-slip {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 27%;
+  height: 56%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  background: #f3ead8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.gs-slip span {
+  writing-mode: vertical-rl;
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Songti SC", "Noto Serif KR", "AppleMyungjo", serif;
+  font-weight: 800;
+  font-size: clamp(17px, 2.1vw, 25px);
+  letter-spacing: 0.2em;
+  color: #17120f;
+}
+.gs-count {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9%;
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  color: rgba(243, 234, 216, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+.gs-count b {
+  font-size: 26px;
+  color: #f3ead8;
+}
+.gs-count i {
+  margin: 0 3px;
+  font-style: normal;
+  opacity: 0.6;
+}
+.gs-done {
+  position: absolute;
+  right: 2%;
+  bottom: 17%;
+  width: 42%;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 0 1px rgba(255, 220, 200, 0.5));
+}
+.gs-cover .gs-red text {
+  fill: #e2483a;
+}
+.gs-cover .gs-red circle {
+  stroke: #e2483a;
+}
+
+/* a seal that has just landed: it comes down on the page, then the brush writes over it */
+.gs-fresh .gs-seal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gs-land 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) 0.3s both;
+}
+.gs-fresh .gs-brush {
+  animation: gs-write 0.7s ease-out 0.85s both;
+}
+@keyframes gs-land {
+  from {
+    opacity: 0;
+    transform: scale(1.9) rotate(-8deg);
+  }
+  55% {
+    opacity: 0.94;
+  }
+  to {
+    opacity: 0.94;
+    transform: none;
+  }
+}
+@keyframes gs-write {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* the moment after a press: the one page, over the scene, out of the way of every control */
+#goshuin-moment {
+  position: absolute;
+  left: 50%;
+  top: calc(86px + var(--safe-t));
+  width: 190px;
+  margin-left: -95px;
+  pointer-events: none;
+  z-index: 4;
+  animation: gs-moment 3.4s ease both;
+}
+#goshuin-moment .gs-pages {
+  display: block;
+}
+#goshuin-moment figcaption {
+  display: none;
+}
+.gs-tally {
+  margin: 8px -30px 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  text-align: center;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gs-tally b {
+  color: #ff8d7c;
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif KR", serif;
+}
+.gs-tally i {
+  margin-left: 6px;
+  font-style: normal;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes gs-moment {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.92);
+  }
+  7%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(34vw, -60px) scale(0.3);
+  }
+}
+#game.shooting #goshuin-moment,
+#game.closeup #goshuin-moment {
+  display: none;
+}
+/* on a phone: at the right, under the buttons beside the scene, clear of the help box, the stick and the jump button */
+@media (max-width: 720px) {
+  #goshuin-moment {
+    left: auto;
+    right: calc(10px + var(--safe-r));
+    top: calc(176px + var(--safe-t));
+    width: 132px;
+    margin-left: 0;
+    animation-name: gs-moment-side;
+  }
+  .gs-tally {
+    margin: 6px 0 0;
+    padding: 5px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: normal;
+    word-break: keep-all;
+  }
+  .gs-tally i {
+    display: block;
+    margin: 0;
+  }
+}
+@keyframes gs-moment-side {
+  0% {
+    opacity: 0;
+    transform: translateX(20px) scale(0.92);
+  }
+  7%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(30px, -70px) scale(0.3);
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #goshuin-moment {
+    left: 50%;
+    right: auto;
+    top: calc(52px + var(--safe-t));
+    width: 104px;
+    margin-left: -52px;
+    animation-name: gs-moment;
+  }
+  .gs-tally {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-fresh .gs-seal,
+  .gs-fresh .gs-brush,
+  #goshuin-moment {
+    animation: none;
+  }
+}

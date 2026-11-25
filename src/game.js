@@ -20,6 +20,8 @@ import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
 import { createFestival } from "./festival/index.js";
 import { createFireworks } from "./festival/fireworks.js";
+import { BOOK_TOOL, createRally } from "./rally/index.js";
+import { sealedIds, wearsSeal } from "./rally/book.js";
 import { readFestAct } from "./festival/places.js";
 import { helpWith, readPlayAct } from "./play/bar.js";
 import { interactables, pickFocus } from "./play/focus.js";
@@ -265,6 +267,8 @@ export function createGame({
   };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
+  /** 고슈인: this guest's 고슈인초 and the seal landing on its page (src/rally/index.js), from the start of the visit. */
+  let rally = null;
   let snapshot = null;
   let status = "connecting";
   let dripTimer = 2;
@@ -1304,9 +1308,10 @@ export function createGame({
         if (marking) marking.sound = sound;
         else (record.notes.sounds ??= []).push(sound);
       },
-      shout(id, text, seconds, tone = "shout") {
+      /** `aside` false keeps it to the guests who see the one it is over: out of their view it is not shown at the screen's edge. */
+      shout(id, text, seconds, tone = "shout", { aside = true } = {}) {
         const actor = shown(id);
-        if (actor) labels.bubble(actor.headTop, text, { seconds, tone });
+        if (actor) labels.bubble(actor.headTop, text, { seconds, tone, aside });
         record.notes.said = { text, tone };
       },
       over(id, prop, { seconds, motion, wait = 0 }) {
@@ -1493,6 +1498,11 @@ export function createGame({
         if (kinds[event.play]?.props) props.warm();
         stagePlay(stageOf(event), event);
       }
+      // 고슈인: the room took this guest's press. The book is kept whether or not anyone is looking at the page.
+      if (mine && event.play === "goshuin" && rally?.pressed(event)) {
+        client.book?.({ seals: rally.sealed, worn: rally.worn });
+        if (event.full) audio.chime();
+      }
       if (mine && event.play === play.offer?.kind) play.offer = null;
       // What a kind offers this guest after what happened is theirs to answer whoever did it.
       const offer = promptFor(event, { myId: client.id, names, rules: client.rules ?? {} });
@@ -1525,6 +1535,8 @@ export function createGame({
    * and is not sent.
    */
   function doPlay(kind, targetId = null, pick = null) {
+    // 고슈인초 is the page's own book: its button opens it, and nothing is sent.
+    if (kind === BOOK_TOOL) return Boolean(rally?.toggle("button"));
     const entry = kinds[kind];
     if (!client || !entry?.available) return false;
     const target = targetId ? (snapshot?.guests.find((guest) => guest.id === targetId) ?? null) : null;
@@ -1722,8 +1734,20 @@ export function createGame({
     regular.greeted = false;
     saveRegular(storage(), regular.record);
     if (isFull(regular.record)) look = { ...look, star: true };
+    // 고슈인: the book is in the same record. The room hears which stands it has, and a book that was full keeps its mark.
+    if (wearsSeal(regular.record.goshuin)) look = { ...look, seal: true };
+    rally?.dispose();
+    rally = createRally({
+      hud,
+      track,
+      load: () => regular.record.goshuin,
+      save(book) {
+        regular.record = { ...regular.record, goshuin: book };
+        saveRegular(storage(), regular.record);
+      },
+    });
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room, url, calm, aff });
+    client = connect({ name, look, room, url, calm, aff, seals: sealedIds(regular.record.goshuin) });
     festival.connect(client);
     fireworks.connect(client);
     client.on("status", (next) => {
@@ -1755,6 +1779,8 @@ export function createGame({
       models,
       loadModel,
       actorOf: (id) => actors.get(id) ?? null,
+      // 고슈인: a stand of a district is drawn while that district is in.
+      districtIn: (name) => districts.isIn(name),
     });
     hud.setChips(client.phrases);
     hud.showGame();
@@ -2200,7 +2226,7 @@ export function createGame({
       barTimer = 0.1;
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
-      hud.setTools(offers("tool", view));
+      hud.setTools([...offers("tool", view), ...(rally ? [rally.tool()] : [])]);
       hud.setGame(
         gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, near: !seated && placeAt(loco.pose.x, loco.pose.z) === "park" }),
       );
@@ -2389,6 +2415,10 @@ export function createGame({
     },
     festival,
     fireworks,
+    /** 고슈인: the guest's book (src/rally/index.js), or null before the visit begins. */
+    get rally() {
+      return rally;
+    },
     splashes,
     props,
     districts,
@@ -2448,6 +2478,7 @@ export function createGame({
       mounted?.dispose();
       festival.dispose();
       fireworks.dispose();
+      rally?.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();
       bowls.dispose();

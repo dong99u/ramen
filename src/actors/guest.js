@@ -327,6 +327,10 @@ export function createGuestActor({ guest, model, ctx }) {
       return tag.box;
     },
     /** What the name tag carries about the line right now, or null. */
+    /** Whether the name tag carries the red seal of a full 고슈인초. */
+    get seal() {
+      return tag.seal;
+    },
     get badge() {
       return tag.badge;
     },
@@ -653,6 +657,8 @@ export function createGuestActor({ guest, model, ctx }) {
       }
       rig.shadow.material.opacity = 0.5 - 0.2 * seat;
       tag.setBadge(env.badge ?? null);
+      // 고슈인: the mark of a full book is part of the look, and may come while the guest is here.
+      tag.setSeal(guestNow.look?.seal === true);
     },
     onEvent(event, env = {}) {
       const map = GUEST_EVENT_CLIP[event.kind];

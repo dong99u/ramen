@@ -98,6 +98,8 @@ export function connectRoom(options = {}) {
     token: randomText(24),
     id: randomText(10),
     aff: options.aff ?? undefined,
+    // 고슈인: the stands this guest's book already has, by id (src/rally/book.js).
+    seals: Array.isArray(options.seals) ? [...options.seals] : [],
   };
 
   const listeners = {
@@ -272,6 +274,7 @@ export function connectRoom(options = {}) {
       adopt: playedAlone,
       calm,
       aff: profile.aff,
+      seals: profile.seals,
       ...mine,
     });
   }
@@ -781,6 +784,16 @@ export function connectRoom(options = {}) {
     star() {
       profile.look = { ...(profile.look ?? {}), star: true };
       post(toServer.star());
+    },
+    /**
+     * 고슈인: the guest's book as the page keeps it now, after the room took a
+     * press: the stands it has and whether its guest wears the mark of a full
+     * one. Nothing is sent: the room knows already, and the next hello (a
+     * reconnect, a room this page plays alone) says it again.
+     */
+    book({ seals, worn }) {
+      profile.seals = [...seals];
+      if (worn) profile.look = { ...(profile.look ?? {}), seal: true };
     },
     /**
      * 놀이터 놀이: this guest leaves the game on the field. The room answers

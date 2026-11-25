@@ -54,6 +54,7 @@ export const PLAY_REFUSAL = {
   late: "이미 늦었어요.",
   noRound: "먼저 시작해 주세요.",
   empty: "다 썼어요.",
+  stamped: "이미 도장을 받은 스탬프대예요.",
   playing: ({ of }) => (of === "them" ? "그 손님은 놀이 중이에요. 끝나면 청해 주세요." : "놀이 중에는 청할 수 없어요."),
   // 깡통차기 (shared/kankeri.js).
   running: "지금은 한 판이 벌어지고 있어요. 끝나면 다시 열 수 있어요.",
@@ -155,6 +156,14 @@ export const KIND_REFUSAL = {
   keidoro_free: { far: "감옥에 닿아야 풀어 줄 수 있어요.", caught: "잡혀 있어요. 친구가 풀어 줘야 해요.", nobody: "잡힌 친구가 없어요." },
   kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
   kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
+  // 고슈인 (shared/rally.js).
+  goshuin: {
+    stamped: "이 스탬프대의 도장은 이미 받았어요.",
+    pose: { me: "일어서서 스탬프대 앞으로 가 주세요." },
+    far: "스탬프대 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 스탬프대에 갈 수 없어요.",
+    pick: "이 스탬프대는 아직 도장을 받을 수 없어요.",
+  },
 };
 
 /** What a guest has in the hand, as a full hand's sentence names it (`held` of the refusal; absent, the can). */

@@ -11,7 +11,8 @@
     "guest_d": "/models/guest_d.glb",
     "props": "/models/props.glb",
     "festival": "/models/festival.glb",
-    "park": "/models/park.glb"
+    "park": "/models/park.glb",
+    "rally": "/models/rally.glb"
   },
   "modelsLow": {
     "alley": "/models/alley_low.glb",
@@ -2062,6 +2063,20 @@
         "col_": "Same as alley: every box of world.park.boxes, each an axis-aligned upright box. They stand in the page's physics only while the district is in.",
         "light_": "Same as alley: the five park lamps (light_park_gate, _south, _west, _east, _north), the glow of the vending machines and the tube over the toilet doors. They join the light rig with the district and leave with it. The street lamps and lit windows of the town are in the bake only.",
         "drip_": "Same as alley, under the lamps' shades, the clock, the notice board's roof and the toilet's eaves."
+      }
+    },
+    "rally": {
+      "required": [
+        "stamp_stand",
+        "stamp_stand_wood",
+        "stamp_stand_paint",
+        "col_stamp_stand"
+      ],
+      "notes": {
+        "use": "One stamp stand (スタンプ台) of the 고슈인 stamp rally at the file's origin, on the ground, its front on +Z. Nothing is shown as loaded: the page stands a copy of `stamp_stand` at every place of shared/rally.js, turned to the place's `facing`, and the copies share their geometry and materials.",
+        "stamp_stand": "An empty on the ground under the middle of the desk, parenting two meshes: `stamp_stand_wood` (the desk, the posts, the stamp's handle; one grain) and `stamp_stand_paint` (the lettering, the ink pad, the sheets, the cord and the roof on M_tile, and the signboard, a box of lit paper, on M_paper_lantern). The desk's top is 0.80 m up, the signboard runs from 1.10 to 1.36 m and the roof's ridge is at 1.58 m; the whole is 0.65 m wide and 0.42 m deep.",
+        "col_stamp_stand": "The walk collider: 0.56 m wide, 0.42 m deep and 0.98 m tall, the same box as shared/rally.js RALLY.box, which is what the page and the tests place. The posts and the roof above it are thinner than a guest and collide with nothing.",
+        "materials": "The festival's palette: M_wood_dark, M_tile and M_paper_lantern, each colour a vertex-colour tint. There is no light_ anchor: the signboard only glows, and a little of its warmth is in the vertex colour of the desk under it. The lettering (スタンプ, 印) is geometry."
       }
     }
   },

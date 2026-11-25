@@ -1,15 +1,18 @@
 import { dishById, dishIds } from "../shared/dishes.js";
+import { freshBook, readBook } from "./rally/book.js";
 
 /**
  * 단골 도장: what this browser remembers of its guest's visits, in one
  * localStorage record, and what the owner makes of it.
  *
- *   { visits, bowls: { dishId: count }, lastDish, firstAt, lastAt, stamps }
+ *   { visits, bowls: { dishId: count }, lastDish, firstAt, lastAt, stamps, goshuin }
  *
  * `visits` counts once per day per browser; `bowls` the bowls finished of each
  * dish; `lastDish` the last one finished; `firstAt`, `lastAt` epoch ms;
  * `stamps` the dishes stamped on the card, in the order they landed: one per
- * distinct dish, and the card is full at one of each.
+ * distinct dish, and the card is full at one of each. `goshuin` is another
+ * thing altogether, kept here because it is the same guest's: the 고슈인초 of
+ * the stamp rally (src/rally/book.js).
  *
  * Everything here is pure but `loadRegular` and `saveRegular`, the boundary.
  * A record that does not read is a fresh one, field by field; nothing throws.
@@ -18,7 +21,7 @@ export const REGULAR_KEY = "ramen-regular";
 export const CARD = dishIds.length;
 
 export function freshRegular() {
-  return { visits: 0, bowls: {}, lastDish: null, firstAt: null, lastAt: null, stamps: [] };
+  return { visits: 0, bowls: {}, lastDish: null, firstAt: null, lastAt: null, stamps: [], goshuin: freshBook() };
 }
 
 const count = (n) => (Number.isInteger(n) && n >= 0 ? n : 0);
@@ -45,6 +48,7 @@ export function readRegular(raw) {
     firstAt: time(value.firstAt),
     lastAt: time(value.lastAt),
     stamps,
+    goshuin: readBook(value.goshuin),
   };
 }
 

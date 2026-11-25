@@ -8,6 +8,7 @@ import { kankeri } from "./kankeri.js";
 import { keidoro } from "./keidoro.js";
 import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
+import { STANDS, fullAt, sealCount, sealIds, sealsOf } from "./rally.js";
 import { STREET } from "./street.js";
 import { advance, can, freshVisit } from "./visit.js";
 
@@ -89,6 +90,8 @@ export const defaultRules = Object.freeze({
   keidoroReach: 1.3,
   keidoroFreeReach: 1,
   keidoroSlack: 0.8,
+  // 고슈인 (shared/rally.js): how many seals fill a book. Every stand, unless a test wants a short rally.
+  goshuinFull: STANDS.length,
   sky: null,
 });
 
@@ -1074,6 +1077,9 @@ const handlers = {
     });
     if (input.carry) restore(room, guest, input.carry, events);
     if (input.kept) takeUp(room, guest, input.kept);
+    // 고슈인: the book is the guest's across visits. Their page says which stands it has, and a book that was full keeps its mark.
+    if (input.seals?.length) guest.seals = sealsOf([...sealIds(guest.seals), ...input.seals]);
+    if (sealCount(guest.seals) >= fullAt(room.rules) && !guest.look.seal) guest.look = { ...guest.look, seal: true };
     guest.near =
       Math.hypot(guest.x - cartSpot.x, guest.z - cartSpot.z) <=
       world.greetRadius;

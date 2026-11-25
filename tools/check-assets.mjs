@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Checks every GLB in public/models against shared/contract.json.
-// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival park]
+// Usage: node tools/check-assets.mjs [alley yatai owner ramen guest_a guest_b guest_c guest_d props festival park rally]
 // A name with _low (alley_low, owner_low, guest_a_low, ...) checks the phone file from contract.modelsLow.
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { RALLY } from "../shared/rally.js";
+import { colBoxes } from "./col-boxes.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const contract = JSON.parse(
@@ -18,6 +20,8 @@ const budgets = {
   props: { triangles: 60_000, megabytes: 2, texture: 1024 },
   festival: { triangles: 60_000, megabytes: 2, texture: 1024 },
   park: { triangles: 80_000, megabytes: 1, texture: 1024 },
+  // The stamp stand is drawn at every place of shared/rally.js: it stays a few hundred triangles and a few kilobytes.
+  rally: { triangles: 1_500, megabytes: 0.05, texture: 64 },
 };
 // The phone files: lighter people, and an alley, cart and ramen with small textures (tools/make-low.mjs).
 const lowCharacter = { triangles: 16_000, megabytes: 2, texture: 1024 };
@@ -279,6 +283,16 @@ function check(given) {
       if (node.name?.startsWith("light_") && !node.extras?.color)
         problems.push(node.name + " has no extras.color");
   }
+  if (kind === "rally") {
+    // The page and the tests place the stand's collider from shared/rally.js: the model's own box must be that box.
+    const box = standBoxes.find((item) => item.name === "col_stamp_stand");
+    const want = { minX: -RALLY.box.width / 2, maxX: RALLY.box.width / 2, minY: 0, maxY: RALLY.box.height, minZ: -RALLY.box.depth / 2, maxZ: RALLY.box.depth / 2 };
+    for (const [side, value] of Object.entries(want))
+      if (!box || Math.abs(box[side] - value) > 0.005)
+        problems.push("col_stamp_stand " + side + " is " + box?.[side]?.toFixed(3) + ", shared/rally.js RALLY.box says " + value);
+    if ((gltf.meshes ?? []).reduce((sum, mesh) => sum + mesh.primitives.length, 0) > 4)
+      problems.push("more than three drawn primitives: every stand in view costs that many draw calls");
+  }
   if (kind === "ramen")
     for (const node of gltf.nodes ?? []) {
       if (!node.name?.startsWith("dish_")) continue;
@@ -344,6 +358,7 @@ const names = process.argv.slice(2).length
       ...Object.keys(contract.models),
       ...Object.keys(contract.modelsLow ?? {}).map((name) => name + LOW),
     ];
+const standBoxes = names.includes("rally") && existsSync(root + "public" + contract.models.rally) ? await colBoxes("rally") : [];
 let failed = false;
 for (const name of names) {
   const result = check(name);

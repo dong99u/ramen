@@ -36,6 +36,8 @@ import close from "lucide-static/icons/x.svg?raw";
 import calm from "lucide-static/icons/shield.svg?raw";
 import jump from "lucide-static/icons/arrow-big-up.svg?raw";
 import eye from "lucide-static/icons/eye.svg?raw";
+import stamp from "lucide-static/icons/stamp.svg?raw";
+import book from "lucide-static/icons/book-open.svg?raw";
 
 export const icons = {
   arrow,
@@ -76,6 +78,8 @@ export const icons = {
   calm,
   jump,
   eye,
+  stamp,
+  book,
 };
 
 export const icon = (key) =>
