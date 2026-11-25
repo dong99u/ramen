@@ -1,11 +1,13 @@
 // 놀이터 놀이 on the page: what game.js asks of the game that is on, answered
-// by that game's own file (play/kankeri.js, play/daruma.js, play/keidoro.js).
+// by that game's own file (play/kankeri.js, play/daruma.js, play/keidoro.js, play/beigoma.js).
 // game.js knows no game by name; a new game is one more row of `pages`. What
 // the games' files do alike is play/session.js.
 import { running } from "../../shared/game.js";
 import { daruma as darumaRules } from "../../shared/daruma.js";
 import { KANKERI, kankeri as kankeriRules } from "../../shared/kankeri.js";
 import { keidoro as keidoroRules } from "../../shared/keidoro.js";
+import { beigoma as beigomaRules } from "../../shared/beigoma.js";
+import * as beigoma from "./beigoma.js";
 import * as daruma from "./daruma.js";
 import * as kankeri from "./kankeri.js";
 import * as keidoro from "./keidoro.js";
@@ -16,9 +18,10 @@ const pages = {
   kankeri: { ...kankeri, postOf: () => KANKERI.post },
   daruma,
   keidoro,
+  beigoma,
 };
 /** The rules of each game as the room has them (shared/): whose side a guest is on, and which shouts the game has. */
-const rules = { kankeri: kankeriRules, daruma: darumaRules, keidoro: keidoroRules };
+const rules = { kankeri: kankeriRules, daruma: darumaRules, keidoro: keidoroRules, beigoma: beigomaRules };
 const of = (game) => (game ? (pages[game.kind] ?? null) : null);
 
 /**

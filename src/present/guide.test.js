@@ -1,4 +1,4 @@
-// 놀이 방법: the three games' guides (play/guide.js), as the page teaches them. The words are kept true to the rules by test: every role has its row, and every number is read from the rules, none typed.
+// 놀이 방법: the park games' guides (play/guide.js), as the page teaches them. The words are kept true to the rules by test: every role has its row, and every number is read from the rules, none typed.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -8,11 +8,12 @@ import { defaultRules } from "../../shared/room-core.js";
 import { publicRules } from "../../shared/protocol.js";
 import * as daruma from "../play/daruma.js";
 import * as kankeri from "../play/kankeri.js";
+import * as beigoma from "../play/beigoma.js";
 import * as keidoro from "../play/keidoro.js";
 import { SITUATIONS, briefOf, controlsOf, firstOf, learn, numbersIn, readLearnt } from "../play/guide.js";
 import { banner, guideCard } from "../play/playground.js";
 
-const games = { kankeri, daruma, keidoro };
+const games = { kankeri, daruma, keidoro, beigoma };
 const NOW = 1_000_000;
 const names = new Map([["it", "동규"], ["a", "하루"], ["b", "민지"], ["w", "유나"]]);
 /** The names of the icons src/icons.js draws: it imports SVGs, which only the bundler reads. */
@@ -20,7 +21,7 @@ const drawn = readFileSync(new URL("../icons.js", import.meta.url), "utf8").matc
 /** The numbers a guide may say, out of a room's rules: its seconds and minutes, its metres, and the seconds of the shouts' table. */
 const said = (rules) => new Set([...Object.entries(rules).filter(([name, value]) => /Ms$/.test(name) && Number.isFinite(value)).flatMap(([, ms]) => [String(Math.round(ms / 1000)), String(Math.round(ms / 60000))]), String(KANKERI.sight), ...Object.values(CALLS).map((row) => String(Math.round(row.showMs / 1000)))]);
 /** A room whose every time is another, and none of them a number someone would type. */
-const odd = { ...defaultRules, kankeriCountMs: 13000, kankeriRecountMs: 7000, kankeriRoundMs: 11 * 60000, darumaReadyMs: 17000, darumaRoundMs: 9 * 60000, keidoroCountMs: 19000, keidoroSafeMs: 23000, keidoroRoundMs: 14 * 60000, dashRestMs: 29000 };
+const odd = { ...defaultRules, kankeriCountMs: 13000, kankeriRecountMs: 7000, kankeriRoundMs: 11 * 60000, darumaReadyMs: 17000, darumaRoundMs: 9 * 60000, keidoroCountMs: 19000, keidoroSafeMs: 23000, keidoroRoundMs: 14 * 60000, beigomaThrowMs: 17000, beigomaBattleMs: 23000, dashRestMs: 29000 };
 
 test("놀이 방법의 모양: 놀이마다 한 줄 소개, 차례대로의 서너 걸음, 누가 이기는지, 역할마다의 한 줄씩, 처음 겪는 일마다의 한 줄이 있다", () => {
   for (const [kind, page] of Object.entries(games)) {
@@ -36,7 +37,7 @@ test("놀이 방법의 모양: 놀이마다 한 줄 소개, 차례대로의 서�
     for (const [role, row] of Object.entries(guide.roles)) for (const line of [row.goal, row.watch, row.how.key, row.how.touch]) assert.ok(typeof line === "string" && line.length > 4 && line.length <= 60, `${kind} ${role}: ${line}`);
     assert.ok(Object.keys(guide.win).length === 2, `${kind}: 두 편이 각각 어떻게 이기는지`);
     for (const situation of Object.keys(guide.firsts)) assert.ok(SITUATIONS.includes(situation), `${kind}: "${situation}"은 아는 상황이다`);
-    for (const situation of ["fenced", "caught", "call", "dash"]) assert.ok(guide.firsts[situation], `${kind}: ${situation}의 첫 한 줄`);
+    for (const situation of ["fenced", "caught", "dash", ...(kind === "beigoma" ? [] : ["call"])]) assert.ok(guide.firsts[situation], `${kind}: ${situation}의 첫 한 줄`);
   }
   assert.ok(kankeri.GUIDE.firsts.found && kankeri.GUIDE.firsts.freed && keidoro.GUIDE.firsts.freed, "들킨 것과 풀려난 것은 그 일이 있는 놀이에");
   // 역할의 조작은 기기마다 다르게 말한다: 키보드의 말에는 E나 Shift나 C 같은 키가, 엄지의 말에는 없다.
@@ -59,6 +60,7 @@ test("숫자는 규칙에서 읽는다: 방의 시간을 모두 다른 값으로
   const text = JSON.stringify(kankeri.guideOf(odd));
   assert.ok(text.includes("13초를 세요") && text.includes("7초를 다시") && text.includes("11분") && text.includes("29초에 한 번"), "바꾼 방의 깡통차기");
   assert.ok(JSON.stringify(keidoro.guideOf(odd)).includes("23초 동안"), "바꾼 방의 케이도로");
+  assert.ok(JSON.stringify(beigoma.guideOf(odd)).includes("17초") && JSON.stringify(beigoma.guideOf(odd)).includes("23초"), "바꾼 방의 베이고마");
   assert.match(controlsOf(false, odd).find((row) => row.key === "C").does, /29초에 한 번/, "조작의 대시도 방의 값");
   // The page reads a room's rules from its welcome: every time a guide says is among those the welcome carries.
   const told = publicRules(odd);

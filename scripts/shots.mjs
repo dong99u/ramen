@@ -1982,7 +1982,7 @@ const leapInto = (page, [x, z]) =>
  */
 const seasoned = (page, but = []) =>
   page.evaluate((keep) => {
-    const games = ["kankeri", "daruma", "keidoro"];
+    const games = ["kankeri", "daruma", "keidoro", "beigoma"];
     const firsts = games.flatMap((kind) => ["fenced", "found", "freed", "caught", "call", "dash"].map((one) => `${kind}:${one}`)).filter((key) => !keep.includes(key));
     localStorage.setItem("ramen-guide", JSON.stringify({ cards: games, firsts }));
   }, but);

@@ -174,6 +174,10 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
     [{ reason: "empty" }, "다 썼어요."],
     [{ reason: "playing", of: "them" }, "그 손님은 놀이 중이에요. 끝나면 청해 주세요."],
     [{ reason: "playing", of: "me" }, "놀이 중에는 청할 수 없어요."],
+    [{ reason: "noThrow" }, "지금은 던지는 때가 아니에요."],
+    [{ reason: "thrown" }, "이미 던졌어요."],
+    [{ reason: "inside" }, "도효 밖에서 던져요."],
+    [{ reason: "miss" }, "도효를 바라보고 던져요."],
     [{ reason: "someGuardOfALaterKind" }, "지금은 할 수 없어요."],
   ];
   for (const [detail, sentence] of table) {
@@ -184,7 +188,7 @@ test("거절된 놀이는 까닭마다 문장이 있다", () => {
   }
   // Every reason the contract of the room lists has a row of its own, and so does the page's own.
   const reasons =
-    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief stamped carrying";
+    "pose phase hold weather pick target away far calm full taken tooSoon tooMany asking busy rest connecting noPlay bite line ahead queued robbed none late tray cooking noRound empty playing running joined alone crowded noHunt notIt found caught outside nobody otherGame noTurn notRunner looking early rushing noChase notPolice police safe notThief noThrow thrown inside miss stamped carrying";
   assert.deepEqual(Object.keys(PLAY_REFUSAL).sort(), reasons.split(" ").sort());
 
   // Where the general sentence would not say what to do, the kind says it in its own words.
