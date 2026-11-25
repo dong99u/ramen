@@ -38,8 +38,7 @@
 // ケイドロ runs after that, on a server with a short count and a long immunity: three guests gather at the jail, the
 // one the room makes police counts on a dark screen, catches a thief who then cannot leave the jail, the other thief
 // lets them out, the freed thief's name tag counts down the time they cannot be caught, and both are caught for a result.
-// 고슈인 has a server of its own whose rally is full at three seals (RAMEN_ONLY=goshuin; it is not part of the whole
-// visit): a press at a stand in the alley and at one in the park, what the guest beside sees, the book on a desktop
+// 고슈인 runs last, on a server of its own whose rally is full at three seals: a press at a stand in the alley and at one in the park, what the guest beside sees, the book on a desktop
 // and on a phone, the book after a reload, and the seal on the name tag of a guest whose book is full.
 // Run `npm run build` first. Screenshots land in test-results/.
 //
@@ -2026,7 +2025,8 @@ async function goldfishRound() {
   const touch = await finger(c);
   let touched = false;
   for (let n = 0; n < 10 && !touched; n += 1) touched = await scoopOne(c, touch);
-  assert.ok(touched, "손가락으로도 금붕어 밑에서 기다렸다 들어 올리면 뜬다");
+  const stuck = touched ? null : await c.evaluate(() => { const g = window.__game.state.festival.goldfish; const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return JSON.stringify({ phase: g.phase, torn: g.game?.torn, paper: g.game?.paper, caught: g.game?.caught, left: g.game?.left, finger: g.game?.finger, top: top?.id || top?.className, fish: g.game?.fish?.length }); });
+  assert.ok(touched, `손가락으로도 금붕어 밑에서 기다렸다 들어 올리면 뜬다 ${stuck}`);
   await sleep(200);
   await c.screenshot({ path: `${out}53-goldfish-play-phone.jpg`, type: "jpeg", quality: 85 });
   await stir(c, touch);
@@ -5832,6 +5832,9 @@ try {
     // 19. ケイドロ, on a tenth server.
     for (const page of guests.splice(0)) await page.context().close();
     await keidoroRound();
+    // 20. 고슈인, on an eleventh server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await goshuinRound();
   }
 } finally {
   await finish();
