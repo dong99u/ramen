@@ -23,7 +23,7 @@
  * checks how far apart they are.
  */
 import contract from "./contract.json" with { type: "json" };
-import { GAME, begin, finish, gather, join, news } from "./game.js";
+import { finish, keepIn, news, opening, put } from "./game.js";
 import { KICK_CAN, isHome, putBack } from "./loose.js";
 
 const { circle, pen } = contract.world.park.kankeri;
@@ -81,9 +81,6 @@ export function penSpot(n) {
   };
 }
 
-const put = (room, guest, spot) =>
-  Object.assign(guest, { x: spot.x, z: spot.z, yaw: spot.yaw, moving: false, running: false, floor: 0, posedAt: room.now });
-
 const hunting = (game) => game.phase === "hunting" || game.phase === "racing";
 const hiders = (game) => game.players.filter((id) => id !== game.it);
 const everyoneCaught = (game) => hiders(game).every((id) => game.caught.includes(id));
@@ -129,10 +126,7 @@ export const kankeri = {
   hold(game, guest, spot) {
     const role = roleIn(game, guest.id);
     if (role === "it" && (game.phase === "counting" || game.phase === "recount")) return { x: guest.x, z: guest.z };
-    if (role !== "caught") return spot;
-    const inside = (value, low, high) => Math.min(high, Math.max(low, value));
-    const kept = { x: inside(spot.x, pen.minX + 0.15, pen.maxX - 0.15), z: inside(spot.z, pen.minZ + 0.15, pen.maxZ - 0.15) };
-    return kept.x === spot.x && kept.z === spot.z ? spot : kept;
+    return role === "caught" ? keepIn(pen, spot) : spot;
   },
 
   /**
@@ -157,6 +151,9 @@ export const kankeri = {
     count(room, game, "recount", ofRoom(room, "recountMs"));
     return [news(room, "kicked", guest.id, { freed, until: game.until })];
   },
+
+  /** Nothing a guest does with their own body is the game's to judge. */
+  did: () => [],
 };
 
 /** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
@@ -166,25 +163,7 @@ export const kankeriKinds = {
    * the gathering it joins it; and the guest who opened it starts it early
    * with the same key once someone has joined.
    */
-  kankeri: {
-    who: "standing",
-    phase: ["street"],
-    target: { place: () => KANKERI.circle, metres: KANKERI.joinReach },
-    cooldownMs: 500,
-    needs({ actor, cart }) {
-      const game = cart.game;
-      if (!game) return null;
-      if (game.phase !== "gathering") return "running";
-      if (!game.players.includes(actor.id)) return game.players.length >= GAME.max ? "crowded" : null;
-      if (game.by !== actor.id) return "joined";
-      return game.players.length >= GAME.min ? null : "alone";
-    },
-    apply(room, actor) {
-      if (!room.game) return gather(room, actor, "kankeri");
-      if (!room.game.players.includes(actor.id)) return join(room, actor);
-      return begin(room, { kankeri });
-    },
-  },
+  kankeri: opening("kankeri", kankeri, { place: KANKERI.circle, metres: KANKERI.joinReach }),
   /**
    * 찾았다!: the 술래 calls out a hider within `sight`. That catches nobody
    * yet: the 술래 has to get a foot on the can (`kankeri_step`) first.
