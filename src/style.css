@@ -1238,7 +1238,7 @@ button.said:hover,
   top: calc(112px + var(--safe-t));
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto auto auto;
   column-gap: 12px;
   align-items: center;
   width: max-content;
@@ -1276,6 +1276,23 @@ button.said:hover,
 }
 #playground-time:empty {
   display: none;
+}
+#playground-leave {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  pointer-events: auto;
+}
+#playground-leave[hidden],
+#playground.blind > :not(#playground-leave) {
+  display: none;
+}
+/* behind the 술래's shut eyes the banner is its 나가기 alone */
+#playground.blind {
+  column-gap: 0;
+  padding: 8px;
+}
+#playground.blind #playground-leave {
+  grid-column: 1;
 }
 /* on a phone the top of the screen is the help box's and the toast's: the banner sits over the stick */
 @media (max-width: 720px) {

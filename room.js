@@ -753,6 +753,7 @@ export function attachRoom(server, options = {}) {
     goldfish,
     shooting,
     star: relay,
+    game: relay,
     go,
     bye(conn) {
       const { seat } = conn;

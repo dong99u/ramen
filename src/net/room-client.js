@@ -782,6 +782,15 @@ export function connectRoom(options = {}) {
       profile.look = { ...(profile.look ?? {}), star: true };
       post(toServer.star());
     },
+    /**
+     * 놀이터 놀이: this guest leaves the game on the field. The room answers
+     * everyone with the game's `leave` event, and with what the leaving did
+     * to the game. False when it could not be sent. A room of an older build
+     * answers with an error nobody sees.
+     */
+    leaveGame() {
+      return post(toServer.leaveGame());
+    },
     /** A greeting by number or a typed line. False when there is nobody to hear it yet. */
     say(said) {
       return post(toServer.say(said));

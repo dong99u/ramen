@@ -2377,6 +2377,43 @@ async function kankeriRound() {
   await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
   for (const page of all) assert.equal(await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.badge, b.guestId, { what: "낀 손님의 표시" }), "참가");
   assert.equal(await act(b, "끼기").count(), 0, "이미 낀 손님에게는 키가 없다");
+
+  // 2b. 나가기 on the banner: the phone taps it, a desktop presses X, the others see the roster shrink, and both join again.
+  const leaveKey = (page) => page.locator("#playground-leave");
+  const rosterIs = (count, what) => everyoneSees(what, (wanted) => document.getElementById("playground-title").textContent === wanted, `깡통차기 · ${count}명`);
+  for (const page of all) await leaveKey(page).waitFor();
+  // On the phone the key is a thumb's size, on the screen, and on top of nothing else a thumb presses.
+  const thumb = await c.evaluate(() => {
+    const box = (node) => node.getBoundingClientRect();
+    const key = box(document.getElementById("playground-leave"));
+    const others = [...document.querySelectorAll("#stick, #jump, #help, #prompt, #talk, #side, #top, #audio, #invite")].filter((node) => node.checkVisibility?.() ?? !node.hidden);
+    const over = others.filter((node) => { const r = box(node); return r.width > 0 && r.left < key.right && key.left < r.right && r.top < key.bottom && key.top < r.bottom; }).map((node) => node.id);
+    const hit = document.elementFromPoint(key.left + key.width / 2, key.top + key.height / 2);
+    return { height: Math.round(key.height), inside: key.left >= 0 && key.right <= innerWidth && key.top >= 0 && key.bottom <= innerHeight, over, hit: hit?.closest("button")?.id ?? null, text: document.getElementById("playground-leave").innerText.trim() };
+  });
+  assert.deepEqual(thumb, { height: thumb.height, inside: true, over: [], hit: "playground-leave", text: "나가기" }, "휴대폰의 나가기는 다른 버튼과 겹치지 않는다");
+  assert.ok(thumb.height >= 40, `휴대폰의 나가기는 엄지로 누를 만하다: ${thumb.height}px`);
+  await shot(c, "41-kankeri-leave-phone");
+  await leaveKey(c).tap();
+  await toasted(c, "깡통차기에서 빠졌어요.");
+  await toasted(a, "민지 님이 깡통차기에서 빠졌어요.");
+  await rosterIs(2, "휴대폰 C가 나가 둘이 남음");
+  assert.deepEqual((await state(a)).game.players, [a.guestId, b.guestId]);
+  for (const page of all) assert.equal(await until(page, (id) => (window.__game.state.actors.find((actor) => actor.id === id)?.badge ?? null) === null, c.guestId, { what: `${page.label}: 나간 손님의 표시가 사라짐` }), true);
+  assert.equal(await leaveKey(c).isVisible(), false, "나간 손님에게는 나가기가 없다");
+  assert.equal((await banner(c)).detail, "원에서 끼면 같이 해요", "나간 손님은 구경하는 손님의 띠를 본다");
+  await b.locator("#world").focus();
+  await b.keyboard.press("KeyX");
+  await toasted(b, "깡통차기에서 빠졌어요.");
+  await rosterIs(1, "데스크톱 B가 X로 나가 연 손님만 남음");
+  assert.equal(await act(a, "지금 시작").count(), 0, "혼자 남은 손님은 시작하지 못한다");
+  await sleep(plays.kankeri.cooldownMs + 200);
+  await useFocus(b, "끼기");
+  await rosterIs(2, "B가 다시 낌");
+  await useFocus(c, "끼기");
+  await rosterIs(3, "C가 다시 낌");
+  await shot(a, "41-kankeri-leave-desktop");
+  pass("깡통차기 나가기: 휴대폰은 띠의 나가기를 눌러, 데스크톱은 X로 빠지고, 남은 손님은 줄어든 명단을 보고, 둘 다 다시 낀다");
   // The same key a moment after opening is not taken as a start (the kind's own pause): a guest takes longer than that.
   await sleep(plays.kankeri.cooldownMs + 200);
   await useFocus(a, "지금 시작");
@@ -2392,6 +2429,16 @@ async function kankeriRound() {
   await toasted(first, `${seeker.guestName} 님이 술래예요. 숨으세요!`);
   const counting = await until(seeker, () => !document.getElementById("dark").hidden && /^[1-7]$/.test(document.getElementById("dark-count").textContent), null, { what: "술래의 어두운 화면과 세는 숫자" }).then(() => banner(seeker));
   assert.deepEqual([counting.dark, counting.line, counting.title], [true, "눈을 감고 열을 세요.", "눈을 감고 세는 중"]);
+  const shut = await seeker.evaluate(() => {
+    const key = document.getElementById("playground-leave");
+    const { left, top, width, height } = key.getBoundingClientRect();
+    return [document.elementFromPoint(left + width / 2, top + height / 2)?.closest("button")?.id ?? null, getComputedStyle(document.getElementById("playground-title")).display];
+  });
+  assert.deepEqual(shut, ["playground-leave", "none"], "눈을 감은 술래의 화면에는 띠의 글 없이 나가기만 남는다");
+  // A game that runs cannot be come back to: one press only asks.
+  await leaveKey(first).click();
+  await until(first, () => document.getElementById("playground-leave").innerText.includes("한 번 더"), null, { what: "벌어진 판의 나가기는 한 번 더 묻는다" });
+  assert.equal((await state(first)).game.players.length, 3, "한 번 누른 것으로는 빠지지 않는다");
   const veil = await seeker.evaluate(() => {
     const dark = document.getElementById("dark").getBoundingClientRect();
     return [Math.round(dark.width) === innerWidth, Math.round(dark.height) === innerHeight, getComputedStyle(document.getElementById("dark")).backgroundColor];

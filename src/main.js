@@ -170,6 +170,9 @@ const hud = createHud({
   onUnfocus() {
     game?.unfocus();
   },
+  onLeaveGame() {
+    game?.leaveGame();
+  },
   async onMute() {
     muted = audio.running;
     await audio.setMuted(muted);

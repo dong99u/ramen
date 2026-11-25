@@ -581,18 +581,29 @@ test("인사 없이 머무는 소켓과 메시지를 쏟아붓는 소켓은 끊�
 });
 
 test("끊긴 손님은 잠시 자리를 지키다가 같은 토큰으로 돌아오면 그대로 이어간다", async (t) => {
-  const cart = await openCart(t, { rules: steady, graceMs: 900 });
+  // The owner cooks and serves on the test's clock. The bowl is not ready until the room has seen the
+  // socket go, however late that is on a busy machine: what the owner does before the room knows is sent
+  // to the dead socket and is not kept for the guest who comes back. And it is not served until the
+  // watcher has spoken.
+  const clock = { at: null, skew: 0 };
+  const cookMs = 60_000;
+  const cart = await openCart(t, { rules: { ...steady, cookMs }, graceMs: 900, now: () => clock.at ?? Date.now() + clock.skew });
   const watcher = await cart.enter({ name: "지켜봄" });
   const first = await cart.enter({ name: "돌아올 손님", room: watcher.room });
   await first.sit(1);
   first.act("choose", { dish: "tantan" });
   first.act("order");
-  await first.event("cooking");
+  const cooking = await first.event("cooking");
 
   first.ws.terminate();
+  while (cart.rooms.stats().sockets > 1) await sleep(5);
+  clock.at = cooking.t + cookMs;
   await watcher.event("serving", first.id);
   watcher.send({ type: "say", phrase: 3 });
+  await watcher.event("said");
+  clock.at += steady.serveMs;
   await watcher.event("served", first.id);
+  Object.assign(clock, { at: null, skew: clock.at - Date.now() });
   assert.equal(watcher.state.stools[1], first.id, "끊긴 동안에도 자리가 남아 있다");
   assert.deepEqual(watcher.of("left", first.id), []);
 
@@ -1573,7 +1584,8 @@ test("줄: 줄을 서고, 불리고, 답하고, 앉는 것을 모두가 스냅�
   assert.deepEqual(watcher.of("refused", old.id), [], "거절은 그 손님만 듣는다");
   assert.equal(old.seen().stool, null);
 
-  await watcher.until(() => watcher.alley.chain[0].waiting === 2, "골목 소식의 대기 수");
+  // The alley's news from before the stool was given up also counts two waiting: this waits for the news after it.
+  await watcher.until(() => watcher.alley.chain[0].waiting === 2 && watcher.alley.chain[0].seated === 5, "골목 소식의 대기 수");
   assert.deepEqual(watcher.alley.chain, [at(1, 9, 5, 2)], "불린 손님도 앉기 전에는 기다리는 손님이다");
 
   first.act("accept");
