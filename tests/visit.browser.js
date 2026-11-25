@@ -5649,7 +5649,7 @@ try {
     // 사진 on the desktop: the others are told, the controls leave the screen for three seconds, the file is saved.
     await stand(a, 2.2, 4.2);
     const camera = a.locator("#side").getByRole("button", { name: "사진" });
-    const cameraBox = await c.locator("#side button").boundingBox();
+    const cameraBox = await c.locator("#side").getByRole("button", { name: "사진" }).boundingBox();
     assert.ok(cameraBox.width >= 44 && cameraBox.height >= 44, `휴대폰의 사진 단추는 엄지 크기다 (${cameraBox.width}×${cameraBox.height})`);
     const download = a.waitForEvent("download");
     await camera.click();
