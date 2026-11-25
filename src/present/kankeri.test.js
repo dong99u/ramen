@@ -259,6 +259,7 @@ test("일어난 일의 문장: 같은 일이 한 손님, 당한 손님, 지켜�
   assert.equal(says({ ...off, why: "idle", players: ["a", "b"] }, "b"), "오래 시작하지 않아 깡통차기를 접었어요.");
   const starting = { what: "starting", id: "a", startsAt: NOW + 3000 };
   assert.deepEqual(["a", "b", "w"].map((id) => says(starting, id)), ["곧 시작해요!", "하루 님이 시작을 눌렀어요. 곧 시작해요!", null]);
+  assert.deepEqual(["a", "b"].map((id) => newsOf({ kind: "game", game: "kankeri", t: NOW, ...starting }, { myId: id, names, game: hunt() }).toast), [false, true], "누른 손님은 띠에서 읽고, 다른 손님은 누가 눌렀는지 듣는다");
   assert.deepEqual(["b", "it"].map((id) => says({ what: "leave", id, count: 1, stopped: true }, "a")), ["민지 님이 빠져서 시작을 멈췄어요. 한 명 더 끼면 시작할 수 있어요.", "동규 님이 빠져서 시작을 멈췄어요. 한 명 더 끼면 시작할 수 있어요."]);
   const regather = { what: "regather", id: "a", again: false, players: ["it", "a", "b"], out: ["b"] };
   assert.deepEqual(["a", "b", "w"].map((id) => says(regather, id)), ["판을 접고 다시 모아요. 못 낀 친구를 기다려요.", "하루 님이 판을 접고 다시 모아요.", "하루 님이 공원에서 깡통차기를 다시 모아요. 운동장 원에서 E를 누르면 껴요."]);

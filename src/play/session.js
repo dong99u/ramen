@@ -443,7 +443,8 @@ export function gatheringNews(event, { myId, names, game = null, touch = false }
     case "leave":
       return mine ? told(`${name}에서 빠졌어요.`) : among(event.stopped ? `${who}이 빠져서 시작을 멈췄어요. 한 명 더 끼면 시작할 수 있어요.` : `${who}이 ${name}에서 빠졌어요.`);
     case "starting":
-      return among(mine ? "곧 시작해요!" : `${who}이 시작을 눌렀어요. 곧 시작해요!`);
+      // The host reads it on the band they pressed; the others are told who pressed it.
+      return mine ? { ...told("곧 시작해요!"), toast: false } : among(`${who}이 시작을 눌렀어요. 곧 시작해요!`);
     case "regather":
       if (!playing) return told(`${who}이 공원에서 ${name}를 다시 모아요. ${touch ? join.touch : join.key}`);
       if (event.again) return told(mine ? "한 판 더! 같은 친구들과 다시 모아요." : `${who}이 한 판 더 모아요.`);

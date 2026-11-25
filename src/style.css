@@ -1413,6 +1413,9 @@ button.said:hover,
   gap: 8px;
   padding: 8px;
 }
+#playground.blind #playground-host {
+  order: -1;
+}
 /* a guest who stands by reads a smaller band, and one elsewhere in the room a chip of one line */
 #playground[data-size="watch"] #playground-title {
   font-size: 18px;
@@ -1610,8 +1613,9 @@ button.said:hover,
   }
 }
 @media (max-width: 720px) {
+  /* under the band, however tall it is (hud.js measures it into --band-b): a card covers none of its keys */
   #moment {
-    top: 45%;
+    top: max(45%, calc(var(--band-b, 0px) + 76px));
   }
   #dark:not([hidden]) ~ #moment {
     top: 29%;

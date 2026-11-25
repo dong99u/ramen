@@ -2229,8 +2229,10 @@ async function kankeri() {
   await Promise.all(pair.map((page) => until(page, () => window.__game.state.game?.phase === "counting", null, { what: "세고 나서 시작" })));
   await sleep(450);
   for (const page of pair) await shot(page, "11-start");
-  // 다시 모으기: the first press asks once more, the second calls the game back to its gathering.
-  await sleep(2400);
+  // 다시 모으기, once the 술래 has counted and no screen is dark: the first press asks once more, the second calls the game back to its gathering.
+  await phaseOn(pair, "hunting");
+  await sleep(600);
+  for (const page of pair) await shot(page, "12-hunting");
   await hostKey.tap();
   await sleep(300);
   for (const page of pair) await shot(page, "12-regather-ask");
@@ -2556,7 +2558,7 @@ async function keidoro() {
   await until(pair[0], () => window.__game.state.game?.players.length === 3, null, { what: "세 명이 낌" });
   await pair[0].locator("#prompt").getByRole("button", { name: "시작" }).waitFor();
   await sleep(600);
-  await pressKey(pair[0], "지금 시작");
+  await pressKey(pair[0], "시작");
   await phaseOn(pair, "chase");
   helper.stand(...AWAY);
   for (const page of pair) if (!(await state(page)).game.its.includes(page.guestId)) await standAt(page, page === pair[0] ? [12.4, 50] : [5.4, 50.4], cell, 0.3);
