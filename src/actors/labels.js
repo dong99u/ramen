@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SIDES } from "../play/session.js";
 import { BUBBLE, bubbleLines, wrapText } from "../present/speech.js";
 import { TAG_GAP, layTags } from "../present/tags.js";
 
@@ -15,15 +16,24 @@ function roundRect(context, x, y, w, h, r) {
   context.closePath();
 }
 
+/** 놀이터 놀이: how much larger than a passer-by's the tag of a guest in a game is drawn, and how far off it is still read (metres). */
+const PLAYER_TAG = { grow: 1.3, far: 36 };
+/** How far off any other tag is read, in metres. */
+const TAG_FAR = 15;
+
 /**
  * `badge` is a short word in a lit plate at the head of the tag: a guest's
  * number in the line. `aff` is the guest's 소속 ("서울 3반") in a quiet plate
  * after the name, and `mark` a short word in an outlined plate after that:
- * 단골 for a guest the server seats itself.
+ * 단골 for a guest the server seats itself. `side` (a row of play/session.js
+ * `SIDES`) is the side of a guest in a game: the plate takes its colour and
+ * the whole tag is drawn larger. `pixel` is how many canvas pixels a CSS pixel is.
  */
-function drawTag(text, dot, scale, badge = null, aff = null, mark = null) {
+function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
+  const plateOf = side ? SIDES[side] : null;
+  const scale = pixel * (plateOf ? PLAYER_TAG.grow : 1);
   const size = 15 * scale;
   const font = `600 ${size}px ${FONT}`;
   const badgeFont = `700 ${13 * scale}px ${FONT}`;
@@ -53,10 +63,10 @@ function drawTag(text, dot, scale, badge = null, aff = null, mark = null) {
   context.textBaseline = "middle";
   if (badge) {
     roundRect(context, 4 * scale, 4 * scale, plate, plateHeight, plateHeight / 2);
-    context.fillStyle = "#ffb267";
+    context.fillStyle = plateOf?.colour ?? "#ffb267";
     context.fill();
     context.font = badgeFont;
-    context.fillStyle = "#2a1206";
+    context.fillStyle = plateOf?.ink ?? "#2a1206";
     context.textAlign = "center";
     context.fillText(badge, 4 * scale + plate / 2, canvas.height / 2 + scale);
     context.textAlign = "left";
@@ -93,7 +103,7 @@ function drawTag(text, dot, scale, badge = null, aff = null, mark = null) {
     context.fillText(mark, x + markWidth / 2, canvas.height / 2 + scale);
     context.textAlign = "left";
   }
-  return { canvas, cssHeight: canvas.height / scale, cssWidth: canvas.width / scale };
+  return { canvas, cssHeight: canvas.height / pixel, cssWidth: canvas.width / pixel };
 }
 
 const BUBBLE_PAD_X = 14;
@@ -260,26 +270,35 @@ export function createLabels({ overlay, camera, engine }) {
       const item = make(drawTag(text, dot, engine.settings.labelScale, null, aff, mark), anchor, {
         tag: true,
         near: 0.9,
-        far: 15,
+        far: TAG_FAR,
         minScale: 0.85,
         top: 64,
       });
       let badge = null;
+      let side = null;
       return {
         setVisible(value) {
           item.visible = value;
         },
-        /** Puts a short word at the head of the tag, or takes it off with null. */
-        setBadge(value) {
-          if (value === badge) return;
+        /**
+         * Puts a short word at the head of the tag, or takes it off with null. With `of`, the side of a guest in a
+         * game, the plate is that side's colour and the tag is drawn larger and read from across the field.
+         */
+        setBadge(value, of = null) {
+          if (value === badge && of === side) return;
           badge = value;
-          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark);
+          side = of;
+          item.far = side ? PLAYER_TAG.far : TAG_FAR;
+          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side);
           item.texture.dispose();
           item.texture = spriteTexture(item.drawn.canvas);
           item.sprite.material.map = item.texture;
         },
         get badge() {
           return badge;
+        },
+        get side() {
+          return side;
         },
         /**
          * The tag as it is drawn now, in CSS pixels of the canvas:

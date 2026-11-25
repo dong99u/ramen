@@ -1203,7 +1203,7 @@ button.said:hover,
   pointer-events: none;
   z-index: 5;
 }
-/* 놀이터 놀이: the 술래's shut eyes, and the banner of a game that is on */
+/* 놀이터 놀이: the 술래's shut eyes */
 #dark {
   position: absolute;
   inset: 0;
@@ -1237,20 +1237,25 @@ button.said:hover,
   text-align: center;
   padding: 0 24px;
 }
+/*
+ * the band of a 놀이터 놀이 (play/session.js `band`): the one place a guest reads the game. Its title and
+ * tally, the clock, 나가기, the next thing to do and how, and a chip a player in the colour of their side.
+ */
 #playground {
   position: absolute;
   left: 50%;
   top: calc(112px + var(--safe-t));
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: auto auto auto;
-  column-gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 14px;
+  row-gap: 3px;
   align-items: center;
   width: max-content;
-  max-width: calc(100vw - 24px);
-  padding: 8px 14px 9px;
-  border-radius: 14px;
-  background: rgba(13, 15, 24, 0.86);
+  max-width: min(580px, calc(100vw - 24px));
+  padding: 11px 14px 12px 17px;
+  border-radius: 16px;
+  background: rgba(13, 15, 24, 0.88);
   border: 1px solid var(--panel-line);
   pointer-events: none;
   z-index: 3;
@@ -1258,35 +1263,112 @@ button.said:hover,
 #playground[hidden] {
   display: none;
 }
-#playground-title {
+#playground-head {
   grid-column: 1;
-  font-size: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 0;
+}
+#playground-title {
+  font-size: 21px;
+  line-height: 1.25;
   word-break: keep-all;
 }
 #playground-detail {
-  grid-column: 1;
-  font-size: 12.5px;
-  color: rgba(255, 244, 228, 0.72);
+  font-size: 14px;
+  color: rgba(255, 244, 228, 0.78);
   word-break: keep-all;
+  font-variant-numeric: tabular-nums;
 }
 #playground-time {
   grid-column: 2;
-  grid-row: 1 / span 2;
   min-width: 2ch;
   text-align: right;
-  font-size: 24px;
+  font-size: 36px;
+  line-height: 1;
   font-weight: 800;
   color: #ffb267;
   font-variant-numeric: tabular-nums;
 }
-#playground-time:empty {
-  display: none;
-}
 #playground-leave {
   grid-column: 3;
-  grid-row: 1 / span 2;
   pointer-events: auto;
 }
+#playground-step {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: 17px;
+  line-height: 1.3;
+  color: #ffd9ad;
+  word-break: keep-all;
+}
+#playground-hint {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 244, 228, 0.78);
+  word-break: keep-all;
+}
+#playground-roster {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#playground-roster .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+#playground-roster .chip span {
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#playground-roster .chip i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--side);
+}
+/* the 술래's chip says so, on a plate of the side's colour as their name tag does */
+#playground-roster .chip.lead {
+  padding-left: 3px;
+}
+#playground-roster .chip b {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--side);
+  color: var(--side-ink);
+  font-size: 12.5px;
+}
+#playground-roster .chip.struck {
+  opacity: 0.6;
+}
+#playground-roster .chip.struck span {
+  text-decoration: line-through;
+}
+#playground-roster .chip.me {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 244, 228, 0.75);
+}
+#playground-time:empty,
+#playground-detail:empty,
+#playground-step:empty,
+#playground-hint:empty,
+#playground-roster:empty,
 #playground-leave[hidden],
 #playground.blind > :not(#playground-leave) {
   display: none;
@@ -1299,19 +1381,63 @@ button.said:hover,
 #playground.blind #playground-leave {
   grid-column: 1;
 }
-/* on a phone the top of the screen is the help box's and the toast's: the banner sits over the stick */
+/* a guest who stands by reads a smaller band, and one elsewhere in the room a chip of one line */
+#playground[data-size="watch"] #playground-title {
+  font-size: 18px;
+}
+#playground[data-size="watch"] #playground-time {
+  font-size: 30px;
+}
+#playground[data-size="chip"] {
+  padding: 7px 15px;
+  border-radius: 999px;
+}
+#playground[data-size="chip"] #playground-title {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* beside a band the keys over the world are a game's: 찾았다!, 끼기, 깡통 밟기 are read at a run */
+#game[data-band="full"] #prompt .key,
+#game[data-band="watch"] #prompt .key {
+  min-height: 46px;
+  padding-right: 15px;
+  font-size: 17px;
+  font-weight: 700;
+}
+#game[data-band="full"] #prompt .key kbd,
+#game[data-band="watch"] #prompt .key kbd {
+  min-width: 28px;
+  padding: 4px 7px;
+  font-size: 14px;
+}
+/*
+ * on a phone the band has the top of the screen, under the weather: the help box hangs under it (hud.js
+ * measures the band into --band-b) and so does the toast, and a guest who plays reads the band alone
+ */
 @media (max-width: 720px) {
   #playground {
-    top: auto;
-    bottom: calc(196px + var(--safe-b));
+    top: calc(116px + var(--safe-t));
+    max-width: calc(100vw - 20px);
+    column-gap: 10px;
+    padding: 10px 11px 11px 14px;
+  }
+  #playground-title {
+    font-size: 20px;
+  }
+  #game[data-band]:not([data-band=""]) #help {
+    top: calc(var(--band-b, 118px) + 8px);
+  }
+  #game.playing #help {
+    display: none;
   }
 }
 #playground.result {
-  padding: 12px 20px 13px;
+  padding: 14px 22px 15px;
   border-color: rgba(255, 178, 103, 0.6);
 }
 #playground.result #playground-title {
-  font-size: 19px;
+  font-size: 24px;
   color: #ffb267;
 }
 #count {

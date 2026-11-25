@@ -1,12 +1,12 @@
 // ケイドロ (shared/keidoro.js) on the page: the key at the jail's gate, 잡았다
 // over a thief a police guest has run down, 풀어 주기 at the jail's edge, and
-// what a guest reads of a game that is on: the mark on a name tag, the line of
-// the help box, the banner with its count, and the sentence of each thing that
-// happens. Nothing here keeps state.
+// what a guest reads of a game that is on: the mark they wear (on the name tag
+// and round their feet), the band with the next thing to do, its count and its
+// roster, and the sentence of each thing that happens. Nothing here keeps state.
 import { itsOf, keepIn, running } from "../../shared/game.js";
 import { KEIDORO, freeOf, fromJail, keidoroOf, roleIn, safeUntil, thievesOf } from "../../shared/keidoro.js";
 import { allowed } from "./emote.js";
-import { afoot, clock, gatheringBanner, gatheringNews, gatheringStep, opener, secondsTo, tellers } from "./session.js";
+import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, opener, rosterOf, secondsTo, tellers, watchBanner } from "./session.js";
 import { named } from "./words.js";
 
 const { jail, gate, ground } = KEIDORO;
@@ -18,6 +18,18 @@ const WORDS = {
   thing: "감옥",
   place: "감옥",
   join: { key: "운동장의 분필 감옥에서 E를 누르면 껴요.", touch: "운동장의 분필 감옥을 누르면 껴요." },
+};
+/**
+ * The parts of the game, as a guest wears them (play/session.js): the word on
+ * the name tag and the side that colours it. `safe` is a thief who was just
+ * let out, whose word is the seconds they still cannot be caught for.
+ */
+const ROLES = {
+  player: { badge: "참가", side: "wait" },
+  police: { badge: "경찰", side: "it" },
+  thief: { badge: "도둑", side: "run" },
+  safe: { badge: "무적", side: "alert" },
+  jailed: { badge: "잡힘", side: "out" },
 };
 /** Over the middle of the jail, at the height of a hand: where the prompt of the place floats, and what a tap on it means. */
 const JAIL_AT = [(jail.minX + jail.maxX) / 2, 1.1, (jail.minZ + jail.maxZ) / 2];
@@ -49,7 +61,7 @@ const policeNames = (game, names) => itsOf(game).map((id) => names.get(id) ?? "�
 const safeSeconds = (game, id, now) => secondsTo(safeUntil(game, id), now);
 
 /** ケイドロ: the key at the jail's gate. It opens a gathering, joins the one that is open, and starts it early for the guest who opened it. */
-const open = opener({ kind: "keidoro", icon: "eye", words: WORDS, at: JAIL_AT, stand: standBy, step: (game, id, how) => nextStep(game, id, how) });
+const open = opener({ kind: "keidoro", icon: "eye", words: WORDS, at: JAIL_AT, stand: standBy });
 
 /**
  * 잡았다!: a police guest's key over a thief they have run down. It is there
@@ -116,17 +128,19 @@ const release = {
 export default [open, seize, release];
 
 /**
- * The mark a guest wears on their name tag while a game is on: 경찰, 도둑,
+ * The mark a guest wears while a game is on, { badge, side }: 경찰, 도둑,
  * 잡힘, and 참가 while it gathers. A thief who was just let out wears the
  * seconds they still cannot be caught for, which is how the police read it.
+ * Null for a guest who does not play.
  */
-export function gameBadge(game, id, now = 0) {
-  if (!game || game.phase === "over") return null;
+export function markOf(game, id, now = 0) {
   const role = roleIn(game, id);
   const safe = role === "thief" ? safeSeconds(game, id, now) : 0;
-  if (safe > 0) return `무적 ${safe}`;
-  return { player: "참가", police: "경찰", thief: "도둑", jailed: "잡힘" }[role] ?? null;
+  const mark = markIn(ROLES, game, safe > 0 ? "safe" : role);
+  return safe > 0 && mark ? { ...mark, badge: `${mark.badge} ${safe}` } : mark;
 }
+/** The word of that mark, on the name tag. */
+export const gameBadge = (game, id, now) => markOf(game, id, now)?.badge ?? null;
 
 /** Whether the police guest `viewer` is not to read where guest `id` is unless they see them: a thief who is free. */
 export function hidesFrom(game, viewer, id) {
@@ -158,8 +172,8 @@ export function placedBy(event, myId, pose) {
 }
 
 /**
- * What the help box reads for a guest in a game, { status, detail }: the one
- * thing to do next. Null for a guest who does not play, and once it is over.
+ * What the band reads for a guest in a game, { status, detail }: the one
+ * thing to do next, and how. Null for a guest who does not play, and once it is over.
  */
 export function nextStep(game, id, { touch = false, now = 0 } = {}) {
   const role = roleIn(game, id);
@@ -168,7 +182,7 @@ export function nextStep(game, id, { touch = false, now = 0 } = {}) {
     gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       police: ["경찰이에요 · 눈을 감고 세는 중", "다 세면 도둑을 잡으러 가요."],
-      thief: ["도둑이에요 · 달아나요!", "경찰이 세는 동안 멀리 가요. 공원 밖으로는 나갈 수 없어요."],
+      thief: ["경찰이 세는 동안 멀리 가요.", "공원 밖으로는 나갈 수 없어요."],
     },
     chase: {
       police: ["도둑을 잡아요.", touch ? "도둑에게 바짝 붙어 잡았다!를 눌러요." : "도둑에게 바짝 붙어서 E · 잡았다!"],
@@ -178,7 +192,7 @@ export function nextStep(game, id, { touch = false, now = 0 } = {}) {
           : game.jailed?.length
             ? ["친구가 잡혀 있어요.", touch ? "감옥에 닿아 풀어 주기를 누르면 모두 풀려나요." : "감옥에 닿아서 E · 풀어 주기"]
             : ["경찰을 피해 달아나요.", "잡힌 친구는 감옥에 닿아 풀어 줄 수 있어요."],
-      jailed: ["잡혔어요 · 감옥에서 기다려요.", "친구가 감옥에 닿으면 풀려나요."],
+      jailed: ["감옥에서 기다려요.", "친구가 감옥에 닿으면 풀려나요."],
     },
   };
   const [status, detail] = lines[game.phase]?.[role] ?? [];
@@ -188,47 +202,43 @@ export function nextStep(game, id, { touch = false, now = 0 } = {}) {
 const SIDE = { police: "경찰이에요", thief: "도둑이에요", jailed: "잡혔어요" };
 
 /**
- * The banner over the scene while a game is on, for the guest `id`:
- * { title, detail, time, dark, leave, result } or null, as play/kankeri.js
- * `banner` gives it. It says whose side the guest is on, how many thieves are
- * free out of all, and the time left; `dark` is a police guest's shut eyes.
+ * The band over the scene while a game is on, for the guest `id` who is
+ * `where`: { size, title, detail, step, hint, time, dark, leave, roster,
+ * result } or null, as play/kankeri.js `banner` gives it. A player's band
+ * says whose side they are on, how many thieves are free out of all, and the
+ * time left; `dark` is a police guest's shut eyes.
  */
-export function banner(game, id, { now, names, near = false }) {
+export function banner(game, id, { now, names, where = "far", touch = false }) {
   if (!game || game.kind !== "keidoro") return null;
   const role = roleIn(game, id);
   if (game.phase === "over") {
     const { winner, why } = game.result;
-    return {
+    return band("full", {
       title: winner === "police" ? "경찰의 승리!" : "도둑의 승리!",
       detail: `${NAME} · ${why === "caught" ? "도둑을 모두 잡았어요" : "끝까지 달아났어요"}`,
-      time: null,
-      dark: null,
-      leave: false,
       result: winner,
-    };
+    });
   }
-  if (!role && !(near && game.phase === "gathering")) return null;
-  if (game.phase === "gathering") return gatheringBanner(game, role, now, WORDS);
-  if (game.phase === "counting") {
-    const count = String(secondsTo(game.until, now));
+  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
+  const roster = rosterOf(game, id, names, (player) => markOf(game, player, now));
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
+  const counting = game.phase === "counting";
+  const time = counting ? String(secondsTo(game.until, now)) : clock(secondsTo(game.endsAt, now));
+  const tally = `남은 도둑 ${freeOf(game).length}/${thievesOf(game).length}`;
+  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `경찰 ${itsOf(game).length}명 · ${tally}`, time, roster });
+  const next = nextStep(game, id, { touch, now });
+  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, time, leave: "ask", roster };
+  if (counting) {
     const police = role === "police";
-    return {
+    return band("full", {
+      ...mine,
       title: police ? "눈을 감고 세는 중" : "도둑이에요 · 달아나요!",
       detail: police ? "도둑이 달아나고 있어요" : `경찰 ${policeNames(game, names)} · 세는 중`,
-      time: count,
-      dark: police ? { count, line: "경찰이에요. 눈을 감고 열을 세요." } : null,
-      leave: "ask",
-    };
+      dark: police ? { count: time, line: "경찰이에요. 눈을 감고 열을 세요." } : null,
+    });
   }
   const safe = role === "thief" ? safeSeconds(game, id, now) : 0;
-  const tally = `남은 도둑 ${freeOf(game).length}/${thievesOf(game).length}`;
-  return {
-    title: SIDE[role],
-    detail: safe > 0 ? `${tally} · 무적 ${safe}초` : tally,
-    time: clock(secondsTo(game.endsAt, now)),
-    dark: null,
-    leave: "ask",
-  };
+  return band("full", { ...mine, title: SIDE[role], detail: safe > 0 ? `${tally} · 무적 ${safe}초` : tally });
 }
 
 /**

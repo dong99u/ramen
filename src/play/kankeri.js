@@ -1,12 +1,13 @@
 // 깡통차기 (shared/kankeri.js) on the page: the key over the can, 찾았다 over a
 // hider the 술래 can see, and what a guest reads of a game that is on: the mark
-// on a name tag, the line of the help box, the banner with its count, and the
-// sentence of each thing that happens. Nothing here keeps state.
+// they wear (on the name tag and round their feet), the band with the next
+// thing to do, its count and its roster, and the sentence of each thing that
+// happens. Nothing here keeps state.
 import { running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
 import { KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
-import { afoot, clock, gatheringBanner, gatheringNews, gatheringStep, opener, secondsTo, tellers } from "./session.js";
+import { SIZES, afoot, band, chipBanner, clock, gatheringBanner, gatheringNews, gatheringStep, markIn, opener, rosterOf, secondsTo, tellers, watchBanner } from "./session.js";
 import { named } from "./words.js";
 
 const { circle, pen } = KANKERI;
@@ -19,6 +20,14 @@ const WORDS = {
   thing: "깡통",
   place: "원",
   join: { key: "운동장 원에서 E를 누르면 껴요.", touch: "운동장 원의 깡통을 누르면 껴요." },
+};
+/** The parts of the game, as a guest wears them (play/session.js): the word on the name tag and the side that colours it. */
+const ROLES = {
+  player: { badge: "참가", side: "wait" },
+  it: { badge: "술래", side: "it" },
+  hider: { badge: "숨는 중", side: "run" },
+  found: { badge: "들킴", side: "alert" },
+  caught: { badge: "잡힘", side: "out" },
 };
 /** Metres from the middle of the circle a guest walks up to before the key is sent. */
 const STAND = { join: 1, step: 0.8 };
@@ -39,7 +48,7 @@ const gameOf = (view) => kankeriOf(view.cart);
  * 깡통차기: the key over the can in its circle. It opens a gathering, joins
  * the one that is open, and starts it early for the guest who opened it.
  */
-const open = opener({ kind: "kankeri", icon: "can", words: WORDS, at: CAN_AT, stand: (me) => standBy(me, STAND.join), step: (game, id, how) => nextStep(game, id, how) });
+const open = opener({ kind: "kankeri", icon: "can", words: WORDS, at: CAN_AT, stand: (me) => standBy(me, STAND.join) });
 
 /** 깡통 밟기: the 술래's key over the can once they have called someone out. */
 const step = {
@@ -96,11 +105,10 @@ const find = {
 
 export default [open, find, step];
 
-/** The mark a guest wears on their name tag while a game is on: 술래, 잡힘, 들킴, and 참가 while it gathers. */
-export function gameBadge(game, id) {
-  if (!game || game.phase === "over") return null;
-  return { player: "참가", it: "술래", caught: "잡힘", found: "들킴" }[roleIn(game, id)] ?? null;
-}
+/** The mark a guest wears while a game is on, { badge, side }: 술래, 숨는 중, 들킴, 잡힘, and 참가 while it gathers. Null for a guest who does not play. */
+export const markOf = (game, id) => markIn(ROLES, game, roleIn(game, id));
+/** The word of that mark, on the name tag. */
+export const gameBadge = (game, id) => markOf(game, id)?.badge ?? null;
 
 /** Whether the 술래 `viewer` is not to read where guest `id` is unless they see them: a hider of a game that runs. */
 export function hidesFrom(game, viewer, id) {
@@ -127,8 +135,8 @@ export const inPen = ({ x, z }) => ({
 });
 
 /**
- * What the help box reads for a guest in a game, { status, detail }: the one
- * thing to do next. Null for a guest who does not play, and once it is over.
+ * What the band reads for a guest in a game, { status, detail }: the one
+ * thing to do next, and how. Null for a guest who does not play, and once it is over.
  */
 export function nextStep(game, id, { touch = false } = {}) {
   const role = roleIn(game, id);
@@ -165,45 +173,52 @@ const RESULT = {
 };
 
 /**
- * The banner over the scene while a game is on, for the guest `id`:
- * { title, detail, time, dark, leave } or null. `time` is the seconds that
- * count down, written as the guest reads them; `dark` { count, line } is the
- * 술래's shut eyes; `leave` is the guest's 나가기: true while gathering, where a
- * guest can come back, "ask" once the game runs, where they cannot and the
- * key wants a second press, false for a guest who does not play or a result. A guest who does not play sees the
- * gathering only on the park's ground (`near`), and the result wherever they are.
+ * The band over the scene while a game is on, for the guest `id`, as
+ * play/session.js `band` lays it out: { size, title, detail, step, hint,
+ * time, dark, leave, roster } or null. `where` is where the guest is: "play"
+ * (in the game: the whole band, with `step` and `hint` their next thing to
+ * do), "near" (on the park's ground and not in it: who is 술래, the tally and
+ * the clock), "far" (anywhere else in the room: a chip that says a game is on
+ * in the park). `time` is the seconds that count down, written as the guest
+ * reads them; `dark` { count, line } is the 술래's shut eyes; `roster` is
+ * every player with their side. `leave` is the guest's 나가기: true while
+ * gathering, where a guest can come back, "ask" once the game runs, where
+ * they cannot and the key wants a second press, false for a guest who does
+ * not play or a result. The result is the whole band wherever the guest is.
  */
-export function banner(game, id, { now, names, near = false }) {
+export function banner(game, id, { now, names, where = "far", touch = false }) {
   if (!game || game.kind !== "kankeri") return null;
   const role = roleIn(game, id);
   const it = game.it ? named(names, game.it) : null;
   if (game.phase === "over") {
     const { winner, why } = game.result;
     const title = winner === "it" ? (role === "it" ? "술래의 승리!" : `술래 ${it}의 승리!`) : "숨은 쪽의 승리!";
-    return { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, time: null, dark: null, leave: false, result: winner };
+    return band("full", { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, result: winner });
   }
-  if (!role && !(near && game.phase === "gathering")) return null;
-  if (game.phase === "gathering") return gatheringBanner(game, role, now, WORDS);
+  if (SIZES[where] === "chip") return chipBanner(game, now, WORDS);
+  const roster = rosterOf(game, id, names, (player) => markOf(game, player));
+  if (game.phase === "gathering") return gatheringBanner(game, id, { now, touch, roster }, WORDS);
   const hiders = game.players.length - 1;
   const tally = `잡힘 ${game.caught.length}/${hiders}`;
-  if (game.phase === "counting" || game.phase === "recount") {
-    const count = secondsTo(game.until, now);
+  const counting = game.phase === "counting" || game.phase === "recount";
+  const time = counting ? String(secondsTo(game.until, now)) : clock(secondsTo(game.endsAt, now));
+  if (SIZES[where] === "watch") return watchBanner(WORDS, { who: `술래 ${it} · ${tally}`, time, roster });
+  const next = nextStep(game, id, { touch });
+  const mine = { step: next?.status ?? null, hint: next?.detail ?? null, time, leave: "ask", roster };
+  if (counting) {
     const again = game.phase === "recount";
-    return {
+    return band("full", {
+      ...mine,
       title: role === "it" ? "눈을 감고 세는 중" : `술래 ${it}이 세는 중`,
-      detail: again ? "깡통이 차였어요 · 모두 풀려났어요" : "숨으세요!",
-      time: String(count),
-      dark: role === "it" ? { count: String(count), line: again ? "깡통이 차였어요. 다섯을 다시 세요." : "눈을 감고 열을 세요." } : null,
-      leave: "ask",
-    };
+      detail: again ? "깡통이 차였어요 · 모두 풀려났어요" : tally,
+      dark: role === "it" ? { count: time, line: again ? "깡통이 차였어요. 다섯을 다시 세요." : "눈을 감고 열을 세요." } : null,
+    });
   }
-  return {
+  return band("full", {
+    ...mine,
     title: role === "it" ? "술래예요" : `술래 ${it}`,
     detail: game.phase === "racing" ? `${game.found.map((found) => named(names, found)).join(", ")} 들킴 · ${tally}` : tally,
-    time: clock(secondsTo(game.endsAt, now)),
-    dark: null,
-    leave: "ask",
-  };
+  });
 }
 
 /**

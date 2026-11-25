@@ -35,7 +35,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, chantOf, gameBadge, heldBy, hidesFrom, inPen, newsOf, placedBy, postOf, turnOf } from "./play/playground.js";
+import { banner as gameBanner, chantOf, heldBy, hidesFrom, inPen, markOf, newsOf, placedBy, postOf, turnOf, whereOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -1957,6 +1957,8 @@ export function createGame({
       const turnedBy = own ? null : turnOf(snapshot?.game ?? null, guest.id);
       const pose = turnedBy ? { ...sampled, yaw: turnedBy.yaw } : sampled;
       const position = actor.rig.object.position;
+      // 깡통차기: the 술래 reads no name over a hider they cannot see, and sees no ring under them.
+      const unseen = Boolean(mine && !own && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest));
       let lookTarget = null;
       // A guest looks up at the owner who is with them, until a clip of his is on its way down at them.
       const attended = snapshot?.owner?.guestId === guest.id || owner.view.talkingTo === guest.id;
@@ -1969,14 +1971,12 @@ export function createGame({
         camera,
         lookTarget,
         // Over the shoulder at the shooting gallery the guest's own tag would hang beside the shelves.
-        // 깡통차기: the 술래 reads no name over a hider they cannot see.
-        hideTag:
-          Boolean(guest.preview) ||
-          Boolean(own && aim) ||
-          offMap.has(guest.id) ||
-          Boolean(mine && !own && hidesFrom(snapshot?.game, mine.id, guest.id) && !inSight(guest)),
+        hideTag: Boolean(guest.preview) || Boolean(own && aim) || offMap.has(guest.id) || unseen,
         hideLift: own && mode !== "bowl",
-        badge: gameBadge(snapshot?.game, guest.id, drawnAt + defaultTuning.delayMs) ?? nameBadge(snapshot, guest),
+        badge: nameBadge(snapshot, guest),
+        // 놀이터 놀이: what a guest in the game wears, on the tag and as a ring under their feet.
+        mark: markOf(snapshot?.game ?? null, guest.id, drawnAt + defaultTuning.delayMs),
+        hideMark: unseen,
       });
       // A guest in a district this page has not read is not drawn at all: there is no ground under them here.
       const unread = !own && districts.unread(position.x, position.z);
@@ -2201,9 +2201,10 @@ export function createGame({
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
       hud.setTools(offers("tool", view));
-      hud.setGame(
-        gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, near: !seated && placeAt(loco.pose.x, loco.pose.z) === "park" }),
-      );
+      const playground = snapshot?.game ?? null;
+      const where = whereOf(playground, mine?.id ?? null, !seated && placeAt(loco.pose.x, loco.pose.z) === "park");
+      const band = gameBanner(playground, mine?.id ?? null, { now: serverNow(), names, where, touch });
+      hud.setGame(band);
       const others = snapshot?.guests.some((guest) => guest.id !== mine?.id && SEATED(guest)) ?? false;
       let ahead = 0;
       if (mine && snapshot) {
@@ -2216,7 +2217,8 @@ export function createGame({
       const line = myLine();
       hud.setCarts(cartSheet({ alley: client?.alley ?? null, me: mine, line }));
       // A place in focus says what it is in the help box, as the box would have nothing better to say.
-      const placeText = focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
+      // 놀이터 놀이: a guest who plays reads the game on its band alone, so the box says nothing of a key of it.
+      const placeText = !band?.leave && focused?.type === "place" && focused.spot.status ? { status: focused.spot.status, detail: focused.spot.detail ?? "" } : null;
       const own = mine && !seated ? helpOffers(view) : null;
       hud.setHelp(
         helpWith(actionBar({

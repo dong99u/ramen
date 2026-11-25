@@ -2348,6 +2348,7 @@ async function kankeriRound() {
         result: node.classList.contains("result"),
         title: document.getElementById("playground-title").textContent,
         detail: document.getElementById("playground-detail").textContent,
+        step: document.getElementById("playground-step").textContent,
         time: document.getElementById("playground-time").textContent,
         dark: !dark.hidden && getComputedStyle(dark).display !== "none",
         count: document.getElementById("dark-count").textContent,
@@ -2447,9 +2448,9 @@ async function kankeriRound() {
   const shut = await seeker.evaluate(() => {
     const key = document.getElementById("playground-leave");
     const { left, top, width, height } = key.getBoundingClientRect();
-    return [document.elementFromPoint(left + width / 2, top + height / 2)?.closest("button")?.id ?? null, getComputedStyle(document.getElementById("playground-title")).display];
+    return [document.elementFromPoint(left + width / 2, top + height / 2)?.closest("button")?.id ?? null, ["title", "step", "hint", "roster", "time"].filter((part) => document.getElementById(`playground-${part}`).checkVisibility())];
   });
-  assert.deepEqual(shut, ["playground-leave", "none"], "눈을 감은 술래의 화면에는 띠의 글 없이 나가기만 남는다");
+  assert.deepEqual(shut, ["playground-leave", []], "눈을 감은 술래의 화면에는 띠의 글 없이 나가기만 남는다");
   // A game that runs cannot be come back to: one press only asks.
   await leaveKey(first).click();
   await until(first, () => document.getElementById("playground-leave").innerText.includes("한 번 더"), null, { what: "벌어진 판의 나가기는 한 번 더 묻는다" });
@@ -2465,13 +2466,37 @@ async function kankeriRound() {
   const still = (await state(seeker)).pose;
   assert.ok(Math.hypot(still.x - post.x, still.z - post.z) < 0.05, `세는 동안 술래는 깡통 곁에 서 있다 (${still.x}, ${still.z})`);
   const hiding = await banner(first);
-  assert.deepEqual([hiding.dark, hiding.title, hiding.detail, /^[1-7]$/.test(hiding.time)], [false, `술래 ${seeker.guestName} 님이 세는 중`, "숨으세요!", true], "숨는 손님도 세는 숫자를 본다");
+  assert.deepEqual([hiding.dark, hiding.title, hiding.step, hiding.detail, /^[1-7]$/.test(hiding.time)], [false, `술래 ${seeker.guestName} 님이 세는 중`, "숨으세요!", "잡힘 0/2", true], "숨는 손님도 세는 숫자를 보고, 할 일을 띠에서 읽는다");
   for (const page of all) assert.equal(await badgeOf(page, seeker.guestId), "술래", `${page.label}: 술래의 이름표`);
+  // Every player is marked for the whole game: the word and the colour of their side on the tag, and a ring of that colour under their feet.
+  const marked = (page, id, what) => until(page, (guest) => { const mark = window.__game.state.actors.find((actor) => actor.id === guest)?.mark; return mark?.ring && mark; }, id, { what: `${page.label}: ${what}` });
+  for (const page of all) {
+    assert.deepEqual(await marked(page, seeker.guestId, "술래 발밑의 고리"), { side: "it", ring: true });
+    assert.deepEqual([await marked(page, first.guestId, "숨는 손님 발밑의 고리"), await badgeOf(page, first.guestId)], [{ side: "run", ring: true }, "숨는 중"], `${page.label}: 숨는 손님도 표시를 단다`);
+  }
+  const roster = await first.evaluate(() => [...document.querySelectorAll("#playground-roster .chip")].map((chip) => [chip.textContent, chip.classList.contains("me")]));
+  assert.deepEqual(roster, [[`술래${seeker.guestName}`, false], [first.guestName, true], [second.guestName, false]], "띠의 명단: 술래부터, 내 이름에는 테두리");
   const [hideX, , hideZ] = contract.world.park.hides.behindShrubsSouth;
   await put(first, at(4, -2));
   await put(second, [hideX, hideZ]);
   await shot(first, `42-kankeri-hide-${kind(first)}`);
   await phase("hunting", "술래가 찾으러 감");
+  // On the phone the band is the one place its guest reads: the help box is away, and the band, the toast of the hunt, the stick and 점프 lie clear of one another.
+  await c.locator("#toast.show").waitFor();
+  const laid = await c.evaluate(() => {
+    const shown = (id) => {
+      const node = document.getElementById(id);
+      if (!node || !(node.checkVisibility?.() ?? !node.hidden)) return null;
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 ? box : null;
+    };
+    const over = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+    const ids = ["playground", "toast", "help", "stick", "jump", "side", "top"];
+    const out = ids.flatMap((one, n) => ids.slice(n + 1).filter((other) => shown(one) && shown(other) && over(shown(one), shown(other))).map((other) => `${one}+${other}`));
+    const size = (id) => parseFloat(getComputedStyle(document.getElementById(id)).fontSize);
+    return { out, toast: document.getElementById("toast").classList.contains("show"), help: shown("help") !== null, type: [size("playground-title") >= 20, size("playground-step") >= 16, size("playground-time") >= 34] };
+  });
+  assert.deepEqual(laid, { out: [], toast: true, help: false, type: [true, true, true] }, "휴대폰: 띠와 알림, 조이스틱, 점프가 겹치지 않고 도움말 상자는 비켜 있으며, 띠의 글은 멀리서도 읽힌다");
   await until(seeker, () => document.getElementById("dark").hidden, null, { what: "술래의 화면이 다시 밝아짐" });
   await toasted(seeker, "다 셌어요. 찾으러 가요!");
   pass("깡통차기 세기: 술래의 화면은 어둡고 발은 깡통 곁에 묶여 있으며, 모두가 세는 숫자를 봄");
@@ -2479,14 +2504,16 @@ async function kankeriRound() {
   // 4. A hider behind the shrubs is within reach and gives nothing away: no key over them, no name tag.
   await put(seeker, [19.9, 41.3], [hideX, hideZ]);
   await sleep(1500);
-  const blind = await game(seeker, (id) => ({ focus: window.__game.state.focus?.id ?? null, tag: window.__game.game.actors.get(id).tagBox }), second.guestId);
-  assert.deepEqual(blind, { focus: null, tag: null }, "덤불 뒤에 숨은 손님 위에는 찾았다도 이름표도 없다");
+  const blind = await game(seeker, (id) => ({ focus: window.__game.state.focus?.id ?? null, tag: window.__game.game.actors.get(id).tagBox, mark: window.__game.game.actors.get(id).mark }), second.guestId);
+  assert.deepEqual(blind, { focus: null, tag: null, mark: { side: "run", ring: false } }, "덤불 뒤에 숨은 손님 위에는 찾았다도 이름표도 없고, 발밑의 고리도 없다");
+  assert.deepEqual(await marked(first, second.guestId, "같은 편의 화면"), { side: "run", ring: true }, "숨은 손님끼리는 서로의 고리를 본다");
   assert.equal(await act(seeker, "찾았다!").count(), 0);
 
   // 5. A find in the open, and the race back to the can won: the hider goes to the pen.
   await put(seeker, at(2, -1), at(4, -2));
   await act(seeker, "찾았다!").waitFor();
   await until(seeker, (id) => window.__game.game.actors.get(id).tagBox, first.guestId, { what: "보이는 손님의 이름표" });
+  await marked(seeker, first.guestId, "보이는 손님 발밑의 고리");
   await settle(seeker);
   await shot(seeker, `43-kankeri-find-${kind(seeker)}`);
   await useFocus(seeker, "찾았다!");
@@ -2537,7 +2564,7 @@ async function kankeriRound() {
   assert.ok(Math.hypot(back.x - post.x, back.z - post.z) < 0.05, "술래는 원으로 돌아와 있다");
   await shot(seeker, `45-kankeri-recount-${kind(seeker)}`);
   await shot(first, `45-kankeri-freed-${kind(first)}`);
-  for (const page of all) assert.equal(await until(page, (id) => (window.__game.state.actors.find((actor) => actor.id === id)?.badge ?? "없음") === "없음" && "없음", first.guestId, { what: "풀려난 손님의 표시가 사라짐" }), "없음");
+  for (const page of all) assert.equal(await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.badge === "숨는 중" && "숨는 중", first.guestId, { what: "풀려난 손님의 표시가 숨는 중으로 돌아옴" }), "숨는 중");
   // The two hiders stand on opposite sides of the can, so the 술래 turns to each in turn.
   await put(first, at(-3.5, 1.5));
   await phase("hunting", "다시 찾으러 감");
@@ -2635,6 +2662,7 @@ async function darumaRound() {
         result: node.classList.contains("result"),
         title: document.getElementById("playground-title").textContent,
         detail: document.getElementById("playground-detail").textContent,
+        step: document.getElementById("playground-step").textContent,
         time: document.getElementById("playground-time").textContent,
         dark: !dark.hidden && getComputedStyle(dark).display !== "none",
         words: dark.classList.contains("words"),
@@ -2723,7 +2751,8 @@ async function darumaRound() {
   const bound = (await state(seeker)).pose;
   assert.ok(Math.hypot(bound.x - stand.x, bound.z - stand.z) < 0.05, `술래의 발은 기둥 앞에 묶여 있다 (${bound.x}, ${bound.z})`);
   for (const page of all) assert.equal(await badgeOf(page, seeker.guestId), "술래", `${page.label}: 술래의 이름표`);
-  assert.deepEqual([(await banner(first)).title, (await banner(first)).detail], [`술래 ${seeker.guestName} 님`, "출발선 뒤로 가세요!"]);
+  for (const page of all) assert.equal(await until(page, (id) => { const actor = window.__game.state.actors.find((one) => one.id === id); return actor?.mark?.ring && actor.badge; }, first.guestId, { what: `${page.label}: 달리는 손님의 표시와 발밑의 고리` }), "달리는 중");
+  assert.deepEqual([(await banner(first)).title, (await banner(first)).step, (await banner(first)).detail], [`술래 ${seeker.guestName} 님`, "출발선 뒤로 가세요!", "잡힘 0/2"]);
   await phase("chant", "술래가 외치기 시작함");
   await toasted(second, "출발선에 섰어요. 술래가 외치는 동안만 움직여요!");
   await toasted(first, "술래가 외치는 동안만 움직여요!");
@@ -2735,7 +2764,8 @@ async function darumaRound() {
   const chanting = await until(seeker, () => !document.getElementById("dark").hidden && /^다/.test(document.getElementById("dark-count").textContent), null, { what: "술래의 어두운 화면과 외치는 말" }).then(() => banner(seeker));
   assert.deepEqual([chanting.dark, chanting.words, /^다(루(마(상(가(코(론)?)?)?)?)?)?…$/.test(chanting.count)], [true, true, true], `어둠 위의 말: ${chanting.count}`);
   const heard = await banner(first);
-  assert.deepEqual([heard.dark, /^다(루(마(상(가(코(론)?)?)?)?)?)?…$/.test(heard.title), heard.detail, /^\d+:\d\d$/.test(heard.time)], [false, true, "지금 가요! · 잡힘 0/2", true], `달리는 손님의 띠: ${heard.title}`);
+  assert.deepEqual([heard.dark, /^다(루(마(상(가(코(론)?)?)?)?)?)?…$/.test(heard.title), heard.detail, /^\d+:\d\d$/.test(heard.time)], [false, true, "잡힘 0/2", true], `달리는 손님의 띠: ${heard.title}`);
+  assert.equal(heard.step, "지금이에요! 기둥으로 가요.", "달리는 손님은 할 일을 띠에서 읽는다");
   for (const page of [first, second]) await faces(page, seeker.guestId, 0, "외치는 술래는 기둥을 보고 등을 보인다");
   await put(second, [stand.x + 1.5, line.z + 0.3], [stand.x, stand.z]);
   await game(first, ([x, z]) => window.__game.walkTo(x, z), [stand.x - 1.5, line.z + 2.5]);
@@ -2759,7 +2789,7 @@ async function darumaRound() {
   await until(seeker, () => document.getElementById("dark").hidden, null, { what: "술래의 화면이 다시 밝아짐" });
   await until(first, (title) => document.getElementById("playground-title").textContent === title, `술래 ${seeker.guestName} 님이 보고 있어요`, { what: "달리는 손님의 띠가 돌아봄을 말함" });
   const looking = await banner(first);
-  assert.deepEqual([looking.title, looking.detail], [`술래 ${seeker.guestName} 님이 보고 있어요`, "멈춰요! · 잡힘 0/2"]);
+  assert.deepEqual([looking.title, looking.step, looking.detail], [`술래 ${seeker.guestName} 님이 보고 있어요`, "멈춰요!", "잡힘 0/2"]);
   assert.equal((await banner(seeker)).title, "돌아봤어요");
   await sleep(1200);
   assert.deepEqual((await state(first)).game.caught, [], "가만히 선 손님은 잡히지 않는다");
@@ -2873,6 +2903,7 @@ async function keidoroRound() {
         result: node.classList.contains("result"),
         title: document.getElementById("playground-title").textContent,
         detail: document.getElementById("playground-detail").textContent,
+        step: document.getElementById("playground-step").textContent,
         time: document.getElementById("playground-time").textContent,
         dark: !dark.hidden && getComputedStyle(dark).display !== "none",
         count: document.getElementById("dark-count").textContent,

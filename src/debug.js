@@ -60,6 +60,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           hold: actor.animator.state.hold,
           settled: actor.settledIn,
           badge: actor.badge,
+          mark: actor.mark,
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
           /** Whether the body is drawn: not while it stands in a district this page has not read. */
           shown: actor.rig.object.visible,

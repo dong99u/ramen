@@ -14,10 +14,18 @@ const pages = {
 };
 const of = (game) => (game ? (pages[game.kind] ?? null) : null);
 
-/** The banner over the scene, { title, detail, time, dark, leave, result }, or null. */
+/**
+ * The band over the scene, { size, title, detail, step, hint, time, dark, leave, roster, result } (play/session.js
+ * `band`), or null. `how.where` is where the guest is (`whereOf`).
+ */
 export const banner = (game, id, how) => of(game)?.banner(game, id, how) ?? null;
-/** The mark on guest `id`'s name tag while the game is on at `now` (server ms), or null. */
-export const gameBadge = (game, id, now) => of(game)?.gameBadge(game, id, now) ?? null;
+/** Where guest `id` is to the game: "play" (in it), "near" (`onGround`: on the game's ground, and not in it), "far" (anywhere else in the room). */
+export const whereOf = (game, id, onGround) => (game?.players.includes(id) ? "play" : onGround ? "near" : "far");
+/**
+ * The mark guest `id` wears while the game is on at `now` (server ms), { badge, side }, or null: `badge` is the word on
+ * the name tag, `side` a row of play/session.js `SIDES` that colours the tag and the ring under their feet.
+ */
+export const markOf = (game, id, now) => of(game)?.markOf(game, id, now) ?? null;
 /**
  * Whether the game keeps guest `id`'s feet: "post" (bound where the game stands them), "pen" (put in its box and
  * kept in it), "ground" (kept on the game's ground, and put nowhere), or null.
