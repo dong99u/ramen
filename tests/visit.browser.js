@@ -3895,7 +3895,8 @@ async function demaeRound() {
   await act(a, "배달 가기").waitFor();
   await barStatus(a, "배달 나가는 오카모치예요.");
   await act(c, "배달 가기").waitFor();
-  assert.equal((await scene(b)).read, true, "빈손으로 가까이 온 손님에게 오카모치가 이름을 말한다");
+  // The caption is keyed off B's camera ground (src/play/demae.js), not their feet: after a park round the follow may still sit over the park for a beat.
+  await until(b, () => window.__game.state.play.demae?.read === true, null, { what: "빈손으로 가까이 온 손님에게 오카모치가 이름을 말한다" });
   await settle(a);
   await settle(c);
   await shot(a, "80-demae-pickup-desktop");
