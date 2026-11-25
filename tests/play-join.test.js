@@ -125,7 +125,7 @@ const notSeated = { of: "them", need: "seated" };
 test("한 표, 한 목록: 놀이 표는 첫 회차, 국자와 장난, 골목의 차례이고, 방이 받는 종류는 인사에 한 번 실린다", () => {
   const sent = sendable(plays);
   assert.deepEqual(sent.slice(0, firstPlayKinds.length), firstPlayKinds, "첫 회차의 다섯이 맨 앞이다");
-  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step"]);
+  assert.deepEqual(sent.slice(firstPlayKinds.length), ["heckle", "tap", "shake", "steal", "tell", "can", "drink", "cheers", "bench", "pet", "photo", "goldfish", "goldfish_done", "shoot", "cork", "shoot_done", "takoyaki", "takoyaki_eat", "takoyaki_share", "jump", "kankeri", "kankeri_find", "kankeri_step", "daruma", "daruma_turn", "daruma_touch"]);
   assert.deepEqual(
     Object.keys(plays).filter((kind) => plays[kind].auto),
     ["rap", "scold", "can_cold", "takoyaki_ready"],

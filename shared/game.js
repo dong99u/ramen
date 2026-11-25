@@ -3,7 +3,7 @@
  * on the park's field. This is the part every such game shares: one session
  * in the room at a time (`room.game`, null between games), its gathering, its
  * roster, who is 술래, leaving, calling off and the result. The rules of a
- * game are its own file (shared/kankeri.js) and come in as a `games` table
+ * game are its own file (shared/kankeri.js, shared/daruma.js) and come in as a `games` table
  * ({ [kind]: rules }, see `advance`), so nothing here knows a game by name.
  *
  * A session is { kind, phase, players, by, it, until, result } and whatever
@@ -27,7 +27,13 @@
  *                            where it keeps them
  *   moved(room, game, thing, guest)
  *                            a guest's page moved loose thing `thing`, and the room took its word: the news
+ *   did(room, game, play, guest)
+ *                            a guest did `play` of the play table (a jump) while the game runs: the news
  * }
+ *
+ * What the games do alike is here too: putting a guest somewhere (`put`),
+ * keeping one inside a chalk box (`keepIn`), and the key that opens, joins
+ * and starts a gathering (`opening`).
  */
 export const GAME = Object.freeze({
   /** How long others may join after one guest opens a game: the room's `gatherMs`, or this. */
@@ -135,6 +141,45 @@ export function advance(room, games) {
   }
   return games[game.kind].tick(room, game);
 }
+
+/** The room puts a guest at `spot` { x, z, yaw }, standing still on the ground: a 술래 at their post, a caught guest in the box. */
+export const put = (room, guest, spot) =>
+  Object.assign(guest, { x: spot.x, z: spot.z, yaw: spot.yaw, moving: false, running: false, floor: 0, posedAt: room.now });
+
+/** Where a guest who asked for `spot` stands when a game keeps them inside `box` { minX, maxX, minZ, maxZ }: `spot` itself when it is inside. */
+export function keepIn(box, spot, margin = 0.15) {
+  const inside = (value, low, high) => Math.min(high, Math.max(low, value));
+  const kept = { x: inside(spot.x, box.minX + margin, box.maxX - margin), z: inside(spot.z, box.minZ + margin, box.maxZ - margin) };
+  return kept.x === spot.x && kept.z === spot.z ? spot : kept;
+}
+
+/**
+ * The row of the play table that opens a game of `kind` at `place` (within
+ * `metres` of it): with no game on, it opens the gathering; during the
+ * gathering it joins it; and the guest who opened it starts it early with
+ * the same key once someone has joined. While a game of another kind is on,
+ * gathering or running, it does nothing: the room has one game at a time.
+ */
+export const opening = (kind, rules, { place, metres }) => ({
+  who: "standing",
+  phase: ["street"],
+  target: { place: () => place, metres },
+  cooldownMs: 500,
+  needs({ actor, cart }) {
+    const game = cart.game;
+    if (!game) return null;
+    if (game.kind !== kind) return "otherGame";
+    if (game.phase !== "gathering") return "running";
+    if (!game.players.includes(actor.id)) return game.players.length >= GAME.max ? "crowded" : null;
+    if (game.by !== actor.id) return "joined";
+    return game.players.length >= GAME.min ? null : "alone";
+  },
+  apply(room, actor) {
+    if (!room.game) return gather(room, actor, kind);
+    if (!room.game.players.includes(actor.id)) return join(room, actor);
+    return begin(room, { [kind]: rules });
+  },
+});
 
 /** The session as a snapshot lists it: a copy, with nothing a page may not know. */
 export const seen = (game) =>

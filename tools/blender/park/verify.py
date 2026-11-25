@@ -4,6 +4,8 @@ alley.glb, yatai.glb and festival.glb, then renders a plan of the park with its 
 Every col_ box of park.glb must be where world.park.boxes says and every box there must be in the file.
 The field must be clear: no collider of any model reaches into it and nothing hangs over it below 2.5 m.
 The chalk circle of 깡통차기 must be drawn round the middle of the field with its pen beside it, both on the field.
+The start line of だるまさんが転んだ must be chalked across the field 10 to 12 m short of where the 술래 stands at the
+north lamp, with the box of the caught beside the post.
 Every spot and every hiding place must clear every collider by the avatar radius and be walkable from the
 spawn, through the side lane and the passage; a guest at a hiding place must be out of sight from the
 middle of the field; every large thing must have open ground all the way round it. The lamps must stand
@@ -200,6 +202,24 @@ def check(street, nodes, tris):
     say(all(chalk(x, z) for x, z in edge), "the pen is drawn in chalk on its four sides")
     # The dodgeball court's middle line runs through the circle; either side of it the earth is bare.
     say(not chalk(cx + cr / 2, cz + 0.4) and not chalk(cx - cr / 2, cz - 0.4), "inside the circle the earth is bare but for the court's middle line")
+
+    # だるまさんが転んだ: the post is the north lamp, the line is chalked across the field, the box is beside the post.
+    post, start, box = park["daruma"]["post"], park["daruma"]["line"], park["daruma"]["box"]
+    lamp = park["boxes"]["col_park_lamp_north"]
+    say(lamp["minX"] < post["x"] < lamp["maxX"] and lamp["minZ"] < post["z"] < lamp["maxZ"], "the post of だるまさんが転んだ is the north lamp")
+    stand = (park["daruma"]["stand"]["x"], park["daruma"]["stand"]["z"])
+    say(math.hypot(stand[0] - post["x"], stand[1] - post["z"]) <= 1.3 and abs(stand[0] - post["x"]) >= 0.8, "the 술래 stands within two steps of the post and to its side, so the pole is not behind them when they turn")
+    say(inside(field, stand[0], stand[1]) and street.clearance(*stand)[0] >= AVATAR_RADIUS, "the 술래 stands on the field at the post, clear of it by %.2f m" % street.clearance(*stand)[0])
+    run = stand[1] - start["z"]
+    say(10 <= run <= 12, "the start line is %.1f m from where the 술래 stands" % run)
+    say(abs(start["minX"] - field["minX"]) < 1e-6 and abs(start["maxX"] - field["maxX"]) < 1e-6 and field["minZ"] < start["z"] < field["maxZ"], "the start line runs across the whole field")
+    say(all(chalk(start["minX"] + (start["maxX"] - start["minX"]) * (i + 0.5) / 20, start["z"]) for i in range(20)), "the start line is drawn in chalk all the way across")
+    say(all(inside(field, x, z, 0.05) for x in (box["minX"], box["maxX"]) for z in (box["minZ"], box["maxZ"])), "the box of the caught lies on the field")
+    say(box["maxX"] - box["minX"] >= 2.4 - 1e-6 and box["maxZ"] - box["minZ"] >= 1.2, "the box holds nine caught guests: %.1f m by %.1f m" % (box["maxX"] - box["minX"], box["maxZ"] - box["minZ"]))
+    beside = math.hypot(max(box["minX"] - stand[0], 0, stand[0] - box["maxX"]), max(box["minZ"] - stand[1], 0, stand[1] - box["maxZ"]))
+    say(0.5 <= beside <= 2.0, "the box is beside the post and not under the 술래: %.2f m from where they stand" % beside)
+    sides = [(box["minX"] + (box["maxX"] - box["minX"]) * t, z) for t in (0.2, 0.5, 0.8) for z in (box["minZ"], box["maxZ"])] + [(x, box["minZ"] + (box["maxZ"] - box["minZ"]) * t) for t in (0.2, 0.5, 0.8) for x in (box["minX"], box["maxX"])]
+    say(all(chalk(x, z) for x, z in sides), "the box is drawn in chalk on its four sides")
 
     # The spots and the hiding places.
     middle = Vector((park["spots"]["field"][0], EYE, park["spots"]["field"][2]))

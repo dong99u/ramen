@@ -18,7 +18,7 @@ const CALM_STORE = "ramen-calm";
  * guest stands `beside` pixels to the right of them; a bubble over a head
  * stands `over` pixels above it, clear of the name tag.
  */
-const FLOAT = { top: 64, edge: 10, beside: 26, over: 40, docked: 78 };
+const FLOAT = { top: 64, edge: 10, beside: 26, over: 40, docked: 78, low: 0.62 };
 const KEY_HINT = {
   Enter: "Enter",
   NumpadEnter: "Enter",
@@ -484,7 +484,8 @@ export function createHud({
    * Puts an element that floats over the world at its anchor ({ x, y } in CSS
    * pixels of the canvas, or null x for none in view), kept inside the screen:
    * `over` stands it above the point, `beside` to its side, and with no point
-   * it waits at the top in the middle (`docked`).
+   * it waits at the top in the middle (`docked`), or lower down for a prompt that
+   * is always docked (`dock: "low"`, at `FLOAT.low` of the height).
    */
   function float(el, at, how) {
     const frame = game.getBoundingClientRect();
@@ -493,7 +494,7 @@ export function createHud({
     let y;
     if (at.x === null || at.x === undefined) {
       x = (frame.width - box.width) / 2;
-      y = FLOAT.docked;
+      y = at.dock === "low" ? frame.height * FLOAT.low : FLOAT.docked;
     } else if (how === "beside") {
       // Beside on the right, or on the left near the right edge: never pushed back over the guest it is about.
       x = at.x + FLOAT.beside + box.width <= frame.width - FLOAT.edge ? at.x + FLOAT.beside : at.x - FLOAT.beside - box.width;
@@ -931,7 +932,7 @@ export function createHud({
     },
     /**
      * 놀이터 놀이: the banner of the game that is on, { title, detail, time,
-     * dark, leave, result }, or null for none. `dark` { count, line } shuts
+     * dark, leave, result }, or null for none. `dark` { count, line, words } shuts
      * the screen behind a count: the 술래's eyes. `leave` puts 나가기 on it, and "ask" makes it want a second press.
      */
     setGame(model) {
@@ -940,6 +941,8 @@ export function createHud({
       if (!model) return;
       // Behind shut eyes the count is the whole screen: the banner would say it twice, and keeps only its 나가기.
       $("playground").classList.toggle("blind", Boolean(model.dark));
+      // Words behind shut eyes (a chant) are set smaller than a count.
+      $("dark").classList.toggle("words", Boolean(model.dark?.words));
       $("playground-leave").hidden = !model.leave;
       leaveAsks = model.leave === "ask";
       $("playground").classList.toggle("result", Boolean(model.result));

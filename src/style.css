@@ -1225,6 +1225,11 @@ button.said:hover,
   color: rgba(255, 244, 228, 0.94);
   font-variant-numeric: tabular-nums;
 }
+#dark.words #dark-count {
+  font-size: clamp(30px, 9vmin, 84px);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
 #dark-line {
   font-size: 16px;
   color: rgba(255, 244, 228, 0.72);
