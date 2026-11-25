@@ -2,15 +2,24 @@
 // hider the 술래 can see, and what a guest reads of a game that is on: the mark
 // on a name tag, the line of the help box, the banner with its count, and the
 // sentence of each thing that happens. Nothing here keeps state.
-import { GAME, running } from "../../shared/game.js";
+import { running } from "../../shared/game.js";
 import { KANKERI, kankeriOf, roleIn } from "../../shared/kankeri.js";
 import { KINDS } from "../../shared/loose.js";
 import { allowed } from "./emote.js";
+import { afoot, clock, gatheringBanner, gatheringNews, gatheringStep, opener, secondsTo, tellers } from "./session.js";
 import { named } from "./words.js";
 
 const { circle, pen } = KANKERI;
 /** Over the can: where its prompt floats, and what a tap on it means. */
 const CAN_AT = [circle.x, KINDS.kick.half * 2 + 0.35, circle.z];
+/** The game's words for its gathering (play/session.js). */
+const WORDS = {
+  name: "깡통차기",
+  native: "缶蹴り",
+  thing: "깡통",
+  place: "원",
+  join: { key: "운동장 원에서 E를 누르면 껴요.", touch: "운동장 원의 깡통을 누르면 껴요." },
+};
 /** Metres from the middle of the circle a guest walks up to before the key is sent. */
 const STAND = { join: 1, step: 0.8 };
 
@@ -25,48 +34,12 @@ function standBy(me, radius) {
 }
 
 const gameOf = (view) => kankeriOf(view.cart);
-const afoot = (view) => Boolean(view.me) && view.me.stool === null;
-const secondsTo = (until, now) => Math.max(0, Math.ceil((until - now) / 1000));
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-
-/** What the key over the can says and what the help box reads there, by how far the gathering has come for this guest; null when they have nothing to press. */
-function gathering(view) {
-  const game = view.cart?.game ?? null;
-  if (!game)
-    return { label: "깡통차기", status: "깡통차기 (缶蹴り) 자리예요.", detail: "열면 20초 동안 친구를 모아요. 둘부터 열 명까지." };
-  const count = game.players.length;
-  if (!game.players.includes(view.me.id)) return { label: "끼기", status: `깡통차기를 모으는 중이에요 · ${count}명`, detail: "지금 끼면 같이 해요." };
-  if (game.by !== view.me.id || count < GAME.min) return null;
-  return { label: "지금 시작", status: `깡통차기 · ${count}명이 모였어요.`, detail: "기다리지 않고 바로 시작해요." };
-}
 
 /**
  * 깡통차기: the key over the can in its circle. It opens a gathering, joins
  * the one that is open, and starts it early for the guest who opened it.
  */
-const open = {
-  kind: "kankeri",
-  label: "깡통차기",
-  icon: "can",
-  offer: "place",
-  clips: {},
-  available: (view) => allowed("kankeri", view),
-  spots(view) {
-    if (!afoot(view)) return [];
-    const game = view.cart?.game ?? null;
-    if (game && (game.kind !== "kankeri" || game.phase !== "gathering")) return [];
-    const key = gathering(view);
-    return key ? [{ at: CAN_AT, reach: 0.5, stand: standBy(view.me, STAND.join), ...key, off: allowed("kankeri", view) }] : [];
-  },
-  /** The line of the help box while this guest is in a game: what to do next. */
-  bar(view) {
-    const game = gameOf(view);
-    return afoot(view) ? nextStep(game, view.me.id, { touch: Boolean(view.touch) }) : null;
-  },
-  // What happens in a game is told by the game's own events (`newsOf`), never by a `played`.
-  line: () => null,
-  stage() {},
-};
+const open = opener({ kind: "kankeri", icon: "can", words: WORDS, at: CAN_AT, stand: (me) => standBy(me, STAND.join), step: (game, id, how) => nextStep(game, id, how) });
 
 /** 깡통 밟기: the 술래's key over the can once they have called someone out. */
 const step = {
@@ -160,14 +133,8 @@ export const inPen = ({ x, z }) => ({
 export function nextStep(game, id, { touch = false } = {}) {
   const role = roleIn(game, id);
   if (!role || game.phase === "over") return null;
-  const count = game.players.length;
   const lines = {
-    gathering: {
-      player:
-        game.by === id && count >= GAME.min
-          ? ["깡통차기 · 친구를 모으는 중", touch ? "깡통 위의 지금 시작을 누르면 바로 해요." : "깡통에서 E를 누르면 바로 시작해요."]
-          : ["깡통차기 · 친구를 모으는 중", "원에 온 친구가 끼면 시작해요."],
-    },
+    gathering: { player: game.phase === "gathering" ? gatheringStep(game, id, touch, WORDS) : null },
     counting: {
       it: ["술래예요 · 눈을 감고 세는 중", "다 세면 숨은 친구를 찾으러 가요."],
       hider: ["숨으세요!", "술래가 세는 동안 보이지 않는 곳으로."],
@@ -216,8 +183,7 @@ export function banner(game, id, { now, names, near = false }) {
     return { title, detail: `깡통차기 · ${RESULT[winner]?.[why] ?? ""}`, time: null, dark: null, leave: false, result: winner };
   }
   if (!role && !(near && game.phase === "gathering")) return null;
-  if (game.phase === "gathering")
-    return { title: `깡통차기 · ${game.players.length}명`, detail: role ? "친구를 모으는 중" : "원에서 끼면 같이 해요", time: String(secondsTo(game.until, now)), dark: null, leave: Boolean(role) };
+  if (game.phase === "gathering") return gatheringBanner(game, role, now, WORDS);
   const hiders = game.players.length - 1;
   const tally = `잡힘 ${game.caught.length}/${hiders}`;
   if (game.phase === "counting" || game.phase === "recount") {
@@ -249,26 +215,18 @@ export function banner(game, id, { now, names, near = false }) {
  * start and the result are told to every guest of the room; what happens in
  * between is told to those who play, and a guest who does not reads nothing.
  */
-export function newsOf(event, { myId, names, game = null, touch = false }) {
+export function newsOf(event, how) {
   if (event.game !== "kankeri") return null;
+  const gathered = gatheringNews(event, how, WORDS);
+  if (gathered !== undefined) return gathered;
+  const { myId, names } = how;
   const who = event.id ? named(names, event.id) : null;
   const mine = event.id === myId;
-  const playing = (event.players ?? game?.players ?? []).includes(myId);
-  const told = (line, shout = null) => ({ line, toast: true, shout });
-  /** Between players only: a guest who does not play sees the shout and reads nothing. */
-  const among = (line, shout = null) => (playing ? told(line, shout) : shout ? { line: null, toast: false, shout } : null);
+  const { playing, told, among } = tellers(event, how);
   switch (event.what) {
-    case "gather":
-      return told(mine ? "깡통차기를 열었어요. 20초 동안 친구를 기다려요." : `${who}이 공원에서 깡통차기를 열었어요. ${touch ? "운동장 원의 깡통을 누르면 껴요." : "운동장 원에서 E를 누르면 껴요."}`);
-    case "join":
-      return mine ? told(`깡통차기에 꼈어요 · ${event.count}명`) : among(`${who}이 깡통차기에 꼈어요 · ${event.count}명`);
-    case "leave":
-      return mine ? told("깡통차기에서 빠졌어요.") : among(`${who}이 깡통차기에서 빠졌어요.`);
-    case "off": {
+    case "off":
       if (!playing) return null;
-      if (!event.begun) return told("친구가 모이지 않아 깡통차기를 접었어요.");
       return told(event.why === "it" ? "술래가 떠나서 이번 판은 없던 일로 해요." : "숨을 친구가 남지 않아 이번 판은 없던 일로 해요.");
-    }
     case "start": {
       if (event.it === myId) return told("술래가 됐어요! 눈을 감고 열을 세요.");
       return told(playing ? `${who}이 술래예요. 숨으세요!` : `깡통차기가 시작됐어요. 술래는 ${who}.`);

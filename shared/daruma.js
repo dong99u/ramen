@@ -25,7 +25,7 @@
  * and when (`posedAt`), and the jumps of the play table.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put } from "./game.js";
+import { finish, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
 
 const { post, stand, line, box } = contract.world.park.daruma;
 /**
@@ -68,7 +68,7 @@ export const DARUMA = Object.freeze({
 });
 
 /** A value of the game as this room has it: the room's rule, or the game's own. */
-const ofRoom = (room, name) => room.rules[`daruma${name[0].toUpperCase()}${name.slice(1)}`] ?? DARUMA[name];
+const ofRoom = ruleOf("daruma", DARUMA);
 const count = DARUMA.syllables.length;
 
 /** The session when it is a game of だるまさんが転んだ, or null. Reads the room, and a snapshot on a page. */
@@ -114,16 +114,7 @@ export const behindLine = ({ z }) => z <= line.z;
 export const lineSpot = ({ x }) => ({ x: Math.min(line.maxX - 0.3, Math.max(line.minX + 0.3, x)), z: line.z - 0.4, yaw: 0 });
 
 /** Where the `n`th caught guest stands in the box, looking back over the field. */
-export function boxSpot(n) {
-  const columns = 5;
-  const place = n % (columns * 2);
-  const milli = (value) => Math.round(value * 1000) / 1000;
-  return {
-    x: milli(box.minX + 0.3 + (place % columns) * ((box.maxX - box.minX - 0.6) / (columns - 1))),
-    z: milli(box.minZ + 0.35 + Math.floor(place / columns) * 0.6),
-    yaw: FACING.field,
-  };
-}
+export const boxSpot = (n) => spotIn(box, n, { columns: 5, rows: 2, front: 0.35, yaw: FACING.field });
 
 const runners = (game) => game.players.filter((id) => id !== game.it);
 const free = (game) => runners(game).filter((id) => !game.caught.includes(id));

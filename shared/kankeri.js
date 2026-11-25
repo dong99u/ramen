@@ -23,7 +23,7 @@
  * checks how far apart they are.
  */
 import contract from "./contract.json" with { type: "json" };
-import { finish, keepIn, news, opening, put } from "./game.js";
+import { finish, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
 import { KICK_CAN, isHome, putBack } from "./loose.js";
 
 const { circle, pen } = contract.world.park.kankeri;
@@ -49,8 +49,7 @@ export const KANKERI = Object.freeze({
 });
 
 /** A time of the game as this room has it: the room's rule, or the game's own. */
-const RULE = { countMs: "kankeriCountMs", recountMs: "kankeriRecountMs", roundMs: "kankeriRoundMs" };
-const ofRoom = (room, name) => room.rules[RULE[name]] ?? KANKERI[name];
+const ofRoom = ruleOf("kankeri", KANKERI);
 const fromMiddle = ({ x, z }) => Math.hypot(x - circle.x, z - circle.z);
 
 /** The session when it is a game of 깡통차기, or null. Reads the room, and a snapshot on a page. */
@@ -70,16 +69,7 @@ export function roleIn(game, id) {
 }
 
 /** Where the `n`th caught guest stands in the pen, facing the circle. */
-export function penSpot(n) {
-  const columns = 4;
-  const place = n % (columns * 3);
-  const milli = (value) => Math.round(value * 1000) / 1000;
-  return {
-    x: milli(pen.minX + 0.3 + (place % columns) * ((pen.maxX - pen.minX - 0.6) / (columns - 1))),
-    z: milli(pen.minZ + 0.4 + Math.floor(place / columns) * 0.6),
-    yaw: Math.PI,
-  };
-}
+export const penSpot = (n) => spotIn(pen, n, { columns: 4, rows: 3, front: 0.4, yaw: Math.PI });
 
 const hunting = (game) => game.phase === "hunting" || game.phase === "racing";
 const hiders = (game) => game.players.filter((id) => id !== game.it);
