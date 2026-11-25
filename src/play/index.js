@@ -12,7 +12,8 @@
 //                "stick" (the round button beside the touch stick, held and
 //                let go like a key: input/controls.js reads it, so it has no
 //                click), "round" (a beat of a game the guest is playing, sent
-//                by that game: nothing is offered) or "auto" (the room starts
+//                by that game: nothing is offered; so is 데마에's 그만두기,
+//                sent by the delivery's own strip) or "auto" (the room starts
 //                it; nothing is offered)
 //   available    null when the guest can do it now, else { reason, ... } as the
 //                room's refusal would say it (see emote.js `allowed` for the view)
@@ -86,6 +87,8 @@ import jump from "./jump.js";
 import kankeri from "./kankeri.js";
 import daruma from "./daruma.js";
 import keidoro from "./keidoro.js";
+import goshuin from "./goshuin.js";
+import demae from "./demae.js";
 import { playing } from "../../shared/game.js";
 import { PLACES as FESTIVAL, festAct, placeOff } from "../festival/places.js";
 import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js";
@@ -93,7 +96,7 @@ import { declinedLine, playedLine, requestLine, requestedLine } from "./words.js
 /** Every kind the page shows, in the order its buttons are drawn. A new kind is one file and one entry here. */
 export const kinds = Object.freeze(
   Object.fromEntries(
-    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...shooting, ...takoyaki, jump, ...kankeri, ...daruma, ...keidoro].map((kind) => [
+    [clap, bow, laugh, rubHands, highfive, heckle, tap, shake, steal, tell, rap, scold, ...alley, ...goldfish, ...shooting, ...takoyaki, jump, ...kankeri, ...daruma, ...keidoro, goshuin, ...demae].map((kind) => [
       kind.kind,
       kind,
     ]),

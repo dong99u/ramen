@@ -61,6 +61,7 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
           settled: actor.settledIn,
           badge: actor.badge,
           mark: actor.mark,
+          seal: actor.seal,
           position: actor.rig.object.position.toArray().map((v) => Math.round(v * 100) / 100),
           /** Whether the body is drawn: not while it stands in a district this page has not read. */
           shown: actor.rig.object.visible,
@@ -68,6 +69,10 @@ export function installDebug({ engine, getGame, quality, audio, boot }) {
         })),
         adScreen: game.world.adScreen.state,
         festival: game.festival.describe(),
+        /** 데마에: this guest's delivery as the page has it: the bowl, the strip, the card and the board (src/demae/index.js). */
+        demae: game.demae.describe(),
+        /** 고슈인: this guest's book as the page has it, and whether it is open (src/rally/index.js). */
+        rally: game.rally?.describe() ?? null,
         fireworks: game.fireworks.describe(),
         bubbles: game.labels.bubbleCount,
         /** 구역: each district of the wider map as this page has it, "out", "reading" or "in" (world/districts.js). */

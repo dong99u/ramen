@@ -396,6 +396,10 @@ export function createGuestActor({ guest, model, ctx }) {
     get tagBox() {
       return tag.box;
     },
+    /** Whether the name tag carries the red seal of a full 고슈인초. */
+    get seal() {
+      return tag.seal;
+    },
     /** What the name tag carries about the line or the game right now, or null. */
     get badge() {
       return tag.badge;
@@ -751,6 +755,8 @@ export function createGuestActor({ guest, model, ctx }) {
         if (!air.airborne) ringFloor = rig.object.position.y - lifted;
         ring.position.y = (RING.lift + ringFloor - rig.object.position.y) / tall;
       }
+      // 고슈인: the mark of a full book is part of the look, and may come while the guest is here.
+      tag.setSeal(guestNow.look?.seal === true);
     },
     onEvent(event, env = {}) {
       const map = GUEST_EVENT_CLIP[event.kind];

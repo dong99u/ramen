@@ -25,6 +25,7 @@ import {
   toServer,
 } from "../../shared/protocol.js";
 import { readFloor } from "../../shared/jump.js";
+import { carriedBy, judge as judgeDemae } from "../../shared/demae.js";
 
 export { phrases };
 
@@ -98,6 +99,8 @@ export function connectRoom(options = {}) {
     token: randomText(24),
     id: randomText(10),
     aff: options.aff ?? undefined,
+    // 고슈인: the stands this guest's book already has, by id (src/rally/book.js).
+    seals: Array.isArray(options.seals) ? [...options.seals] : [],
   };
 
   const listeners = {
@@ -272,6 +275,7 @@ export function connectRoom(options = {}) {
       adopt: playedAlone,
       calm,
       aff: profile.aff,
+      seals: profile.seals,
       ...mine,
     });
   }
@@ -319,6 +323,20 @@ export function connectRoom(options = {}) {
       if (events.length > 0 || parsed.msg.type === "hello") publish(events, true);
       return true;
     }
+
+    /**
+     * 데마에: alone, this page is the room and judges its own bowl as the
+     * server would (room.js `demae`). There is no board to count it for.
+     */
+    mine.demae = (soup) => {
+      const guest = room.guests.get(ownId);
+      const now = wallClock();
+      const judged = judgeDemae({ soup, carried: carriedBy(guest), pose: guest ?? { x: 0, z: 0 }, now, rules: room.rules });
+      if (judged.reason) refused("demae", judged.reason);
+      if (guest?.demae == null || judged.reason === "far") return;
+      const done = { type: "play", id: ownId, kind: "demae_done", judged: true };
+      publish(reduce(room, judged.reason ? { ...done, why: judged.reason } : { ...done, ...judged, rank: null }, now), true);
+    };
 
     ownId ??= profile.id;
     rules = rulesOf(publicRules(room.rules), sendable(room.plays));
@@ -765,6 +783,16 @@ export function connectRoom(options = {}) {
       if (!post(toServer.goldfish(caught, ms))) refused("goldfish", "connecting");
     },
     /**
+     * 데마에: the soup left in the bowl this guest hands over at the address
+     * (shared/demae.js). The room answers with `delivered` to this guest
+     * and the `played` everyone hears, or `refused` (action "demae").
+     */
+    demae(soup) {
+      flushMove();
+      if (local) return local.demae(soup);
+      if (!post(toServer.demae(soup))) refused("demae", "connecting");
+    },
+    /**
      * 사격: the corks of the round this guest began at the counter (shared/
      * shooting.js `readShots`). The room answers this guest with
      * `shot_scored` or `refused` (action "shooting"). Playing alone nothing is counted.
@@ -781,6 +809,16 @@ export function connectRoom(options = {}) {
     star() {
       profile.look = { ...(profile.look ?? {}), star: true };
       post(toServer.star());
+    },
+    /**
+     * 고슈인: the guest's book as the page keeps it now, after the room took a
+     * press: the stands it has and whether its guest wears the mark of a full
+     * one. Nothing is sent: the room knows already, and the next hello (a
+     * reconnect, a room this page plays alone) says it again.
+     */
+    book({ seals, worn }) {
+      profile.seals = [...seals];
+      if (worn) profile.look = { ...(profile.look ?? {}), seal: true };
     },
     /**
      * 놀이터 놀이: this guest leaves the game on the field. The room answers

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { places, plays, whyNot } from "../shared/play.js";
+import { STANDS, useSpot } from "../shared/rally.js";
 import { toClient, toServer } from "../shared/protocol.js";
 import { fullBowl } from "../shared/dishes.js";
 import { createRoom, defaultRules, reduce, setWeather, snapshot, stoolSpots, trace } from "../shared/room-core.js";
@@ -198,6 +199,12 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "keidoro",
     "keidoro_catch",
     "keidoro_free",
+    "goshuin",
+    "demae",
+    "demae_done",
+    "demae_quit",
+    "demae_watch",
+    "demae_bump",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(
@@ -233,6 +240,8 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     snowman: [{ x: -3.35, z: 1.93 }],
     goldfish: [{ x: -1.42, z: 16.95 }],
     shooting: [{ x: 3.92, z: 18.175 }],
+    goshuin: STANDS.map((stand) => ({ x: useSpot(stand).x, z: useSpot(stand).z })),
+    demae: [{ x: 3.42, z: -1.45 }],
   });
 });
 

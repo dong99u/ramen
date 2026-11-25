@@ -20,6 +20,9 @@ import { createControls } from "./input/controls.js";
 import { createMenuBoard } from "./menu/board.js";
 import { createFestival } from "./festival/index.js";
 import { createFireworks } from "./festival/fireworks.js";
+import { BOOK_TOOL, createRally } from "./rally/index.js";
+import { createDemae } from "./demae/index.js";
+import { sealedIds, wearsSeal } from "./rally/book.js";
 import { readFestAct } from "./festival/places.js";
 import { helpWith, readPlayAct } from "./play/bar.js";
 import { interactables, pickFocus } from "./play/focus.js";
@@ -269,6 +272,8 @@ export function createGame({
   };
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let client = null;
+  /** 고슈인: this guest's 고슈인초 and the seal landing on its page (src/rally/index.js), from the start of the visit. */
+  let rally = null;
   let snapshot = null;
   let status = "connecting";
   let dripTimer = 2;
@@ -421,6 +426,8 @@ export function createGame({
     if (line !== skyLine) hud.setSky((skyLine = line));
   }
   const me = () => snapshot?.guests.find((guest) => guest.id === client?.id) ?? null;
+  /** 데마에: this guest's own delivery, its strip and its card, and tonight's board at the cart (demae/index.js). */
+  const demae = createDemae({ scene, hud, me, client: () => client, play: (kind) => doPlay(kind), serverNow });
   /** 축제: the boards of the alley and the sheets its places open (festival/index.js). */
   const festival = createFestival({
     scene,
@@ -435,6 +442,8 @@ export function createGame({
     stall: () => mounted?.parts.shoot ?? null,
     camera,
     canvas: engine.canvas,
+    // 데마에's board is one of tonight's: it follows the same room and the same GET /festival.
+    boards: { demae },
   });
   /** 불꽃놀이: the shows over the alley and a guest's own firework (festival/fireworks.js). */
   const fireworks = createFireworks({
@@ -1336,9 +1345,10 @@ export function createGame({
         if (marking) marking.sound = sound;
         else (record.notes.sounds ??= []).push(sound);
       },
-      shout(id, text, seconds, tone = "shout") {
+      /** `aside` false keeps it to the guests who see the one it is over: out of their view it is not shown at the screen's edge. */
+      shout(id, text, seconds, tone = "shout", { aside = true } = {}) {
         const actor = shown(id);
-        if (actor) labels.bubble(actor.headTop, text, { seconds, tone });
+        if (actor) labels.bubble(actor.headTop, text, { seconds, tone, aside });
         record.notes.said = { text, tone };
       },
       over(id, prop, { seconds, motion, wait = 0 }) {
@@ -1525,6 +1535,11 @@ export function createGame({
         if (kinds[event.play]?.props) props.warm();
         stagePlay(stageOf(event), event);
       }
+      // 고슈인: the room took this guest's press. The book is kept whether or not anyone is looking at the page.
+      if (mine && event.play === "goshuin" && rally?.pressed(event)) {
+        client.book?.({ seals: rally.sealed, worn: rally.worn });
+        if (event.full) audio.chime();
+      }
       if (mine && event.play === play.offer?.kind) play.offer = null;
       // What a kind offers this guest after what happened is theirs to answer whoever did it.
       const offer = promptFor(event, { myId: client.id, names, rules: client.rules ?? {} });
@@ -1557,6 +1572,8 @@ export function createGame({
    * and is not sent.
    */
   function doPlay(kind, targetId = null, pick = null) {
+    // 고슈인초 is the page's own book: its button opens it, and nothing is sent.
+    if (kind === BOOK_TOOL) return Boolean(rally?.toggle("button"));
     const entry = kinds[kind];
     if (!client || !entry?.available) return false;
     const target = targetId ? (snapshot?.guests.find((guest) => guest.id === targetId) ?? null) : null;
@@ -1568,6 +1585,11 @@ export function createGame({
       hud.toast(line);
       hud.announce(line);
       return false;
+    }
+    // 데마에: the bowl is handed over with what this page has left in it, and the room judges that (demae/index.js).
+    if (kind === "demae_done") {
+      loco.stop();
+      return demae.handOver();
     }
     // A thing of the alley is used standing still.
     if (entry.offer === "place") loco.stop();
@@ -1627,6 +1649,7 @@ export function createGame({
     if (event.kind === "said" && hidden.has(event.id)) event = { ...event, text: null };
     events.push({ ...event, seen: Date.now() });
     if (events.length > 300) events.shift();
+    demae.onEvent(event);
     if (event.kind === "game") return onGameEvent(event);
     const actor = actors.get(event.id);
     const guest = snapshot?.guests.find((item) => item.id === event.id);
@@ -1761,8 +1784,20 @@ export function createGame({
     regular.greeted = false;
     saveRegular(storage(), regular.record);
     if (isFull(regular.record)) look = { ...look, star: true };
+    // 고슈인: the book is in the same record. The room hears which stands it has, and a book that was full keeps its mark.
+    if (wearsSeal(regular.record.goshuin)) look = { ...look, seal: true };
+    rally?.dispose();
+    rally = createRally({
+      hud,
+      track,
+      load: () => regular.record.goshuin,
+      save(book) {
+        regular.record = { ...regular.record, goshuin: book };
+        saveRegular(storage(), regular.record);
+      },
+    });
     const connect = modules.net.connectRoom;
-    client = connect({ name, look, room, url, calm, aff });
+    client = connect({ name, look, room, url, calm, aff, seals: sealedIds(regular.record.goshuin) });
     festival.connect(client);
     fireworks.connect(client);
     client.on("status", (next) => {
@@ -1794,6 +1829,8 @@ export function createGame({
       models,
       loadModel,
       actorOf: (id) => actors.get(id) ?? null,
+      // 고슈인: a stand of a district is drawn while that district is in.
+      districtIn: (name) => districts.isIn(name),
     });
     hud.setChips(client.phrases);
     hud.showGame();
@@ -1968,6 +2005,8 @@ export function createGame({
     }
     // 빈 캔: the cans another guest kicks keep rolling while this one sits.
     litter.update(mine && !seated ? loco.pose : null, client);
+    // 데마에: the soup in this guest's own bowl is spilt by how they move, and by a kicked can that rolls into them.
+    if (local.started) demae.update(dt, { pose: mine && !seated ? loco.pose : null, heading: director.heading, cans: demae.carrying ? litter.describe() : null });
 
     if (local.peek && (performance.now() > local.peek.until || !seated)) local.peek = null;
     const glance = local.glance ?? local.peek?.side ?? null;
@@ -2252,7 +2291,7 @@ export function createGame({
       barTimer = 0.1;
       const touch = matchMedia("(pointer: coarse)").matches;
       const view = playView();
-      hud.setTools(offers("tool", view));
+      hud.setTools([...offers("tool", view), ...(rally ? [rally.tool()] : [])]);
       const band = gameBanner(snapshot?.game ?? null, mine?.id ?? null, { now: serverNow(), names, where: whereInGame(), touch, fenced: performance.now() < (local.fencedUntil ?? 0) });
       hud.setGame(band);
       // 놀이터 놀이: each of the last seconds of a gathering, and of a round, is ticked off for those who read its band.
@@ -2445,6 +2484,12 @@ export function createGame({
     },
     festival,
     fireworks,
+    /** 데마에: this guest's delivery as the page has it (src/demae/index.js). */
+    demae,
+    /** 고슈인: the guest's book (src/rally/index.js), or null before the visit begins. */
+    get rally() {
+      return rally;
+    },
     splashes,
     props,
     districts,
@@ -2505,7 +2550,9 @@ export function createGame({
       controls.dispose();
       mounted?.dispose();
       festival.dispose();
+      demae.dispose();
       fireworks.dispose();
+      rally?.dispose();
       for (const actor of actors.values()) actor.dispose();
       owner.dispose();
       bowls.dispose();

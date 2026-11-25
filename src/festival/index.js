@@ -92,8 +92,10 @@ export const fortuneText = (card, link) =>
  * sound          plays a recording of the game's (audio.js `play`)
  * stall          the 사격 stall the play round mounted (play/shooting.js), or null before the room
  * camera, canvas the scene's camera and the canvas it draws on, for aiming in the alley
+ * boards         whatever else keeps a board of tonight's standings, by its game ({ connect(room), read(body), describe() }): 데마에.
+ *                It follows the same room and the same GET /festival; whoever made it puts it away.
  */
-export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow, sound = () => {}, stall = () => null, camera, canvas }) {
+export function createFestival({ scene, hud, address = null, track = () => {}, me, client, play, serverNow, sound = () => {}, stall = () => null, camera, canvas, boards: others = {} }) {
   const boards = createBoards({ scene });
   /** The festival's games, by the place that opens each: { open(), connect(room), read(body), describe(), dispose() }. */
   const games = {
@@ -147,7 +149,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
       const kept = body?.boards;
       for (const board of NOTE.boards)
         notes[board] = (Array.isArray(kept?.[board]) ? kept[board] : []).map(readNote).filter((note) => note?.board === board);
-      for (const game of Object.values(games)) game.read(body);
+      for (const game of [...Object.values(games), ...Object.values(others)]) game.read(body);
     } catch {
       return;
     }
@@ -274,7 +276,7 @@ export function createFestival({ scene, hud, address = null, track = () => {}, m
           if (open?.id === event.board) open.view.clear();
         }),
       ];
-      for (const game of Object.values(games)) game.connect(room);
+      for (const game of [...Object.values(games), ...Object.values(others)]) game.connect(room);
       refresh();
     },
     /** Brought up to date with the help box: the write box follows the bowls and the link. */

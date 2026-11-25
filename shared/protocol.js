@@ -3,11 +3,13 @@ import { cleanLine, graphemes } from "./chat.js";
 import { dishIds } from "./dishes.js";
 import { NOTE, cleanNote, readAffiliation } from "./festival.js";
 import { presetIds } from "./fireworks.js";
+import { demaePublic, readSoup } from "./demae.js";
 import { GOLDFISH, readCatch } from "./goldfish.js";
 import { readShots } from "./shooting.js";
 import { readFloor } from "./jump.js";
 import { things } from "./loose.js";
 import { plays } from "./play.js";
+import { readSeals } from "./rally.js";
 import { guestActions, phrases } from "./room-core.js";
 import { readVisit } from "./visit.js";
 
@@ -110,6 +112,8 @@ export function cleanLook(value, seed) {
       : scarves[(h >>> 8) % scarves.length],
     // 단골 도장: a guest whose stamp card is full wears a ★ on the name tag.
     ...(value?.star === true ? { star: true } : {}),
+    // 고슈인: a guest whose 고슈인초 was once full wears its red seal on the name tag.
+    ...(value?.seal === true ? { seal: true } : {}),
   };
 }
 
@@ -149,6 +153,9 @@ const parsers = {
     if (raw.calm !== undefined && typeof raw.calm !== "boolean") return bad("calm");
     // 소속 is optional: anything that is not one of the campuses and classes is no 소속 at all.
     const aff = readAffiliation(raw.aff);
+    // 고슈인: the stands this guest's book already has, by id. A stand this build does not know is passed over.
+    const seals = raw.seals === undefined ? [] : readSeals(raw.seals);
+    if (!seals) return bad("seals");
     return ok({
       type: "hello",
       token: raw.token,
@@ -160,6 +167,7 @@ const parsers = {
       adopt: raw.adopt === true,
       ...(raw.calm ? { calm: true } : {}),
       ...(aff ? { aff } : {}),
+      ...(seals.length ? { seals } : {}),
     });
   },
 
@@ -302,6 +310,12 @@ const parsers = {
     return ok({ type: "goldfish", caught, ms: raw.ms });
   },
 
+  /** 데마에: the soup left in the bowl the guest hands over, 0 to 100. The room knows the time and the way, and judges whether it could be. */
+  demae(raw) {
+    const soup = readSoup(raw.soup);
+    return soup === null ? bad("soup") : ok({ type: "demae", soup });
+  },
+
   /** 사격: the corks of one round, each with when it was fired and the prize it knocked down. The room judges whether it could be. */
   shooting(raw) {
     const shots = readShots(raw.shots);
@@ -390,6 +404,7 @@ export const inputFor = {
     carry: msg.carry,
     ...(msg.calm ? { calm: true } : {}),
     ...(msg.aff ? { aff: msg.aff } : {}),
+    ...(msg.seals ? { seals: msg.seals } : {}),
   }),
   move: (msg, id, at) => ({
     type: "move",
@@ -487,6 +502,7 @@ export const publicRules = ({
   goldfishRestMs,
   keidoroReach,
   keidoroFreeReach,
+  ...rest
 }) => ({
   cookMs,
   serveMs,
@@ -508,6 +524,8 @@ export const publicRules = ({
   // ケイドロ: a page offers 잡았다 and 풀어 주기 within the reaches its room judges by.
   keidoroReach,
   keidoroFreeReach,
+  // 데마에: a page spills its soup by the rates its room judges by (shared/demae.js). A room from before the delivery says none.
+  ...Object.fromEntries(demaePublic.filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]])),
 });
 
 export const toClient = {
@@ -542,7 +560,7 @@ export const toClient = {
 };
 
 export const toServer = {
-  hello: ({ name, look, token, id, at, carry, adopt, calm, aff }) => ({
+  hello: ({ name, look, token, id, at, carry, adopt, calm, aff, seals }) => ({
     type: "hello",
     v: protocolVersion,
     name,
@@ -554,6 +572,7 @@ export const toServer = {
     ...(adopt ? { adopt } : {}),
     ...(calm ? { calm: true } : {}),
     ...(aff ? { aff } : {}),
+    ...(seals?.length ? { seals } : {}),
   }),
   move: ({ x, z, yaw, moving, running, floor, t }) => ({
     type: "move",
@@ -591,6 +610,7 @@ export const toServer = {
   firework: (preset) => ({ type: "firework", preset }),
   goldfish: (caught, ms) => ({ type: "goldfish", caught, ms }),
   shooting: (shots) => ({ type: "shooting", shots }),
+  demae: (soup) => ({ type: "demae", soup }),
   /** Where this page has the loose thing `id` it is moving, to the millimetre, and whether it lies still. */
   loose: (id, { at, rot, rest }) => ({
     type: "loose",

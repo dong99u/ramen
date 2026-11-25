@@ -64,6 +64,8 @@ export function createDistricts({ world, loadModel, onChange = () => {} }) {
       const district = districtAt(x, z);
       return district !== null && entries.find((entry) => entry.district === district).state !== "in";
     },
+    /** Whether the district of that name is in right now: what stands in it is drawn only then. */
+    isIn: (name) => entries.some((entry) => entry.district.name === name && entry.state === "in"),
     /** Each district's state by name, for the browser test. */
     describe() {
       return Object.fromEntries(entries.map((entry) => [entry.district.name, entry.state]));

@@ -28,9 +28,10 @@ const TAG_FAR = 15;
  * 단골 for a guest the server seats itself. `side` (a row of play/session.js
  * `SIDES`) is the side of a guest in a game: the plate takes its colour and
  * the whole tag is drawn larger; `dim` fades the plate, for a guest whose
- * game is over and who did not win it. `pixel` is how many canvas pixels a CSS pixel is.
+ * game is over and who did not win it. `seal` puts a small red seal (印)
+ * after the name: the guest's 고슈인초 is full. `pixel` is how many canvas pixels a CSS pixel is.
  */
-function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null, dim = false) {
+function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side = null, dim = false, seal = false) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   const plateOf = side ? SIDES[side] : null;
@@ -57,7 +58,9 @@ function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side =
   const affGap = aff ? 6 * scale : 0;
   const markGap = mark ? 6 * scale : 0;
   const tail = aff || mark ? 4 * scale : pad;
-  canvas.width = lead + dotSize + gap + textWidth + affGap + affWidth + markGap + markWidth + tail;
+  const sealSize = seal ? plateHeight - 2 * scale : 0;
+  const sealGap = seal ? 5 * scale : 0;
+  canvas.width = lead + dotSize + gap + textWidth + sealGap + sealSize + affGap + affWidth + markGap + markWidth + tail;
   roundRect(context, 0, 0, canvas.width, canvas.height, canvas.height / 2);
   context.fillStyle = "rgba(14,16,24,0.62)";
   context.fill();
@@ -83,8 +86,26 @@ function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side =
   context.font = font;
   context.fillStyle = "#f6efe3";
   context.fillText(text, lead + dotSize + gap, canvas.height / 2 + scale);
+  if (seal) {
+    // 고슈인: a square of red ink with 印 cut out of it, set a little askew as a hand would press it.
+    const left = lead + dotSize + gap + textWidth + sealGap;
+    const top = (canvas.height - sealSize) / 2;
+    context.save();
+    context.translate(left + sealSize / 2, top + sealSize / 2);
+    context.rotate(-0.09);
+    roundRect(context, -sealSize / 2, -sealSize / 2, sealSize, sealSize, 3 * scale);
+    context.fillStyle = "#d2392b";
+    context.fill();
+    context.font = `800 ${sealSize * 0.74}px "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif KR", "AppleMyungjo", serif`;
+    context.fillStyle = "#fff4e6";
+    context.textAlign = "center";
+    context.fillText("印", 0, scale * 0.6);
+    context.restore();
+    context.textAlign = "left";
+    context.font = font;
+  }
   if (aff) {
-    const left = lead + dotSize + gap + textWidth + affGap;
+    const left = lead + dotSize + gap + textWidth + sealGap + sealSize + affGap;
     roundRect(context, left, 4 * scale, affWidth, plateHeight, plateHeight / 2);
     context.fillStyle = "rgba(255, 226, 190, 0.16)";
     context.fill();
@@ -95,7 +116,7 @@ function drawTag(text, dot, pixel, badge = null, aff = null, mark = null, side =
     context.textAlign = "left";
   }
   if (mark) {
-    const x = lead + dotSize + gap + textWidth + affGap + affWidth + markGap;
+    const x = lead + dotSize + gap + textWidth + sealGap + sealSize + affGap + affWidth + markGap;
     roundRect(context, x, 4 * scale + scale / 2, markWidth, plateHeight - scale, (plateHeight - scale) / 2);
     context.strokeStyle = "#e3c98f";
     context.lineWidth = scale;
@@ -282,6 +303,13 @@ export function createLabels({ overlay, camera, engine }) {
       let badge = null;
       let side = null;
       let faded = false;
+      let seal = false;
+      const redraw = () => {
+        item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side, faded, seal);
+        item.texture.dispose();
+        item.texture = spriteTexture(item.drawn.canvas);
+        item.sprite.material.map = item.texture;
+      };
       return {
         setVisible(value) {
           item.visible = value;
@@ -297,10 +325,16 @@ export function createLabels({ overlay, camera, engine }) {
           side = of;
           faded = dim;
           item.far = side ? PLAYER_TAG.far : TAG_FAR;
-          item.drawn = drawTag(text, dot, engine.settings.labelScale, badge, aff, mark, side, dim);
-          item.texture.dispose();
-          item.texture = spriteTexture(item.drawn.canvas);
-          item.sprite.material.map = item.texture;
+          redraw();
+        },
+        /** 고슈인: puts the red seal of a full 고슈인초 after the name, or takes it off. */
+        setSeal(value) {
+          if (Boolean(value) === seal) return;
+          seal = Boolean(value);
+          redraw();
+        },
+        get seal() {
+          return seal;
         },
         get badge() {
           return badge;
