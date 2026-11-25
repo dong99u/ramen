@@ -5,6 +5,7 @@ import { LINE, holdInLine, leashFor } from "./line.js";
 import { advance as advanceGame, leave as leaveGame, playing, running, seen as gameSeen } from "./game.js";
 import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
+import { keidoro } from "./keidoro.js";
 import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
 import { STREET } from "./street.js";
@@ -13,7 +14,7 @@ import { advance, can, freshVisit } from "./visit.js";
 const { world } = contract;
 
 /** 놀이터 놀이: the games of the park's field, by kind (shared/game.js). */
-const games = { kankeri, daruma };
+const games = { kankeri, daruma, keidoro };
 
 export const defaultRules = Object.freeze({
   // Six on the stools, a full line behind them and a few more walking up or looking on.
@@ -81,6 +82,13 @@ export const defaultRules = Object.freeze({
   darumaLookMaxMs: 4000,
   darumaRoundMs: 120000,
   darumaStill: 0.3,
+  // ケイドロ (shared/keidoro.js): its times, the metres a police guest catches within and a thief frees within, and what the room allows past them.
+  keidoroCountMs: 10000,
+  keidoroRoundMs: 180000,
+  keidoroSafeMs: 3000,
+  keidoroReach: 1.3,
+  keidoroFreeReach: 1,
+  keidoroSlack: 0.8,
   sky: null,
 });
 
@@ -1091,7 +1099,7 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.stool !== null) return;
     const asked = inLine(room, guest, clampToWalk(input.x, input.z));
-    // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts or stands at the post, a caught guest in the pen).
+    // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts or stands at the post, a caught guest in the pen, everyone on the park's ground).
     const spot = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
     const held = spot !== asked;
     const next = {

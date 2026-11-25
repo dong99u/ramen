@@ -73,6 +73,12 @@ export const PLAY_REFUSAL = {
   looking: "술래가 보고 있어요! 다시 외칠 때 누르세요.",
   early: "조금만 더 있다가요.",
   rushing: "곧 돌아봐요.",
+  // ケイドロ (shared/keidoro.js).
+  noChase: "지금은 쫓고 쫓기는 때가 아니에요.",
+  notPolice: "경찰만 잡을 수 있어요.",
+  police: "같은 편 경찰이에요.",
+  safe: "방금 풀려난 도둑이에요. 조금만 더 있다가요.",
+  notThief: "도둑만 풀어 줄 수 있어요.",
 };
 
 /** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
@@ -139,6 +145,14 @@ export const KIND_REFUSAL = {
     queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
   },
   daruma_touch: { far: "기둥까지 가야 끊을 수 있어요." },
+  keidoro: {
+    pose: { me: "일어서서 공원 운동장의 분필 감옥으로 가 주세요." },
+    phase: { me: "일어서서 공원 운동장의 분필 감옥으로 가 주세요." },
+    far: "운동장의 분필 감옥 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
+  },
+  keidoro_catch: { far: "더 바짝 붙어야 잡을 수 있어요.", caught: "이미 감옥에 있는 도둑이에요." },
+  keidoro_free: { far: "감옥에 닿아야 풀어 줄 수 있어요.", caught: "잡혀 있어요. 친구가 풀어 줘야 해요.", nobody: "잡힌 친구가 없어요." },
   kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
   kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
 };

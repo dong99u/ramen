@@ -195,6 +195,9 @@ test("놀이 표: 감정 표현 넷과 하이파이브, 사장님의 국자와 �
     "daruma",
     "daruma_turn",
     "daruma_touch",
+    "keidoro",
+    "keidoro_catch",
+    "keidoro_free",
   ]);
   for (const emote of ["clap", "bow", "laugh", "rub_hands"])
     assert.deepEqual(

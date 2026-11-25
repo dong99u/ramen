@@ -1,0 +1,218 @@
+/**
+ * ケイドロ (케이도로, 경찰과 도둑: cops and robbers), on the park's ground. The
+ * room picks the police out of the players and the rest are thieves. The
+ * police count at the jail with their eyes shut while the thieves scatter,
+ * then chase: a police guest within reach of a thief says 잡았다! and the
+ * thief stands in the jail. A thief who is still free and gets to the jail's
+ * edge lets everyone in it out (풀어 주기), and for a moment after that the
+ * freed cannot be caught, so a police guest who stands at the jail does not
+ * take them straight back. The police win with every thief in the jail at
+ * once, the thieves by having one of them free when the time is up.
+ *
+ * The session's gathering, roster and result are shared/game.js; this is the
+ * game's own phases, on the same session:
+ *
+ *   counting  the police (`its`) stand in the jail, eyes shut, until `until`
+ *   chase     the police hunt the thieves; the round ends at `endsAt`
+ *
+ * `jailed` are the thieves in the jail, and `safe` { [id]: until } is until
+ * when each thief who was let out cannot be caught. The room judges it all
+ * from where the guests' pages say they stand. A page offers its key within
+ * the reach; the room allows `slack` more, since it hears of a runner a
+ * moment after their own page has them there.
+ */
+import contract from "./contract.json" with { type: "json" };
+import { finish, itsOf, keepIn, news, opening, put, ruleOf, spotIn } from "./game.js";
+
+const { jail, gate, ground } = contract.world.park.keidoro;
+
+export const KEIDORO = Object.freeze({
+  /** The jail (牢屋): the chalk pen north of the can's circle, which 깡통차기 keeps its caught in. */
+  jail: Object.freeze({ ...jail }),
+  /** Where a game is opened and joined: the middle of the jail's north side, away from the can. */
+  gate: Object.freeze({ ...gate }),
+  /** The ground the game is played on, which no player leaves while it runs: the whole park inside its fence. */
+  ground: Object.freeze({ ...ground }),
+  /** Metres from the gate within which a guest opens or joins a game. */
+  joinReach: 1.3,
+  /** Metres within which a police guest catches a thief: the room's `keidoroReach`, or this. */
+  reach: 1.3,
+  /** Metres from the jail's edge within which a free thief lets the jailed out: the room's `keidoroFreeReach`, or this. */
+  freeReach: 1,
+  /**
+   * Metres the room allows past either reach for what it has not heard yet: the room's `keidoroSlack`, or this.
+   * A police guest on the heels of a thief presses with the thief as the last snapshot had them and is known to
+   * the room as of their own last pose: at a run (3.4 m/s) that is up to two ticks of the room (12 a second) and
+   * the trip there and back, 0.8 m with a 70 ms round trip.
+   */
+  slack: 0.8,
+  /** How long the police count before the chase: the room's `keidoroCountMs`, or this. */
+  countMs: 10000,
+  /** How long a thief who was let out cannot be caught: the room's `keidoroSafeMs`, or this. */
+  safeMs: 3000,
+  /** How long the chase lasts: the room's `keidoroRoundMs`, or this. */
+  roundMs: 180000,
+});
+
+/** A value of the game as this room has it: the room's rule, or the game's own. */
+const ofRoom = ruleOf("keidoro", KEIDORO);
+
+/** The session when it is a game of ケイドロ, or null. Reads the room, and a snapshot on a page. */
+export const keidoroOf = (cart) => (cart?.game?.kind === "keidoro" ? cart.game : null);
+
+/** How many of `count` players are police: one of up to three, two of up to six, three of more. */
+export const policeOf = (count) => (count <= 3 ? 1 : count <= 6 ? 2 : 3);
+
+/**
+ * What a guest is in a game of ケイドロ: "police", "jailed", "thief" (free),
+ * or null for a guest who does not play. During the gathering every player
+ * is a "player".
+ */
+export function roleIn(game, id) {
+  if (!game?.players.includes(id)) return null;
+  if (game.phase === "gathering") return "player";
+  if (itsOf(game).includes(id)) return "police";
+  return game.jailed?.includes(id) ? "jailed" : "thief";
+}
+
+/** The thieves of a game, and those of them who are free. */
+export const thievesOf = (game) => game.players.filter((id) => !itsOf(game).includes(id));
+export const freeOf = (game) => thievesOf(game).filter((id) => !game.jailed?.includes(id));
+
+/** Until when (server ms) thief `id` cannot be caught: 0 for one who was not just let out. */
+export const safeUntil = (game, id) => game?.safe?.[id] ?? 0;
+
+/** Metres from { x, z } to the jail: 0 inside it and on its line. */
+export const fromJail = ({ x, z }) => Math.hypot(Math.max(jail.minX - x, 0, x - jail.maxX), Math.max(jail.minZ - z, 0, z - jail.maxZ));
+
+/** Where the `n`th guest the game stands in the jail goes (a police guest who counts, a thief who is caught), facing the field. */
+export const jailSpot = (n) => spotIn(jail, n, { columns: 4, rows: 3, front: 0.4, yaw: Math.PI });
+
+/** A place of the jail nobody in it stands at, for the thief caught next. */
+function cell(room, game) {
+  const taken = game.jailed.map((id) => room.guests.get(id)).filter(Boolean);
+  for (let n = 0; n < 12; n += 1) {
+    const spot = jailSpot(n);
+    if (taken.every((guest) => Math.hypot(guest.x - spot.x, guest.z - spot.z) > 0.45)) return spot;
+  }
+  return jailSpot(game.jailed.length);
+}
+
+/** The rules of the game, as shared/game.js asks for them. */
+export const keidoro = {
+  its: policeOf,
+
+  /** The police stand in the jail and shut their eyes. A thief who had walked off the park's ground is stood back on it (`stood`). */
+  begin(room, game) {
+    Object.assign(game, { phase: "counting", until: room.now + ofRoom(room, "countMs"), endsAt: null, jailed: [], safe: {} });
+    game.its.forEach((id, n) => {
+      const guest = room.guests.get(id);
+      if (guest) put(room, guest, jailSpot(n));
+    });
+    const stood = [];
+    for (const id of thievesOf(game)) {
+      const guest = room.guests.get(id);
+      const kept = guest ? keepIn(ground, guest, 0) : guest;
+      if (kept === guest) continue;
+      put(room, guest, { ...kept, yaw: guest.yaw });
+      stood.push(id);
+    }
+    room.rev += 1;
+    return [news(room, "start", null, { its: [...game.its], players: [...game.players], until: game.until, stood })];
+  },
+
+  tick(room, game) {
+    if (game.phase === "chase") return room.now >= game.endsAt ? finish(room, { winner: "thieves", why: "time" }) : [];
+    if (room.now < game.until) return [];
+    Object.assign(game, { phase: "chase", until: null, endsAt: room.now + ofRoom(room, "roundMs") });
+    room.rev += 1;
+    return [news(room, "chase", null, { endsAt: game.endsAt })];
+  },
+
+  /** A thief left with the others all in the jail: the police have them all. */
+  left(room, game, id) {
+    game.jailed = game.jailed.filter((other) => other !== id);
+    delete game.safe[id];
+    return game.phase === "chase" && freeOf(game).length === 0 ? finish(room, { winner: "police", why: "caught" }) : [];
+  },
+
+  /** The police stay where they count, the jailed stay in the jail, and nobody who plays leaves the park's ground. */
+  hold(game, guest, spot) {
+    const role = roleIn(game, guest.id);
+    if (!role) return spot;
+    if (role === "police" && game.phase === "counting") return { x: guest.x, z: guest.z };
+    return role === "jailed" ? keepIn(jail, spot) : keepIn(ground, spot, 0);
+  },
+
+  /** The can of 깡통차기 is not this game's: kicked about, it goes home as it always does. */
+  moved: () => [],
+
+  /** Nothing a guest does with their own body is the game's to judge. */
+  did: () => [],
+};
+
+const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** The kinds of the play table a guest plays it with (shared/play.js). Each answers the session's news. */
+export const keidoroKinds = {
+  /** ケイドロ: at the jail's gate. It opens the gathering, joins it, and starts it early for the guest who opened it. */
+  keidoro: opening("keidoro", keidoro, { place: KEIDORO.gate, metres: KEIDORO.joinReach }),
+  /**
+   * 잡았다!: a police guest catches a free thief within reach, and the thief
+   * stands in the jail. Not one who was just let out. With every thief in the
+   * jail the police have won.
+   */
+  keidoro_catch: {
+    who: "standing",
+    target: { guest: true, who: "standing" },
+    // Hardly a pause: two thieves within reach are caught one press after the other.
+    cooldownMs: 100,
+    perMinute: 60,
+    apart: true,
+    needs({ now, actor, target, cart }) {
+      const game = keidoroOf(cart);
+      if (game?.phase !== "chase") return "noChase";
+      if (roleIn(game, actor.id) !== "police") return "notPolice";
+      const role = roleIn(game, target.id);
+      if (role !== "thief") return role === "jailed" ? "caught" : (role ?? "outside");
+      const wait = safeUntil(game, target.id) - now;
+      return wait > 0 ? { reason: "safe", wait } : null;
+    },
+    guard: (room, actor, target) => (apart(actor, target) > ofRoom(room, "reach") + ofRoom(room, "slack") ? "far" : null),
+    apply(room, actor, target) {
+      const game = room.game;
+      put(room, target, cell(room, game));
+      game.jailed.push(target.id);
+      delete game.safe[target.id];
+      const free = freeOf(game).length;
+      const told = [news(room, "caught", actor.id, { to: target.id, free })];
+      return free === 0 ? [...told, ...finish(room, { winner: "police", why: "caught" })] : told;
+    },
+  },
+  /**
+   * 풀어 주기: a free thief at the jail's edge lets everyone in it out, and
+   * for `safeMs` none of those can be caught.
+   */
+  keidoro_free: {
+    who: "standing",
+    cooldownMs: 300,
+    perMinute: 30,
+    apart: true,
+    needs({ actor, cart }) {
+      const game = keidoroOf(cart);
+      if (game?.phase !== "chase") return "noChase";
+      const role = roleIn(game, actor.id);
+      if (role !== "thief") return role === "jailed" ? "caught" : "notThief";
+      return game.jailed.length > 0 ? null : "nobody";
+    },
+    guard: (room, actor) => (fromJail(actor) > ofRoom(room, "freeReach") + ofRoom(room, "slack") ? "far" : null),
+    apply(room, actor) {
+      const game = room.game;
+      const freed = [...game.jailed];
+      const until = room.now + ofRoom(room, "safeMs");
+      const still = Object.entries(game.safe).filter(([, time]) => time > room.now);
+      Object.assign(game, { jailed: [], safe: Object.fromEntries([...still, ...freed.map((id) => [id, until])]) });
+      return [news(room, "freed", actor.id, { freed, until })];
+    },
+  },
+};
