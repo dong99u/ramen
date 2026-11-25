@@ -35,7 +35,7 @@ import {
   stage as stagePlay,
   kinds,
 } from "./play/index.js";
-import { banner as gameBanner, gameBadge, heldBy, hidesFrom, inPen, newsOf } from "./play/kankeri.js";
+import { banner as gameBanner, chantOf, gameBadge, heldBy, hidesFrom, inPen, newsOf, placedBy, postOf, turnOf } from "./play/playground.js";
 import { meeting } from "./play/meet.js";
 import { BODY_REACH, TAG_REACH, biteWaits, onePrompt, tapAction } from "./play/pick.js";
 import { createProps } from "./play/props.js";
@@ -1073,10 +1073,14 @@ export function createGame({
     const spotted = Boolean(mine && onSpot(mine));
     if (spotted && !local.onSpot) loco.place(mine);
     local.onSpot = spotted;
-    // 놀이터 놀이: the game put this guest somewhere (the 술래 at the can to count, a caught guest in the pen).
+    // 놀이터 놀이: the game put this guest somewhere (the 술래 at the can or the post, a caught guest in the pen).
     const kept = mine ? heldBy(state.game ?? null, mine.id) : null;
-    if (kept && kept !== local.gameHold) loco.place(kept === "post" ? KANKERI.post : mine);
+    if (kept && kept !== local.gameHold) loco.place(kept === "post" ? postOf(state.game) : mine);
     local.gameHold = kept;
+    // A 술래 the game turns to the field looks out over it: the camera goes round with them, once.
+    const watch = Boolean(mine && turnOf(state.game ?? null, mine.id)?.watch);
+    if (watch && !local.gameWatch) director.faceAlong(turnOf(state.game, mine.id).yaw);
+    local.gameWatch = watch;
     reconcile();
     hud.setGuests(peopleIn(state.guests), status);
     hud.setLine(lineOf(state, client?.id).count);
@@ -1548,6 +1552,9 @@ export function createGame({
    */
   function onGameEvent(event) {
     const news = newsOf(event, { myId: client.id, names, game: snapshot?.game ?? null, touch: matchMedia("(pointer: coarse)").matches });
+    // The room stood this guest somewhere (on the start line): their own page stands them there too.
+    const stood = placedBy(event, client.id, loco.pose);
+    if (stood) loco.place(stood);
     if (!news) return;
     if (news.toast) hud.toast(news.line);
     if (news.line) hud.announce(news.line);
@@ -1898,9 +1905,12 @@ export function createGame({
       // 놀이터 놀이: a 술래 who counts stands still, and a caught guest stays in the pen.
       const counting = local.gameHold === "post";
       if (counting) loco.stop();
+      // The body of a 술래 the game turns faces where the game says, and so the room hears it.
+      const turned = turnOf(snapshot?.game ?? null, mine.id);
+      if (turned) loco.pose.yaw = turned.yaw;
       // A press counts only when the guest may jump, and one kept from the air only if they still may on landing.
       loco.update(dt, counting ? NO_STEP : holdStill(intent), director.heading, { ...leap, may: mayJump() && !counting });
-      if (local.gameHold === "pen") Object.assign(loco.pose, inPen(loco.pose));
+      if (local.gameHold === "pen") Object.assign(loco.pose, inPen(snapshot?.game ?? null, loco.pose));
       // On a spot a kind put them on, only walking is told to the room: that is how the guest leaves it.
       if (!onSpot(mine) || loco.pose.moving)
         client.move({
@@ -1942,7 +1952,10 @@ export function createGame({
       const actor = actors.get(guest.id);
       if (!actor) continue;
       const own = mine && guest.id === mine.id;
-      const pose = own ? loco.pose : (client?.sample?.(guest.id, now) ?? guest);
+      const sampled = own ? loco.pose : (client?.sample?.(guest.id, now) ?? guest);
+      // 놀이터 놀이: a 술래 the game turns is drawn turned by the game, the same moment on every page.
+      const turnedBy = own ? null : turnOf(snapshot?.game ?? null, guest.id);
+      const pose = turnedBy ? { ...sampled, yaw: turnedBy.yaw } : sampled;
       const position = actor.rig.object.position;
       let lookTarget = null;
       // A guest looks up at the owner who is with them, until a clip of his is on its way down at them.
@@ -1971,6 +1984,16 @@ export function createGame({
       else offMap.delete(guest.id);
       actor.rig.object.visible = !unread;
     }
+    // 놀이터 놀이: a chant is said a syllable at a time over the head of the guest who chants.
+    const chant = chantOf(snapshot?.game ?? null, serverNow());
+    if (chant && chant.n !== local.chantN && !hidden.has(chant.id) && !document.hidden) {
+      // Over the same head as what that guest shouts, so the one takes the other's place.
+      local.chantAt = actors.get(chant.id)?.headTop ?? null;
+      if (local.chantAt) labels.bubble(local.chantAt, chant.text, { seconds: chant.seconds, tone: "shout" });
+    }
+    // A chant that is cut short (the game ended, the 술래 left) is not left hanging in the air.
+    if (!chant && local.chantN && local.chantAt) labels.hush(local.chantAt);
+    local.chantN = chant?.n ?? 0;
     owner.sync(snapshot?.owner ?? IDLE_OWNER, local.started ? list : [], dt, t, serverNow());
     scene.updateMatrixWorld();
 
@@ -2159,7 +2182,8 @@ export function createGame({
       );
       play.focus = shown.focus;
       focused = shown.focus ? candidate : null;
-      const at = focused ? onScreen(scratch.fromArray(focused.anchor), { clamp: true }) : null;
+      // A place that docks its prompt (a key with no thing in the world to float over) has it at a fixed place on the screen.
+      const at = focused ? (focused.spot?.dock ? { x: null, y: null, dock: focused.spot.dock } : onScreen(scratch.fromArray(focused.anchor), { clamp: true })) : null;
       hud.setPrompt(
         at && {
           id: focused.id,

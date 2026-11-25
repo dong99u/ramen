@@ -2,7 +2,8 @@ import { CAT } from "./cat.js";
 import contract from "./contract.json" with { type: "json" };
 import { dishIds, fullBowl } from "./dishes.js";
 import { LINE, holdInLine, leashFor } from "./line.js";
-import { advance as advanceGame, leave as leaveGame, running, seen as gameSeen } from "./game.js";
+import { advance as advanceGame, leave as leaveGame, playing, running, seen as gameSeen } from "./game.js";
+import { daruma } from "./daruma.js";
 import { kankeri } from "./kankeri.js";
 import { KINDS, isHome, laid, lapsed, putBack, things, whyNotMove } from "./loose.js";
 import { fieldsOf, mayStart, plays, whyNot } from "./play.js";
@@ -12,7 +13,7 @@ import { advance, can, freshVisit } from "./visit.js";
 const { world } = contract;
 
 /** 놀이터 놀이: the games of the park's field, by kind (shared/game.js). */
-const games = { kankeri };
+const games = { kankeri, daruma };
 
 export const defaultRules = Object.freeze({
   // Six on the stools, a full line behind them and a few more walking up or looking on.
@@ -70,6 +71,16 @@ export const defaultRules = Object.freeze({
   kankeriCountMs: 10000,
   kankeriRecountMs: 5000,
   kankeriRoundMs: 180000,
+  // だるまさんが転んだ (shared/daruma.js): its times, and the metres a runner may be off their mark under the 술래's eyes.
+  darumaReadyMs: 8000,
+  darumaChantMinMs: 1200,
+  darumaChantMaxMs: 5000,
+  darumaRushMs: 400,
+  darumaGraceMs: 300,
+  darumaLookMinMs: 1000,
+  darumaLookMaxMs: 4000,
+  darumaRoundMs: 120000,
+  darumaStill: 0.3,
   sky: null,
 });
 
@@ -1080,7 +1091,7 @@ const handlers = {
     const guest = room.guests.get(input.id);
     if (!guest || guest.stool !== null) return;
     const asked = inLine(room, guest, clampToWalk(input.x, input.z));
-    // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts, a caught guest in the pen).
+    // 놀이터 놀이: a game that runs may keep a player where they are (a 술래 who counts or stands at the post, a caught guest in the pen).
     const spot = running(room.game) ? games[room.game.kind].hold(room.game, guest, asked) : asked;
     const held = spot !== asked;
     const next = {
@@ -1247,7 +1258,12 @@ const handlers = {
     actor.plays.push([kind, room.now]);
     actor.playAt[kind] = room.now + (rule.cooldownMs ?? 0);
     if (rule.prank && target) target.pranks.push(room.now);
-    if (!rule.consent) return perform(room, kind, actor, target, input, events);
+    if (!rule.consent) {
+      perform(room, kind, actor, target, input, events);
+      // 놀이터 놀이: what a player does with their body may be the game's to judge (a jump under the 술래's eyes).
+      if (playing(room.game, actor.id)) tellGame(events, room, games[room.game.kind].did(room, room.game, kind, actor));
+      return;
+    }
     const ask = {
       n: (room.askCount += 1),
       play: kind,

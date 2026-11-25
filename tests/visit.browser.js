@@ -47,6 +47,7 @@
 //   RAMEN_ONLY=takoyaki      only 타코야키: buying, eating and feeding a friend in the line
 //   RAMEN_ONLY=park          only 공원: the walk from the spawn onto the field, and who sees whom there
 //   RAMEN_ONLY=kankeri       only 깡통차기: a round of kick the can on the park's field, three guests
+//   RAMEN_ONLY=daruma        only だるまさんが転んだ: a round at the park's north lamp, three guests
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -108,6 +109,11 @@ const LADLE_RULES = {
 /** 깡통차기: a gathering that does not run out under the test, short counts, and a hunt that only ends by catching. */
 const KANKERI_RULES = { ...NO_LADLE, gatherMs: 120000, kankeriCountMs: 7000, kankeriRecountMs: 5000, kankeriRoundMs: HOUR, gameOverMs: 9000 };
 const JOIN_RULES = { ...LADLE_RULES, slowMs: 9000, slowHurriedMs: 9000, canMs: HOUR, cat: 1 };
+/**
+ * だるまさんが転んだ: the chant and the look last until the 술래 presses the key (their longest is far off), so
+ * each can be looked at; the key comes a second and a half in.
+ */
+const DARUMA_RULES = { ...NO_LADLE, gatherMs: 120000, darumaReadyMs: 6000, darumaChantMinMs: 1500, darumaChantMaxMs: 40000, darumaLookMinMs: 1500, darumaLookMaxMs: 120000, darumaRoundMs: HOUR, gameOverMs: 9000 };
 const only = process.env.RAMEN_ONLY ?? null;
 
 const deployed = process.env.RAMEN_URL?.replace(/\/+$/, "");
@@ -2569,6 +2575,243 @@ async function kankeriRound() {
   pass("깡통차기 결과: 모두 잡히면 세 화면에 술래의 승리가 뜨고, 잠시 뒤 놀이가 사라져 누구든 다시 열 수 있음");
 }
 
+/**
+ * だるまさんが転んだ (shared/daruma.js) in a cart of its own: three guests at the park's north lamp. Whoever
+ * the room picks as 술래, the round goes the same way: a runner left in front of the line is stood on it, the
+ * 술래 chants on a dark screen with their back to the field and every other page sees that back, the 술래's
+ * key turns them and every page sees them turn, the runner who walks under their eyes goes to the box, and
+ * the other one reaches the post in the next chant and wins it.
+ */
+async function darumaRound() {
+  const base = await startServer(DARUMA_RULES).address();
+  assert.ok(base, "다루마상 서버 주소를 읽지 못했다");
+  const address = `${base}/?room=daruma-${Math.random().toString(36).slice(2, 8)}&weather=rain${software ? "&quality=low" : ""}`;
+  const a = await openGuest("데스크톱 A (다루마상)", desktop, { address });
+  await enter(a, "동규", "a", 0);
+  const b = await openGuest("데스크톱 B (다루마상)", desktop, { address });
+  await enter(b, "하루", "b", 1);
+  const c = await openGuest("휴대폰 C (다루마상)", phone, { address });
+  await enter(c, "민지", "d", 2);
+  const all = [a, b, c];
+  await everyoneSees("손님 세 명", () => window.__game.state.guests.length === 3);
+
+  const { post, stand, line, box } = contract.world.park.daruma;
+  const { circle } = contract.world.park.kankeri;
+  const NAME = "다루마상가 코론다";
+  const by = (dx, dz) => [stand.x + dx, stand.z + dz];
+  const toward = ([x, z], [tx, tz]) => Math.atan2(tx - x, tz - z);
+  const kind = (page) => (isPhone(page) ? "phone" : "desktop");
+  const put = async (page, spot, target = [post.x, post.z]) => {
+    const yaw = toward(spot, target);
+    await game(page, ([x, z, turn]) => window.__game.teleport(x, z, turn), [...spot, yaw]);
+    await game(page, (turn) => window.__game.game.director.faceAlong(turn), yaw);
+    await until(page, ([x, z]) => Math.hypot(window.__game.state.me.x - x, window.__game.state.me.z - z) < 0.4, spot, { what: `${page.label}: 방이 아는 자리` });
+  };
+  const watch = (page) =>
+    page.evaluate(() => {
+      const seen = (window.__daruma = { toasts: [] });
+      const node = document.getElementById("toast");
+      new MutationObserver(() => {
+        if (node.classList.contains("show") && seen.toasts.at(-1) !== node.textContent) seen.toasts.push(node.textContent);
+      }).observe(node, { childList: true, characterData: true, subtree: true, attributes: true });
+    });
+  const toasted = (page, text) => until(page, (wanted) => window.__daruma.toasts.includes(wanted), text, { what: `"${text}" (${page.label})` });
+  const phase = (name, what) => everyoneSees(what, (wanted) => window.__game.state.game?.phase === wanted, name);
+  const banner = (page) =>
+    page.evaluate(() => {
+      const node = document.getElementById("playground");
+      const dark = document.getElementById("dark");
+      return {
+        shown: !node.hidden,
+        result: node.classList.contains("result"),
+        title: document.getElementById("playground-title").textContent,
+        detail: document.getElementById("playground-detail").textContent,
+        time: document.getElementById("playground-time").textContent,
+        dark: !dark.hidden && getComputedStyle(dark).display !== "none",
+        words: dark.classList.contains("words"),
+        count: document.getElementById("dark-count").textContent,
+        line: document.getElementById("dark-line").textContent,
+      };
+    });
+  const badgeOf = (page, id) => game(page, (guest) => window.__game.state.actors.find((actor) => actor.id === guest)?.badge ?? null, id);
+  /** Waits until the body of guest `id`, as `page` draws it, is turned to `yaw`. */
+  const faces = (page, id, yaw, what) => until(page, ([guest, want]) => {
+    const drawn = window.__game.state.actors.find((actor) => actor.id === guest)?.yaw;
+    return drawn !== undefined && Math.abs(Math.atan2(Math.sin(drawn - want), Math.cos(drawn - want))) < 0.2;
+  }, [id, yaw], { what: `${page.label}: ${what}` });
+  const inBox = ({ x, z }) => x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ;
+  /** The controls of a phone that lie over one another, as "a+b": the game's prompt and banner against what a thumb presses. */
+  const clashes = (page) =>
+    page.evaluate(() => {
+      const shown = (id) => {
+        const node = document.getElementById(id);
+        if (!node || !(node.checkVisibility?.() ?? !node.hidden)) return null;
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 ? box : null;
+      };
+      const over = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+      const out = [];
+      for (const mine of ["prompt", "playground"])
+        for (const other of ["stick", "jump", "help", "talk", "side", "top", "playground"]) {
+          const [p, q] = [shown(mine), shown(other)];
+          if (mine !== other && p && q && over(p, q)) out.push(`${mine}+${other}`);
+        }
+      const key = shown("prompt");
+      return { out, prompt: key ? { inside: key.left >= 0 && key.right <= innerWidth && key.top >= 0 && key.bottom <= innerHeight, height: Math.round(key.height) } : null };
+    });
+  for (const page of all) await watch(page);
+
+  // 1. The post, and the key on it. While this game gathers, the can of 깡통차기 offers nothing.
+  await put(a, by(0.4, -1.1));
+  await put(b, by(-1.1, -1.4));
+  await put(c, by(1.2, -1.5));
+  for (const page of all) await until(page, () => window.__game.state.districts.park === "in", null, { what: `${page.label}: 공원이 들어옴`, timeout: 60000 });
+  await act(a, "다루마상").waitFor();
+  await act(c, "다루마상").waitFor();
+  await settle(a);
+  await settle(c);
+  await shot(a, "50-daruma-post-desktop");
+  await shot(c, "50-daruma-post-phone");
+  assert.equal((await state(a)).game, null, "아직 놀이가 없다");
+  await useFocus(a, "다루마상");
+  await phase("gathering", "모으는 중");
+  await toasted(a, `${NAME}를 열었어요. 20초 동안 친구를 기다려요.`);
+  await toasted(b, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장 북쪽 가로등에서 E를 누르면 껴요.`);
+  await toasted(c, `동규 님이 공원에서 ${NAME}를 열었어요. 운동장 북쪽 가로등을 누르면 껴요.`);
+  await put(b, [circle.x + 1.2, circle.z + 0.3], [circle.x, circle.z]);
+  await sleep(800);
+  assert.equal(await act(b, "깡통차기").count(), 0, "다루마상을 모으는 동안 깡통에는 키가 없다");
+  assert.equal(await act(b, "끼기").count(), 0, "깡통의 키로 다루마상에 끼지도 않는다");
+  await put(b, by(-1.1, -1.4));
+  await useFocus(b, "끼기");
+  await toasted(b, `${NAME}에 꼈어요 · 2명`);
+  await useFocus(c, "끼기");
+  await toasted(a, `민지 님이 ${NAME}에 꼈어요 · 3명`);
+  await everyoneSees("세 명이 낌", () => window.__game.state.game?.players.length === 3);
+  // The banner is brought up to date ten times a second.
+  await until(c, (title) => document.getElementById("playground-title").textContent === title, `${NAME} · 3명`, { what: "휴대폰의 띠에 세 명" });
+  assert.equal((await banner(c)).detail, "친구를 모으는 중");
+  const gathered = await clashes(c);
+  assert.deepEqual(gathered.out, [], "휴대폰: 모으는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
+  await shot(b, "51-daruma-gathering-desktop");
+  await shot(c, "51-daruma-gathering-phone");
+  await sleep(plays.daruma.cooldownMs + 200);
+  await useFocus(a, "지금 시작");
+  await phase("ready", "술래가 뽑힘");
+  const begun = (await state(a)).game;
+  const seeker = all.find((page) => page.guestId === begun.it);
+  assert.ok(seeker, "술래는 낀 손님 가운데 하나다");
+  const [first, second] = all.filter((page) => page !== seeker);
+  pass(`다루마상 모으기: A가 기둥에서 열고 B와 C(휴대폰)가 끼고 A가 바로 시작, 그동안 깡통에는 키가 없고, 술래는 ${seeker.guestName}`);
+
+  // 2. Ready: the 술래 is bound at the post, looking out over the field. One runner goes behind the line, the other is left where they are.
+  await toasted(seeker, "술래가 됐어요! 기둥 앞에서 친구들을 기다려요.");
+  await toasted(first, `${seeker.guestName} 님이 술래예요. 출발선 뒤로 가세요!`);
+  await until(seeker, ([x, z]) => Math.hypot(window.__game.state.pose.x - x, window.__game.state.pose.z - z) < 0.05, [stand.x, stand.z], { what: "술래가 기둥 앞에 섬" });
+  await game(seeker, ([x, z]) => window.__game.walkTo(x, z), by(3, -4));
+  await put(first, [stand.x - 1.5, line.z - 1.2]);
+  await faces(first, seeker.guestId, Math.PI, "준비하는 술래는 운동장을 본다");
+  const bound = (await state(seeker)).pose;
+  assert.ok(Math.hypot(bound.x - stand.x, bound.z - stand.z) < 0.05, `술래의 발은 기둥 앞에 묶여 있다 (${bound.x}, ${bound.z})`);
+  for (const page of all) assert.equal(await badgeOf(page, seeker.guestId), "술래", `${page.label}: 술래의 이름표`);
+  assert.deepEqual([(await banner(first)).title, (await banner(first)).detail], [`술래 ${seeker.guestName} 님`, "출발선 뒤로 가세요!"]);
+  await phase("chant", "술래가 외치기 시작함");
+  await toasted(second, "출발선에 섰어요. 술래가 외치는 동안만 움직여요!");
+  await toasted(first, "술래가 외치는 동안만 움직여요!");
+  const lined = await until(second, (z) => Math.abs(window.__game.state.pose.z - z) < 0.05 && window.__game.state, line.z - 0.4, { what: "선 앞에 있던 손님이 제 화면에서도 선 위에 섬" });
+  assert.ok(Math.abs(lined.me.z - (line.z - 0.4)) < 0.4 && lined.pose.x >= line.minX && lined.pose.x <= line.maxX, "방도 그 손님을 선 위에서 안다");
+  pass("다루마상 준비: 술래는 기둥 앞에 묶여 운동장을 보고, 선 앞에 남아 있던 손님은 출발선 위에 세워짐");
+
+  // 3. The chant: the 술래's screen is dark with the chant on it, every other page sees their back, and the runners walk.
+  const chanting = await until(seeker, () => !document.getElementById("dark").hidden && /^다/.test(document.getElementById("dark-count").textContent), null, { what: "술래의 어두운 화면과 외치는 말" }).then(() => banner(seeker));
+  assert.deepEqual([chanting.dark, chanting.words, /^다(루(마(상(가(코(론)?)?)?)?)?)?…$/.test(chanting.count)], [true, true, true], `어둠 위의 말: ${chanting.count}`);
+  const heard = await banner(first);
+  assert.deepEqual([heard.dark, /^다(루(마(상(가(코(론)?)?)?)?)?)?…$/.test(heard.title), heard.detail, /^\d+:\d\d$/.test(heard.time)], [false, true, "지금 가요! · 잡힘 0/2", true], `달리는 손님의 띠: ${heard.title}`);
+  for (const page of [first, second]) await faces(page, seeker.guestId, 0, "외치는 술래는 기둥을 보고 등을 보인다");
+  await put(second, [stand.x + 1.5, line.z + 0.3], [stand.x, stand.z]);
+  await game(first, ([x, z]) => window.__game.walkTo(x, z), [stand.x - 1.5, line.z + 2.5]);
+  await until(first, () => !window.__game.state.walking, null, { what: "외치는 동안 걸어감" });
+  assert.deepEqual((await state(first)).game.caught, [], "외치는 동안 걸은 손님은 잡히지 않는다");
+  await act(seeker, "돌아보기").waitFor();
+  const blind = await clashes(seeker);
+  assert.deepEqual([blind.out, blind.prompt?.inside], [[], true], `${seeker.label}: 눈을 감은 화면의 키는 화면 안에 있고 띠와 겹치지 않는다`);
+  if (isPhone(seeker)) assert.ok(blind.prompt.height >= 40, `휴대폰의 돌아보기는 엄지로 누를 만하다: ${blind.prompt.height}px`);
+  if (!isPhone(seeker)) assert.deepEqual((await clashes(c)).out, [], "휴대폰: 외치는 동안 띠가 다른 버튼과 겹치지 않는다");
+  await shot(seeker, `52-daruma-chant-it-${kind(seeker)}`);
+  await shot(first, `52-daruma-chant-runner-${kind(first)}`);
+  await shot(second, `52-daruma-chant-runner-${kind(second)}`);
+  assert.equal(await act(first, "돌아보기").count(), 0, "달리는 손님에게는 술래의 키가 없다");
+  pass("다루마상 외침: 술래의 화면은 어둡고 말이 한 글자씩 뜨며, 다른 화면은 기둥을 보는 술래의 등을 보고, 그동안 걸은 손님은 잡히지 않음");
+
+  // 4. The turn: the 술래 presses the key, every page sees them turn to the field, and a runner who walks then is caught.
+  await useFocus(seeker, "돌아보기");
+  await phase("look", "술래가 돌아봄");
+  for (const page of [first, second]) await faces(page, seeker.guestId, Math.PI, "돌아본 술래는 운동장을 본다");
+  await until(seeker, () => document.getElementById("dark").hidden, null, { what: "술래의 화면이 다시 밝아짐" });
+  await until(first, (title) => document.getElementById("playground-title").textContent === title, `술래 ${seeker.guestName} 님이 보고 있어요`, { what: "달리는 손님의 띠가 돌아봄을 말함" });
+  const looking = await banner(first);
+  assert.deepEqual([looking.title, looking.detail], [`술래 ${seeker.guestName} 님이 보고 있어요`, "멈춰요! · 잡힘 0/2"]);
+  assert.equal((await banner(seeker)).title, "돌아봤어요");
+  await sleep(1200);
+  assert.deepEqual((await state(first)).game.caught, [], "가만히 선 손님은 잡히지 않는다");
+  await settle(seeker);
+  await shot(seeker, `53-daruma-look-it-${kind(seeker)}`);
+  await shot(first, `53-daruma-look-runner-${kind(first)}`);
+  await shot(second, `53-daruma-look-runner-${kind(second)}`);
+  assert.deepEqual((await clashes(c)).out, [], "휴대폰: 보는 동안 띠와 키가 다른 버튼과 겹치지 않는다");
+  await game(second, ([x, z]) => window.__game.walkTo(x, z), [stand.x + 1.5, line.z + 2.5]);
+  await everyoneSees("움직인 손님이 잡힘", (id) => window.__game.state.game?.caught.includes(id), second.guestId);
+  await toasted(second, "움직였어요! 기둥 옆에서 기다려요.");
+  await toasted(first, `${second.guestName} 님이 움직였어요!`);
+  await toasted(seeker, `${second.guestName} 님이 움직였어요!`);
+  await until(second, ([minX, maxX, minZ, maxZ]) => {
+    const { pose } = window.__game.state;
+    return pose.x >= minX && pose.x <= maxX && pose.z >= minZ && pose.z <= maxZ;
+  }, [box.minX, box.maxX, box.minZ, box.maxZ], { what: "잡힌 손님이 기둥 옆 칸에 섬" });
+  await game(second, ([x, z]) => window.__game.walkTo(x, z), by(0, -6));
+  await sleep(1500);
+  const boxed = await state(second);
+  assert.ok(inBox(boxed.pose) && inBox(boxed.me), `잡힌 손님은 칸 밖으로 걸어 나가지 못한다 ${JSON.stringify([boxed.pose.x, boxed.pose.z])}`);
+  await game(second, () => window.__game.game.loco.stop());
+  for (const page of all) assert.equal(await until(page, (id) => window.__game.state.actors.find((actor) => actor.id === id)?.badge === "잡힘" && "잡힘", second.guestId, { what: "잡힌 손님의 표시" }), "잡힘");
+  assert.deepEqual((await state(first)).game.caught, [second.guestId], "그동안 가만히 선 손님은 그대로다");
+  await shot(seeker, `54-daruma-caught-it-${kind(seeker)}`);
+  await shot(second, `54-daruma-caught-${kind(second)}`);
+  pass("다루마상 돌아봄: 술래가 키로 돌아보는 것을 다른 화면도 보고, 그때 걸은 손님은 모두에게 알려진 뒤 기둥 옆 칸에 서며 칸 밖으로 나가지 못함");
+
+  // 5. The next chant, and the cut: the free runner gets to the post while the 술래 chants and presses 끊었다.
+  assert.equal(await act(first, "끊었다!").count(), 0, "기둥에서 먼 손님에게는 끊는 키가 없다");
+  await useFocus(seeker, "다시 외치기");
+  await phase("chant", "다시 외침");
+  for (const page of [first, second]) await faces(page, seeker.guestId, 0, "다시 등을 돌린 술래");
+  await put(first, by(-0.5, -1.2));
+  await act(first, "끊었다!").waitFor();
+  if (isPhone(first)) assert.deepEqual((await clashes(first)).out, [], "휴대폰: 끊었다 키가 다른 버튼과 겹치지 않는다");
+  await settle(first);
+  await shot(first, `55-daruma-touch-${kind(first)}`);
+  await useFocus(first, "끊었다!");
+  await phase("over", "끝");
+  for (const page of all) {
+    const result = await until(page, () => document.getElementById("playground").classList.contains("result"), null, { what: `${page.label}: 결과` }).then(() => banner(page));
+    assert.deepEqual(
+      [result.shown, result.title, result.detail, result.time, result.dark],
+      [true, "달린 쪽의 승리!", page === first ? `${NAME} · 기둥에 닿았어요` : `${NAME} · ${first.guestName} 님이 기둥에 닿았어요`, "", false],
+      `${page.label}: 결과`,
+    );
+    await toasted(page, page === first ? "끊었다! 달린 쪽의 승리!" : `${NAME} · ${first.guestName} 님이 끊었어요. 달린 쪽의 승리!`);
+    await shot(page, `56-daruma-result-${page === seeker ? "it" : "runner"}-${kind(page)}`);
+  }
+  await everyoneSees("놀이가 사라짐", () => window.__game.state.game === null);
+  for (const page of all) {
+    await until(page, () => document.getElementById("playground").hidden, null, { what: "결과가 내려감" });
+    assert.equal(await badgeOf(page, seeker.guestId), null);
+  }
+  await act(first, "다루마상").waitFor();
+  assert.deepEqual(guests.flatMap((page) => page.errors), [], "다루마상: 페이지 오류가 없어야 한다");
+  assert.deepEqual(guests.flatMap((page) => page.consoleErrors), [], "다루마상: 콘솔 오류가 없어야 한다");
+  pass("다루마상 결과: 다시 외치는 동안 기둥에 닿은 손님이 끊었다를 누르면 세 화면에 달린 쪽의 승리가 뜨고, 잠시 뒤 놀이가 사라져 누구든 다시 열 수 있음");
+}
+
 async function finish() {
   for (const bot of bots) bot.leave();
   await browser?.close();
@@ -2577,13 +2820,13 @@ async function finish() {
 
 try {
   browser = await chromium.launch({ args: glArgs });
-  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound }[only];
+  const alone = { ladle: ladleAndPranks, join: ladleInTheAlley, festival: festivalRound, fireworks: fireworksRound, goldfish: goldfishRound, takoyaki: takoyakiRound, park: parkRound, kankeri: kankeriRound, daruma: darumaRound }[only];
   if (alone) {
     await alone();
     await finish();
     process.exit(0);
   }
-  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri 가운데 하나여야 한다: ${only}`);
+  assert.equal(only, null, `RAMEN_ONLY는 ladle, join, festival, fireworks, goldfish, takoyaki, park, kankeri, daruma 가운데 하나여야 한다: ${only}`);
   url = deployed ?? (await server.address());
   assert.ok(url, "서버 주소를 읽지 못했다");
 
@@ -5031,6 +5274,9 @@ try {
     // 17. 깡통차기, on an eighth server.
     for (const page of guests.splice(0)) await page.context().close();
     await kankeriRound();
+    // 18. だるまさんが転んだ, on a ninth server.
+    for (const page of guests.splice(0)) await page.context().close();
+    await darumaRound();
   }
 } finally {
   await finish();

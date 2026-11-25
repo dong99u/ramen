@@ -31,9 +31,9 @@
  *                  (a jump is many a minute, so not each one); `up` the jump left
  *                  from the top of something, a bench or a crate
  *   game_started   { game, players, role }  a round of a game on the park's field began
- *                  with this guest in it: `players` how many, `role` it (the 술래) | hider
+ *                  with this guest in it: `players` how many, `role` it (the 술래) | hider | runner (だるまさんが転んだ)
  *   game_ended     { game, players, role?, result, why, won? }  that round ended: `result`
- *                  it | hiders (who won) | off (called off: `why` it, the 술래 left, or few),
+ *                  it | hiders | runners (who won) | off (called off: `why` it, the 술래 left, or few),
  *                  `won` whether this guest's side did
  *   wheel_opened   { for, via }  the action wheel came up: `for` guest (the plays for
  *                  the guest in focus) | self (the guest's own emotes and greetings), `via`
@@ -141,7 +141,7 @@ const atMe = {
 function fromGame(event, myId) {
   if (!event.players?.includes(myId)) return [];
   const round = { game: event.game, players: event.players.length };
-  const role = event.it === myId ? "it" : "hider";
+  const role = event.it === myId ? "it" : event.game === "daruma" ? "runner" : "hider";
   if (event.what === "start") return [["game_started", { ...round, role }]];
   if (event.what === "over")
     return [["game_ended", { ...round, role, result: event.winner, why: event.why, won: (event.winner === "it") === (role === "it") }]];

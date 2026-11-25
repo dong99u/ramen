@@ -66,6 +66,13 @@ export const PLAY_REFUSAL = {
   caught: "이미 잡힌 친구예요.",
   outside: "놀이에 끼지 않은 손님이에요.",
   nobody: "먼저 숨은 친구를 찾아 주세요.",
+  otherGame: "지금은 다른 놀이를 하고 있어요. 끝나면 열 수 있어요.",
+  // だるまさんが転んだ (shared/daruma.js).
+  noTurn: "지금은 술래가 외치는 때가 아니에요.",
+  notRunner: "달리는 친구만 할 수 있어요.",
+  looking: "술래가 보고 있어요! 다시 외칠 때 누르세요.",
+  early: "조금만 더 있다가요.",
+  rushing: "곧 돌아봐요.",
 };
 
 /** Kinds whose refusals say nothing: a jump the room turns down is over before a word of it could be read. */
@@ -125,6 +132,13 @@ export const KIND_REFUSAL = {
     far: "운동장 한가운데 원으로 가 주세요.",
     queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
   },
+  daruma: {
+    pose: { me: "일어서서 공원 운동장 북쪽 가로등으로 가 주세요." },
+    phase: { me: "일어서서 공원 운동장 북쪽 가로등으로 가 주세요." },
+    far: "운동장 북쪽 가로등 앞으로 가 주세요.",
+    queued: "줄에 선 동안은 놀이에 낄 수 없어요.",
+  },
+  daruma_touch: { far: "기둥까지 가야 끊을 수 있어요." },
   kankeri_find: { far: "8 m 안으로 다가가야 부를 수 있어요." },
   kankeri_step: { far: "깡통까지 가야 밟을 수 있어요." },
 };
